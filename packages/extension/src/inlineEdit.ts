@@ -1,3 +1,4 @@
+import type { InlineEditParams, InlineEditResult } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig } from './config';
 import { DaemonClient } from './daemonClient';
@@ -83,7 +84,7 @@ async function requestReplacement(
       cancellable: false,
     },
     async () => {
-      const res = await daemon.request<{ replacement: string }>('edit/inline', {
+      const params: InlineEditParams = {
         file_path: vscode.workspace.asRelativePath(doc.uri),
         language_id: doc.languageId,
         prefix,
@@ -91,7 +92,8 @@ async function requestReplacement(
         suffix,
         instruction,
         config: getLlmConfig(),
-      });
+      };
+      const res = await daemon.request<InlineEditResult>('edit/inline', params);
       return res.replacement;
     }
   );

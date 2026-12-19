@@ -1,14 +1,15 @@
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// LLM provider configuration (BYOK / Local Ollama)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct LlmConfig {
     pub base_url: String,
     pub api_key: String,
     pub model: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum ChatRole {
     System,
@@ -17,13 +18,13 @@ pub enum ChatRole {
     Tool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct ToolCallFunction {
     pub name: String,
     pub arguments: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct ToolCall {
     pub id: String,
     #[serde(rename = "type", default = "default_tool_type")]
@@ -35,37 +36,41 @@ fn default_tool_type() -> String {
     "function".to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct ChatMessage {
     pub role: ChatRole,
     #[serde(default)]
     pub content: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub tool_call_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub tool_calls: Option<Vec<ToolCall>>,
 }
 
 /// Params for `chat/send`
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct ChatSendParams {
     pub session_id: String,
     pub request_id: String,
     pub messages: Vec<ChatMessage>,
     pub config: LlmConfig,
     #[serde(default)]
+    #[ts(optional)]
     pub workspace_root: Option<String>,
     #[serde(default)]
     pub use_codebase_context: bool,
 }
 
 /// Notification params for `chat/chunk`
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct ChatChunkEvent {
     pub session_id: String,
     pub request_id: String,
     pub delta: String,
     pub done: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub error: Option<String>,
 }

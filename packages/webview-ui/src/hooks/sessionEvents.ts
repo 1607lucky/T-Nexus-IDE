@@ -1,24 +1,15 @@
 import React from 'react';
+import type {
+  AgentEvent,
+  AgentEventKind,
+  ChatChunkEvent,
+  IndexStats,
+} from '@t-nexus/shared-protocol';
 import { ChatMessage } from '../types';
 
-export interface ChatChunkPayload {
-  request_id: string;
-  delta?: string;
-  done?: boolean;
-  error?: string;
-}
+export type IndexStatusPayload = Partial<IndexStats> & { error?: string };
 
-export interface AgentEventPayload {
-  request_id: string;
-  event: Record<string, unknown>;
-}
-
-export function formatIndexStatus(payload: {
-  error?: string;
-  total_files?: number;
-  total_chunks?: number;
-  elapsed_ms?: number;
-}): string {
+export function formatIndexStatus(payload: IndexStatusPayload): string {
   if (payload?.error) {
     return `Index error: ${payload.error}`;
   }
@@ -35,7 +26,7 @@ export function markCheckpointRestored(messages: ChatMessage[], restoredId: stri
 }
 
 export function applyChatChunk(
-  payload: ChatChunkPayload,
+  payload: ChatChunkEvent,
   activeReqIdRef: React.MutableRefObject<string | null>,
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
   setBusy: React.Dispatch<React.SetStateAction<boolean>>
@@ -62,7 +53,7 @@ export function applyChatChunk(
 }
 
 export function applyAgentPayload(
-  payload: AgentEventPayload,
+  payload: AgentEvent,
   activeReqIdRef: React.MutableRefObject<string | null>,
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
   setBusy: React.Dispatch<React.SetStateAction<boolean>>
@@ -79,40 +70,36 @@ export function applyAgentPayload(
   }
 }
 
-type EventReducer = (msg: ChatMessage, ev: Record<string, unknown>) => ChatMessage;
+function applyToolResult(msg: ChatMessage, output: string, success: boolean): ChatMessage {
+  const list = [...(msg.tools || [])];
+  if (list.length > 0) {
+    list[list.length - 1] = { ...list[list.length - 1], output, success };
+  }
+  return { ...msg, tools: list };
+}
 
-const AGENT_EVENT_REDUCERS: Record<string, EventReducer> = {
-  tool_call: (msg, ev) => ({
-    ...msg,
-    tools: [
-      ...(msg.tools || []),
-      { toolName: String(ev.tool_name || ''), arguments: String(ev.arguments || '') },
-    ],
-  }),
-  tool_result: (msg, ev) => {
-    const list = [...(msg.tools || [])];
-    if (list.length > 0) {
-      list[list.length - 1] = {
-        ...list[list.length - 1],
-        output: String(ev.output || ''),
-        success: Boolean(ev.success),
+function applyAgentEvent(msg: ChatMessage, ev: AgentEventKind): ChatMessage {
+  switch (ev.kind) {
+    case 'tool_call':
+      return {
+        ...msg,
+        tools: [...(msg.tools || []), { toolName: ev.tool_name, arguments: ev.arguments }],
       };
-    }
-    return { ...msg, tools: list };
-  },
-  checkpoint_created: (msg, ev) => ({
-    ...msg,
-    checkpoints: [
-      ...(msg.checkpoints || []),
-      { checkpointId: String(ev.checkpoint_id || ''), summary: String(ev.summary || '') },
-    ],
-  }),
-  text_delta: (msg, ev) => ({ ...msg, content: msg.content + String(ev.delta || '') }),
-  error: (msg, ev) => ({ ...msg, error: String(ev.message || 'Unknown error') }),
-  done: (msg) => ({ ...msg, streaming: false }),
-};
-
-function applyAgentEvent(msg: ChatMessage, ev: Record<string, unknown>): ChatMessage {
-  const reducer = AGENT_EVENT_REDUCERS[String(ev.kind || '')];
-  return reducer ? reducer(msg, ev) : msg;
+    case 'tool_result':
+      return applyToolResult(msg, ev.output, ev.success);
+    case 'checkpoint_created':
+      return {
+        ...msg,
+        checkpoints: [
+          ...(msg.checkpoints || []),
+          { checkpointId: ev.checkpoint_id, summary: ev.summary },
+        ],
+      };
+    case 'text_delta':
+      return { ...msg, content: msg.content + ev.delta };
+    case 'error':
+      return { ...msg, error: ev.message };
+    case 'done':
+      return { ...msg, streaming: false };
+  }
 }

@@ -15,6 +15,7 @@
     "watch:ext": "npm --workspace=@t-nexus/extension run watch",
     "build:all": "npm run build:webview && npm run build:ext && npm run build:daemon",
     "fmt": "cargo fmt --all && npx prettier --write \"packages/**/*.{ts,tsx,css,json}\" \"branding/*.json\"",
+    "codegen:protocol": "TNEXUS_UPDATE_TS_PROTOCOL=1 cargo test -p tnexus-protocol generated_ts_is_in_sync -- --nocapture",
     "lint:ts": "eslint packages",
     "check:limits": "node ./scripts/check-code-limits.mjs",
     "verify": "bash ./scripts/verify.sh",

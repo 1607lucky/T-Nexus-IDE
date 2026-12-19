@@ -5,7 +5,9 @@ use tracing::error;
 
 use tnexus_index::CodebaseIndex;
 use tnexus_llm::LlmClient;
-use tnexus_protocol::{ChatChunkEvent, ChatMessage, ChatRole, ChatSendParams, RpcRequest};
+use tnexus_protocol::{
+    AcceptedRequestResult, ChatChunkEvent, ChatMessage, ChatRole, ChatSendParams, RpcRequest,
+};
 
 use crate::cancel::CancellationRegistry;
 use crate::rpc::{send_err, send_notification, send_ok, Outbox};
@@ -29,7 +31,10 @@ pub async fn handle_send(
     send_ok(
         &tx,
         req.id,
-        &serde_json::json!({ "accepted": true, "request_id": params.request_id }),
+        &AcceptedRequestResult {
+            accepted: true,
+            request_id: params.request_id.clone(),
+        },
     );
 
     stream_chat_response(params, tx, llm_client, guard.token()).await;

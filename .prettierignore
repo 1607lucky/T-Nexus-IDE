@@ -6,3 +6,4 @@ out/
 *.vsix
 package-lock.json
 Cargo.lock
+packages/shared-protocol/generated.ts

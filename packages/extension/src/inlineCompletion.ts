@@ -1,3 +1,4 @@
+import type { InlineCompletionParams, InlineCompletionResult } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig, isCompletionEnabled } from './config';
 import { DaemonClient } from './daemonClient';
@@ -49,13 +50,14 @@ export function registerInlineCompletion(
       const llmConfig = getLlmConfig();
 
       try {
-        const res = await daemon.request<{ completion: string }>('completion/inline', {
+        const params: InlineCompletionParams = {
           file_path: vscode.workspace.asRelativePath(document.uri),
           language_id: document.languageId,
           prefix,
           suffix,
           config: llmConfig,
-        });
+        };
+        const res = await daemon.request<InlineCompletionResult>('completion/inline', params);
 
         if (token.isCancellationRequested || !res.completion) {
           return [];

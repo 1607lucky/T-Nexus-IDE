@@ -1,10 +1,7 @@
+import type { LlmConfig } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 
-export interface LlmConfig {
-  base_url: string;
-  api_key: string;
-  model: string;
-}
+export type { LlmConfig };
 
 export function getLlmConfig(): LlmConfig {
   const cfg = vscode.workspace.getConfiguration('tnexus');

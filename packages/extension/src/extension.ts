@@ -1,3 +1,4 @@
+import type { HealthStatus, IndexBuildParams, IndexStats } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { DaemonClient } from './daemonClient';
 import { ChatViewProvider } from './chatViewProvider';
@@ -19,9 +20,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),
     vscode.commands.registerCommand('t-nexus.checkHealth', async () => {
       try {
-        const res = await daemonClient!.request<{ name: string; version: string; status: string }>(
-          'system/health'
-        );
+        const res = await daemonClient!.request<HealthStatus>('system/health');
         vscode.window.showInformationMessage(`${res.name} v${res.version} — status: ${res.status}`);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -35,12 +34,8 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       try {
-        const stats = await daemonClient!.request<{
-          total_files: number;
-          indexed_files: number;
-          total_chunks: number;
-          elapsed_ms: number;
-        }>('index/build', { workspace_root: workspaceRoot });
+        const params: IndexBuildParams = { workspace_root: workspaceRoot };
+        const stats = await daemonClient!.request<IndexStats>('index/build', params);
         vscode.window.showInformationMessage(
           `T-Nexus IDE indexed ${stats.total_files} files (${stats.total_chunks} chunks) in ${stats.elapsed_ms}ms.`
         );
@@ -54,8 +49,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // Trigger initial background incremental index if a workspace is open
   const initialRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   if (initialRoot) {
+    const initParams: IndexBuildParams = { workspace_root: initialRoot };
     daemonClient
-      .request('index/build', { workspace_root: initialRoot })
+      .request<IndexStats>('index/build', initParams)
       .then(() => output.appendLine(`[T-Nexus] Background index ready for ${initialRoot}`))
       .catch((err) => output.appendLine(`[T-Nexus] Background index skipped: ${err}`));
   }

@@ -1,5 +1,19 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import type {
+  AcceptedRequestResult,
+  AgentEvent,
+  AgentRunParams,
+  ChatChunkEvent,
+  ChatMessage as ProtocolChatMessage,
+  ChatSendParams,
+  CheckpointRestoreParams,
+  CheckpointRestoreResult,
+  IndexBuildParams,
+  IndexStats,
+  RequestCancelParams,
+  RequestCancelResult,
+} from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig, getWorkspaceRoot } from './config';
 import { DaemonClient } from './daemonClient';
@@ -10,7 +24,7 @@ interface IncomingWebviewMessage {
     checkpointId?: string;
     sessionId?: string;
     requestId?: string;
-    messages?: unknown[];
+    messages?: ProtocolChatMessage[];
     useCodebaseContext?: boolean;
   };
 }
@@ -71,7 +85,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     try {
-      const stats = await this.daemon.request('index/build', { workspace_root: workspaceRoot });
+      const params: IndexBuildParams = { workspace_root: workspaceRoot };
+      const stats = await this.daemon.request<IndexStats>('index/build', params);
       webview.postMessage({ type: 'index/status', payload: stats });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -88,10 +103,11 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     try {
-      const res = await this.daemon.request<{ restored_files: string[] }>('checkpoint/restore', {
+      const params: CheckpointRestoreParams = {
         workspace_root: workspaceRoot,
         checkpoint_id: checkpointId,
-      });
+      };
+      const res = await this.daemon.request<CheckpointRestoreResult>('checkpoint/restore', params);
       vscode.window.showInformationMessage(
         `T-Nexus IDE rolled back: ${res.restored_files.join(', ')}`
       );
@@ -122,13 +138,15 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     try {
-      await this.daemon.request('agent/run', {
+      const params: AgentRunParams = {
         session_id: sessionId,
         request_id: requestId,
         workspace_root: workspaceRoot,
         messages: payload?.messages ?? [],
         config: getLlmConfig(),
-      });
+        max_steps: 12,
+      };
+      await this.daemon.request<AcceptedRequestResult>('agent/run', params);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.emitAgentError(webview, sessionId, requestId, message);
@@ -141,14 +159,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     requestId: string,
     message: string
   ): void {
-    webview.postMessage({
-      type: 'agent/event',
-      payload: { session_id: sessionId, request_id: requestId, event: { kind: 'error', message } },
-    });
-    webview.postMessage({
-      type: 'agent/event',
-      payload: { session_id: sessionId, request_id: requestId, event: { kind: 'done' } },
-    });
+    const errEvent: AgentEvent = {
+      session_id: sessionId,
+      request_id: requestId,
+      event: { kind: 'error', message },
+    };
+    const doneEvent: AgentEvent = {
+      session_id: sessionId,
+      request_id: requestId,
+      event: { kind: 'done' },
+    };
+    webview.postMessage({ type: 'agent/event', payload: errEvent });
+    webview.postMessage({ type: 'agent/event', payload: doneEvent });
   }
 
   private async handleChatSend(
@@ -159,26 +181,25 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const sessionId = payload?.sessionId ?? '';
     const requestId = payload?.requestId ?? '';
     try {
-      await this.daemon.request('chat/send', {
+      const params: ChatSendParams = {
         session_id: sessionId,
         request_id: requestId,
         messages: payload?.messages ?? [],
         config: getLlmConfig(),
-        workspace_root: workspaceRoot,
+        workspace_root: workspaceRoot ?? undefined,
         use_codebase_context: Boolean(payload?.useCodebaseContext),
-      });
+      };
+      await this.daemon.request<AcceptedRequestResult>('chat/send', params);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      webview.postMessage({
-        type: 'chat/chunk',
-        payload: {
-          session_id: sessionId,
-          request_id: requestId,
-          delta: '',
-          done: true,
-          error: message,
-        },
-      });
+      const errChunk: ChatChunkEvent = {
+        session_id: sessionId,
+        request_id: requestId,
+        delta: '',
+        done: true,
+        error: message,
+      };
+      webview.postMessage({ type: 'chat/chunk', payload: errChunk });
     }
   }
 
@@ -187,7 +208,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     try {
-      await this.daemon.request('request/cancel', { request_id: requestId });
+      const params: RequestCancelParams = { request_id: requestId };
+      await this.daemon.request<RequestCancelResult>('request/cancel', params);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       vscode.window.showErrorMessage(`Cancel request failed: ${message}`);

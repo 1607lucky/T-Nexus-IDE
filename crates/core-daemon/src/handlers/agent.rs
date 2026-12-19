@@ -3,7 +3,8 @@ use std::sync::Arc;
 use tnexus_agent::AgentRunner;
 use tnexus_checkpoint::CheckpointManager;
 use tnexus_protocol::{
-    AgentEvent, AgentRunParams, CheckpointListParams, CheckpointRestoreParams, RpcRequest,
+    AcceptedRequestResult, AgentEvent, AgentRunParams, CheckpointListParams,
+    CheckpointRestoreParams, CheckpointRestoreResult, RpcRequest,
 };
 
 use crate::cancel::CancellationRegistry;
@@ -44,10 +45,10 @@ pub fn handle_checkpoint_restore(req: RpcRequest, tx: Outbox) {
         Ok(restored_files) => send_ok(
             &tx,
             req.id,
-            &serde_json::json!({
-                "checkpoint_id": params.checkpoint_id,
-                "restored_files": restored_files
-            }),
+            &CheckpointRestoreResult {
+                checkpoint_id: params.checkpoint_id,
+                restored_files,
+            },
         ),
         Err(err) => send_err(
             &tx,
@@ -77,7 +78,10 @@ pub async fn handle_run(
     send_ok(
         &tx,
         req.id,
-        &serde_json::json!({ "accepted": true, "request_id": params.request_id }),
+        &AcceptedRequestResult {
+            accepted: true,
+            request_id: params.request_id.clone(),
+        },
     );
 
     let session_id = params.session_id.clone();
