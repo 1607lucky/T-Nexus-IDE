@@ -131,6 +131,8 @@ impl AgentRunner {
                 session_id: &params.session_id,
                 plan_only: params.plan_only,
                 auto_run: params.auto_run,
+                llm: &self.llm,
+                config: &params.config,
                 approvals: &self.approvals,
                 diagnostics: &self.diagnostics,
                 mcp: &mut mcp,

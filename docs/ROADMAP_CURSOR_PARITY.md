@@ -114,8 +114,8 @@
 ## 10. 多会话、并发与后台 Agent
 
 - [x] **10.1 多会话持久化与历史管理**：对话自动持久化到工作区存储，支持 `+ New` 新建、历史列表切换与删除
-- [ ] **10.2 Git Worktree 并发 Agent**：支持在独立 Git Worktree 中并行运行多个 Agent 任务，互不干扰当前工作区，完成后一键查看 Diff 并 Merge 回主分支
-- [ ] **10.3 Subagents（子智能体委派）**：主 Agent 可派生只读代码检索或专项排查子智能体，隔离上下文噪声并汇总结论
+- [x] **10.2 Git Worktree 并发 Agent**：提供 `t-nexus.createWorktree` 与 `t-nexus.mergeWorktree` 命令，在 `~/.t-nexus/worktrees/` 隔离创建独立 Git Worktree 窗口并行运行 Agent，完成后一键 Merge 并清理
+- [x] **10.3 Subagents（子智能体委派）**：新增 `delegate_subagent` 内置工具，主 Agent 可派生隔离上下文的只读检索子智能体（最多 5 步）汇总子系统分析结论
 
 ---
 

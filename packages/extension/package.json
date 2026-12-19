@@ -77,6 +77,14 @@
         "title": "T-Nexus IDE: Add @Docs URL"
       },
       {
+        "command": "t-nexus.createWorktree",
+        "title": "T-Nexus IDE: New Git Worktree for Parallel Agent"
+      },
+      {
+        "command": "t-nexus.mergeWorktree",
+        "title": "T-Nexus IDE: Merge & Clean Up Git Worktree"
+      },
+      {
         "command": "t-nexus.generateCommitMessage",
         "title": "T-Nexus IDE: Generate Commit Message",
         "icon": "$(sparkle)"

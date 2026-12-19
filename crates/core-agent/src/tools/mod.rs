@@ -1,5 +1,6 @@
 pub mod explore;
 pub mod fs;
+pub mod subagent;
 pub mod system;
 pub mod web;
 
@@ -148,6 +149,20 @@ fn write_tool_definitions() -> Vec<Value> {
                         "content": { "type": "string", "description": "Full file content" }
                     },
                     "required": ["path", "content"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "delegate_subagent",
+                "description": "Spawn an isolated read-only research subagent to explore a subsystem and return a concise summary.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "task": { "type": "string", "description": "Specific research question or subsystem to investigate" }
+                    },
+                    "required": ["task"]
                 }
             }
         }),

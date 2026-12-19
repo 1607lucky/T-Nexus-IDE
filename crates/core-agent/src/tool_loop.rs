@@ -3,18 +3,22 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, ToolCall};
+use tnexus_llm::LlmClient;
+use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, LlmConfig, ToolCall};
 
 use crate::approval::ApprovalRegistry;
 use crate::diagnostics::DiagnosticsRegistry;
 use crate::mcp::McpToolManager;
 use crate::tools::execute_tool;
+use crate::tools::subagent::run_research_subagent;
 
 pub struct ToolContext<'a> {
     pub workspace_roots: &'a [PathBuf],
     pub session_id: &'a str,
     pub plan_only: bool,
     pub auto_run: bool,
+    pub llm: &'a LlmClient,
+    pub config: &'a LlmConfig,
     pub approvals: &'a ApprovalRegistry,
     pub diagnostics: &'a DiagnosticsRegistry,
     pub mcp: &'a mut McpToolManager,
@@ -50,6 +54,16 @@ where
         {
             anyhow::bail!(reason);
         }
+    }
+    if tool_name == "delegate_subagent" {
+        return run_research_subagent(
+            ctx.llm,
+            ctx.config,
+            ctx.workspace_roots,
+            parsed_args,
+            ctx.cancel,
+        )
+        .await;
     }
     if ctx.mcp.is_mcp_tool(tool_name) {
         return ctx.mcp.call_tool(tool_name, parsed_args, ctx.cancel).await;
