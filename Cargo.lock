@@ -1793,6 +1793,7 @@ dependencies = [
  "tnexus-protocol",
  "tnexus-pty",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 
@@ -1820,6 +1821,7 @@ dependencies = [
  "tnexus-llm",
  "tnexus-protocol",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
 ]
@@ -1857,6 +1859,7 @@ dependencies = [
  "serde_json",
  "tnexus-protocol",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 
@@ -1875,6 +1878,7 @@ dependencies = [
  "anyhow",
  "serde",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -42,6 +42,7 @@ export const App: React.FC = () => {
         onModeChange={session.setMode}
         onUseCodebaseChange={session.setUseCodebase}
         onSend={session.sendPrompt}
+        onStop={session.cancelActiveRequest}
       />
     </div>
   );

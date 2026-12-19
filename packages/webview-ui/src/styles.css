@@ -232,3 +232,13 @@ body,
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.tnexus-stop {
+  padding: 6px 14px;
+  border: 1px solid var(--vscode-errorForeground, #f48771);
+  border-radius: 4px;
+  cursor: pointer;
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-errorForeground, #f48771);
+  font-weight: 600;
+}

@@ -6,6 +6,7 @@ use tnexus_protocol::{
     AgentEvent, AgentRunParams, CheckpointListParams, CheckpointRestoreParams, RpcRequest,
 };
 
+use crate::cancel::CancellationRegistry;
 use crate::rpc::{send_err, send_notification, send_ok, Outbox};
 
 pub fn handle_checkpoint_list(req: RpcRequest, tx: Outbox) {
@@ -57,7 +58,12 @@ pub fn handle_checkpoint_restore(req: RpcRequest, tx: Outbox) {
     }
 }
 
-pub async fn handle_run(req: RpcRequest, tx: Outbox, agent_runner: Arc<AgentRunner>) {
+pub async fn handle_run(
+    req: RpcRequest,
+    tx: Outbox,
+    agent_runner: Arc<AgentRunner>,
+    cancellations: Arc<CancellationRegistry>,
+) {
     let params: AgentRunParams = match serde_json::from_value(req.params) {
         Ok(p) => p,
         Err(err) => {
@@ -65,6 +71,8 @@ pub async fn handle_run(req: RpcRequest, tx: Outbox, agent_runner: Arc<AgentRunn
             return;
         }
     };
+
+    let guard = cancellations.register(params.request_id.clone());
 
     send_ok(
         &tx,
@@ -77,7 +85,7 @@ pub async fn handle_run(req: RpcRequest, tx: Outbox, agent_runner: Arc<AgentRunn
     let tx_ev = tx.clone();
 
     agent_runner
-        .run(params, move |kind| {
+        .run_cancellable(params, guard.token(), move |kind| {
             let payload = AgentEvent {
                 session_id: session_id.clone(),
                 request_id: request_id.clone(),

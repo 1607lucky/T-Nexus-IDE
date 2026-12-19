@@ -16,6 +16,7 @@ Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
 | `index/search` | `IndexSearchParams` | `IndexSearchResult` | BM25 search across symbol, path, content |
 | `chat/send` | `ChatSendParams` | `{ accepted, request_id }` | Streams deltas via `chat/chunk` notifications |
 | `agent/run` | `AgentRunParams` | `{ accepted, request_id }` | Streams lifecycle via `agent/event` notifications |
+| `request/cancel` | `RequestCancelParams` | `RequestCancelResult` | Cancels an active `chat/send` or `agent/run` request by `request_id` |
 | `checkpoint/list` | `CheckpointListParams` | `CheckpointSummary[]` | Lists shadow snapshots newest-first |
 | `checkpoint/restore` | `CheckpointRestoreParams` | `{ checkpoint_id, restored_files }` | Restores files to pre-edit state |
 | `edit/inline` | `InlineEditParams` | `InlineEditResult` | Cmd+K selection rewrite |

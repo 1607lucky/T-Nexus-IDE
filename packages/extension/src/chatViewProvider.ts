@@ -57,6 +57,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       await this.handleAgentRun(webview, workspaceRoot, msg.payload);
     } else if (msg.type === 'chat/send') {
       await this.handleChatSend(webview, workspaceRoot, msg.payload);
+    } else if (msg.type === 'request/cancel') {
+      await this.handleRequestCancel(msg.payload?.requestId);
     }
   }
 
@@ -177,6 +179,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
           error: message,
         },
       });
+    }
+  }
+
+  private async handleRequestCancel(requestId?: string): Promise<void> {
+    if (!requestId) {
+      return;
+    }
+    try {
+      await this.daemon.request('request/cancel', { request_id: requestId });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      vscode.window.showErrorMessage(`Cancel request failed: ${message}`);
     }
   }
 

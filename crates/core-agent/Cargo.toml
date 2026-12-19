@@ -12,6 +12,7 @@ tnexus-edit = { path = "../core-edit" }
 tnexus-checkpoint = { path = "../core-checkpoint" }
 tnexus-pty = { path = "../core-pty" }
 tokio.workspace = true
+tokio-util.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -82,3 +82,16 @@ pub struct HealthStatus {
     pub version: String,
     pub status: String,
 }
+
+/// Params for `request/cancel`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequestCancelParams {
+    pub request_id: String,
+}
+
+/// Result for `request/cancel`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequestCancelResult {
+    pub request_id: String,
+    pub cancelled: bool,
+}

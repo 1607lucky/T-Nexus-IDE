@@ -1,3 +1,4 @@
+mod cancel;
 mod handlers;
 mod rpc;
 
@@ -10,6 +11,7 @@ use tnexus_agent::AgentRunner;
 use tnexus_llm::LlmClient;
 use tnexus_protocol::RpcRequest;
 
+use crate::cancel::CancellationRegistry;
 use crate::handlers::{dispatch, AppState, DAEMON_NAME, DAEMON_VERSION};
 use crate::rpc::send_err;
 
@@ -32,6 +34,7 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(AppState {
         agent: Arc::new(AgentRunner::new(Arc::clone(&llm))),
         llm,
+        cancellations: Arc::new(CancellationRegistry::new()),
     });
 
     let writer_handle = tokio::spawn(async move {

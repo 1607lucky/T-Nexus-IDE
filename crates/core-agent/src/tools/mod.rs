@@ -5,12 +5,14 @@ use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::path::Path;
 use tnexus_protocol::AgentEventKind;
+use tokio_util::sync::CancellationToken;
 
 pub async fn execute_tool<F>(
     workspace_root: &Path,
     session_id: &str,
     tool_name: &str,
     args: &Value,
+    cancel: CancellationToken,
     emit: &mut F,
 ) -> Result<String>
 where
@@ -21,7 +23,7 @@ where
         "read_file" => fs::read_file(workspace_root, args),
         "edit_file" => fs::edit_file(workspace_root, session_id, args, emit),
         "write_file" => fs::write_file(workspace_root, session_id, args, emit),
-        "run_command" => system::run_command(workspace_root, args).await,
+        "run_command" => system::run_command(workspace_root, args, cancel).await,
         other => bail!("Unknown tool: {other}"),
     }
 }

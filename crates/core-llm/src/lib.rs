@@ -4,6 +4,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
+use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Serialize)]
 struct OpenAiChatRequest<'a> {
@@ -75,65 +76,51 @@ impl LlmClient {
         &self,
         config: &LlmConfig,
         messages: &[ChatMessage],
+        on_delta: F,
+    ) -> Result<()>
+    where
+        F: FnMut(String) + Send,
+    {
+        self.stream_chat_cancellable(config, messages, CancellationToken::new(), on_delta)
+            .await
+    }
+
+    pub async fn stream_chat_cancellable<F>(
+        &self,
+        config: &LlmConfig,
+        messages: &[ChatMessage],
+        cancel: CancellationToken,
         mut on_delta: F,
     ) -> Result<()>
     where
         F: FnMut(String) + Send,
     {
-        let endpoint = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
+        if cancel.is_cancelled() {
+            return Ok(());
+        }
 
-        let payload = OpenAiChatRequest {
-            model: &config.model,
-            messages,
-            stream: true,
-            tools: None,
+        let resp = self
+            .send_chat_request(config, messages, true, None, &cancel)
+            .await?;
+        let Some(resp) = resp else {
+            return Ok(());
         };
-
-        let mut req = self.http.post(&endpoint).json(&payload);
-        if !config.api_key.trim().is_empty() {
-            req = req.bearer_auth(config.api_key.trim());
-        }
-
-        let resp = req
-            .send()
-            .await
-            .with_context(|| format!("Failed to reach LLM endpoint: {endpoint}"))?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            anyhow::bail!("LLM request failed ({status}): {body}");
-        }
 
         let mut stream = resp.bytes_stream();
         let mut buffer = String::new();
 
-        while let Some(chunk) = stream.next().await {
+        loop {
+            let next_chunk = tokio::select! {
+                _ = cancel.cancelled() => return Ok(()),
+                item = stream.next() => item,
+            };
+            let Some(chunk) = next_chunk else {
+                break;
+            };
             let bytes = chunk.context("Error reading LLM stream chunk")?;
             buffer.push_str(&String::from_utf8_lossy(&bytes));
-
-            while let Some(newline_idx) = buffer.find('\n') {
-                let line = buffer[..newline_idx].trim().to_string();
-                buffer.drain(..=newline_idx);
-
-                if line.is_empty() || !line.starts_with("data:") {
-                    continue;
-                }
-
-                let data = line.trim_start_matches("data:").trim();
-                if data == "[DONE]" {
-                    return Ok(());
-                }
-
-                if let Ok(parsed) = serde_json::from_str::<OpenAiStreamChunk>(data) {
-                    if let Some(choice) = parsed.choices.first() {
-                        if let Some(content) = &choice.delta.content {
-                            if !content.is_empty() {
-                                on_delta(content.clone());
-                            }
-                        }
-                    }
-                }
+            if drain_sse_buffer(&mut buffer, &mut on_delta) {
+                return Ok(());
             }
         }
 
@@ -147,35 +134,33 @@ impl LlmClient {
         messages: &[ChatMessage],
         tools: &[Value],
     ) -> Result<LlmToolResponse> {
-        let endpoint = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
+        self.chat_with_tools_cancellable(config, messages, tools, CancellationToken::new())
+            .await
+    }
 
-        let payload = OpenAiChatRequest {
-            model: &config.model,
-            messages,
-            stream: false,
-            tools: if tools.is_empty() { None } else { Some(tools) },
+    pub async fn chat_with_tools_cancellable(
+        &self,
+        config: &LlmConfig,
+        messages: &[ChatMessage],
+        tools: &[Value],
+        cancel: CancellationToken,
+    ) -> Result<LlmToolResponse> {
+        if cancel.is_cancelled() {
+            anyhow::bail!("Cancelled");
+        }
+
+        let tools_opt = if tools.is_empty() { None } else { Some(tools) };
+        let resp = self
+            .send_chat_request(config, messages, false, tools_opt, &cancel)
+            .await?;
+        let Some(resp) = resp else {
+            anyhow::bail!("Cancelled");
         };
 
-        let mut req = self.http.post(&endpoint).json(&payload);
-        if !config.api_key.trim().is_empty() {
-            req = req.bearer_auth(config.api_key.trim());
-        }
-
-        let resp = req
-            .send()
-            .await
-            .with_context(|| format!("Failed to reach LLM endpoint: {endpoint}"))?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            anyhow::bail!("LLM tool request failed ({status}): {body}");
-        }
-
-        let parsed: OpenAiFullResponse = resp
-            .json()
-            .await
-            .context("Failed to deserialize LLM tool response")?;
+        let parsed: OpenAiFullResponse = tokio::select! {
+            _ = cancel.cancelled() => anyhow::bail!("Cancelled"),
+            res = resp.json() => res.context("Failed to deserialize LLM tool response")?,
+        };
 
         let first = parsed
             .choices
@@ -188,4 +173,71 @@ impl LlmClient {
             tool_calls: first.message.tool_calls.unwrap_or_default(),
         })
     }
+
+    async fn send_chat_request(
+        &self,
+        config: &LlmConfig,
+        messages: &[ChatMessage],
+        stream: bool,
+        tools: Option<&[Value]>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<reqwest::Response>> {
+        let endpoint = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
+        let payload = OpenAiChatRequest {
+            model: &config.model,
+            messages,
+            stream,
+            tools,
+        };
+
+        let mut req = self.http.post(&endpoint).json(&payload);
+        if !config.api_key.trim().is_empty() {
+            req = req.bearer_auth(config.api_key.trim());
+        }
+
+        let resp = tokio::select! {
+            _ = cancel.cancelled() => return Ok(None),
+            res = req.send() => res.with_context(|| format!("Failed to reach LLM endpoint: {endpoint}"))?,
+        };
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            anyhow::bail!("LLM request failed ({status}): {body}");
+        }
+
+        Ok(Some(resp))
+    }
+}
+
+fn drain_sse_buffer<F>(buffer: &mut String, on_delta: &mut F) -> bool
+where
+    F: FnMut(String),
+{
+    while let Some(newline_idx) = buffer.find('\n') {
+        let line = buffer[..newline_idx].trim().to_string();
+        buffer.drain(..=newline_idx);
+
+        if line.is_empty() || !line.starts_with("data:") {
+            continue;
+        }
+
+        let data = line.trim_start_matches("data:").trim();
+        if data == "[DONE]" {
+            return true;
+        }
+
+        if let Ok(parsed) = serde_json::from_str::<OpenAiStreamChunk>(data) {
+            if let Some(content) = parsed
+                .choices
+                .first()
+                .and_then(|c| c.delta.content.as_ref())
+            {
+                if !content.is_empty() {
+                    on_delta(content.clone());
+                }
+            }
+        }
+    }
+    false
 }

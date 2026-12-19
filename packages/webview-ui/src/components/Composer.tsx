@@ -8,6 +8,7 @@ interface ComposerProps {
   onModeChange: (mode: SessionMode) => void;
   onUseCodebaseChange: (val: boolean) => void;
   onSend: (text: string) => void;
+  onStop: () => void;
 }
 
 export const Composer: React.FC<ComposerProps> = ({
@@ -17,6 +18,7 @@ export const Composer: React.FC<ComposerProps> = ({
   onModeChange,
   onUseCodebaseChange,
   onSend,
+  onStop,
 }) => {
   const [input, setInput] = useState('');
 
@@ -67,9 +69,20 @@ export const Composer: React.FC<ComposerProps> = ({
             </label>
           )}
         </div>
-        <button className="tnexus-send" disabled={busy || !input.trim()} onClick={handleSubmit}>
-          {busy ? 'Running...' : 'Send'}
-        </button>
+        {busy ? (
+          <button type="button" className="tnexus-stop" onClick={onStop}>
+            Stop
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="tnexus-send"
+            disabled={!input.trim()}
+            onClick={handleSubmit}
+          >
+            Send
+          </button>
+        )}
       </div>
     </footer>
   );

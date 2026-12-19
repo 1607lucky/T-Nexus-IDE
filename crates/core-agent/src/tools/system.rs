@@ -4,7 +4,8 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use tnexus_index::CodebaseIndex;
-use tnexus_pty::run_workspace_command;
+use tnexus_pty::run_workspace_command_cancellable;
+use tokio_util::sync::CancellationToken;
 
 pub async fn search_codebase(workspace_root: &Path, args: &Value) -> Result<String> {
     let query = args
@@ -23,7 +24,11 @@ pub async fn search_codebase(workspace_root: &Path, args: &Value) -> Result<Stri
     Ok(CodebaseIndex::format_context_prompt(&hits))
 }
 
-pub async fn run_command(workspace_root: &Path, args: &Value) -> Result<String> {
+pub async fn run_command(
+    workspace_root: &Path,
+    args: &Value,
+    cancel: CancellationToken,
+) -> Result<String> {
     let command = args
         .get("command")
         .and_then(|v| v.as_str())
@@ -32,9 +37,9 @@ pub async fn run_command(workspace_root: &Path, args: &Value) -> Result<String> 
         .get("timeout_secs")
         .and_then(|v| v.as_u64())
         .unwrap_or(60);
-    let res = run_workspace_command(workspace_root, command, timeout).await?;
+    let res = run_workspace_command_cancellable(workspace_root, command, timeout, cancel).await?;
     Ok(format!(
-        "Exit code: {} (timed_out: {})\n{}",
-        res.exit_code, res.timed_out, res.output
+        "Exit code: {} (timed_out: {}, cancelled: {})\n{}",
+        res.exit_code, res.timed_out, res.cancelled, res.output
     ))
 }

@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { postToExtension } from '../services/vscode';
 import { ChatMessage, SessionMode } from '../types';
-
-interface ChatChunkPayload {
-  request_id: string;
-  delta?: string;
-  done?: boolean;
-  error?: string;
-}
+import {
+  applyAgentPayload,
+  applyChatChunk,
+  formatIndexStatus,
+  markCheckpointRestored,
+} from './sessionEvents';
 
 export function useNexusSession() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -30,8 +29,7 @@ export function useNexusSession() {
         setIndexing(false);
         setIndexLabel(formatIndexStatus(msg.payload));
       } else if (msg.type === 'checkpoint/restored') {
-        const restoredId = msg.payload.checkpointId as string;
-        setMessages((prev) => markCheckpointRestored(prev, restoredId));
+        setMessages((prev) => markCheckpointRestored(prev, msg.payload.checkpointId as string));
       } else if (msg.type === 'chat/chunk') {
         applyChatChunk(msg.payload, activeReqIdRef, setMessages, setBusy);
       } else if (msg.type === 'agent/event') {
@@ -56,43 +54,30 @@ export function useNexusSession() {
     postToExtension('checkpoint/restore', { checkpointId });
   };
 
+  const cancelActiveRequest = () => {
+    const requestId = activeReqIdRef.current;
+    if (!requestId) {
+      return;
+    }
+    postToExtension('request/cancel', { requestId });
+  };
+
   const sendPrompt = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || busy) {
       return;
     }
 
-    const userMsg: ChatMessage = { id: `user-${Date.now()}`, role: 'user', content: trimmed };
     const requestId = `req-${Date.now()}`;
-    const assistantMsg: ChatMessage = {
-      id: requestId,
-      role: 'assistant',
-      content: '',
-      streaming: true,
-      tools: [],
-      checkpoints: [],
-    };
-
-    const nextHistory = [...messages, userMsg];
-    setMessages([...nextHistory, assistantMsg]);
+    const nextHistory = [
+      ...messages,
+      { id: `user-${Date.now()}`, role: 'user' as const, content: trimmed },
+    ];
+    setMessages([...nextHistory, createAssistantMessage(requestId)]);
     setBusy(true);
     activeReqIdRef.current = requestId;
 
-    const serialized = nextHistory.map((m) => ({ role: m.role, content: m.content }));
-    if (mode === 'agent') {
-      postToExtension('agent/run', {
-        sessionId: sessionIdRef.current,
-        requestId,
-        messages: serialized,
-      });
-    } else {
-      postToExtension('chat/send', {
-        sessionId: sessionIdRef.current,
-        requestId,
-        messages: serialized,
-        useCodebaseContext: useCodebase,
-      });
-    }
+    dispatchPrompt(mode, sessionIdRef.current, requestId, nextHistory, useCodebase);
   };
 
   return {
@@ -106,112 +91,38 @@ export function useNexusSession() {
     indexLabel,
     triggerReindex,
     restoreCheckpoint,
+    cancelActiveRequest,
     sendPrompt,
   };
 }
 
-function formatIndexStatus(payload: {
-  error?: string;
-  total_files?: number;
-  total_chunks?: number;
-  elapsed_ms?: number;
-}): string {
-  if (payload?.error) {
-    return `Index error: ${payload.error}`;
-  }
-  return `${payload.total_files} files · ${payload.total_chunks} chunks (${payload.elapsed_ms}ms)`;
+function createAssistantMessage(requestId: string): ChatMessage {
+  return {
+    id: requestId,
+    role: 'assistant',
+    content: '',
+    streaming: true,
+    tools: [],
+    checkpoints: [],
+  };
 }
 
-function markCheckpointRestored(messages: ChatMessage[], restoredId: string): ChatMessage[] {
-  return messages.map((m) => ({
-    ...m,
-    checkpoints: m.checkpoints?.map((cp) =>
-      cp.checkpointId === restoredId ? { ...cp, restored: true } : cp
-    ),
-  }));
-}
-
-function applyChatChunk(
-  payload: ChatChunkPayload,
-  activeReqIdRef: React.MutableRefObject<string | null>,
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
-  setBusy: React.Dispatch<React.SetStateAction<boolean>>
+function dispatchPrompt(
+  mode: SessionMode,
+  sessionId: string,
+  requestId: string,
+  history: ChatMessage[],
+  useCodebaseContext: boolean
 ): void {
-  if (payload.request_id !== activeReqIdRef.current) {
-    return;
-  }
-  setMessages((prev) =>
-    prev.map((m) =>
-      m.id === payload.request_id
-        ? {
-            ...m,
-            content: m.content + (payload.delta || ''),
-            streaming: !payload.done,
-            error: payload.error || m.error,
-          }
-        : m
-    )
-  );
-  if (payload.done) {
-    setBusy(false);
-    activeReqIdRef.current = null;
-  }
-}
-
-function applyAgentPayload(
-  payload: { request_id: string; event: Record<string, unknown> },
-  activeReqIdRef: React.MutableRefObject<string | null>,
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
-  setBusy: React.Dispatch<React.SetStateAction<boolean>>
-): void {
-  if (payload.request_id !== activeReqIdRef.current) {
-    return;
-  }
-  setMessages((prev) =>
-    prev.map((m) => (m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m))
-  );
-  if (payload.event.kind === 'done') {
-    setBusy(false);
-    activeReqIdRef.current = null;
-  }
-}
-
-function applyAgentEvent(msg: ChatMessage, ev: Record<string, unknown>): ChatMessage {
-  switch (ev.kind) {
-    case 'tool_call':
-      return {
-        ...msg,
-        tools: [
-          ...(msg.tools || []),
-          { toolName: String(ev.tool_name || ''), arguments: String(ev.arguments || '') },
-        ],
-      };
-    case 'tool_result': {
-      const list = [...(msg.tools || [])];
-      if (list.length > 0) {
-        list[list.length - 1] = {
-          ...list[list.length - 1],
-          output: String(ev.output || ''),
-          success: Boolean(ev.success),
-        };
-      }
-      return { ...msg, tools: list };
-    }
-    case 'checkpoint_created':
-      return {
-        ...msg,
-        checkpoints: [
-          ...(msg.checkpoints || []),
-          { checkpointId: String(ev.checkpoint_id || ''), summary: String(ev.summary || '') },
-        ],
-      };
-    case 'text_delta':
-      return { ...msg, content: msg.content + String(ev.delta || '') };
-    case 'error':
-      return { ...msg, error: String(ev.message || 'Unknown error') };
-    case 'done':
-      return { ...msg, streaming: false };
-    default:
-      return msg;
+  const serialized = history.map((m) => ({ role: m.role, content: m.content }));
+  if (mode === 'agent') {
+    postToExtension('agent/run', { sessionId, requestId, messages: serialized });
+  } else {
+    postToExtension('chat/send', {
+      sessionId,
+      requestId,
+      messages: serialized,
+      useCodebaseContext,
+    });
   }
 }

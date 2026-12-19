@@ -2,11 +2,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
-use tnexus_index::CodebaseIndex;
 use tnexus_llm::LlmClient;
 use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage, ChatRole};
 
+use crate::mock::run_mock_agent;
 use crate::prompts::AGENT_SYSTEM_PROMPT;
 use crate::tools::{execute_tool, tool_definitions};
 
@@ -19,10 +20,27 @@ impl AgentRunner {
         Self { llm }
     }
 
-    pub async fn run<F>(&self, params: AgentRunParams, mut emit: F)
+    pub async fn run<F>(&self, params: AgentRunParams, emit: F)
     where
         F: FnMut(AgentEventKind) + Send,
     {
+        self.run_cancellable(params, CancellationToken::new(), emit)
+            .await;
+    }
+
+    pub async fn run_cancellable<F>(
+        &self,
+        params: AgentRunParams,
+        cancel: CancellationToken,
+        mut emit: F,
+    ) where
+        F: FnMut(AgentEventKind) + Send,
+    {
+        if cancel.is_cancelled() {
+            emit_cancelled(&mut emit);
+            return;
+        }
+
         let workspace_root = PathBuf::from(&params.workspace_root);
         if !workspace_root.exists() {
             emit(AgentEventKind::Error {
@@ -33,29 +51,30 @@ impl AgentRunner {
         }
 
         if params.config.model == "mock" || params.config.base_url.trim().is_empty() {
-            run_mock_agent(&workspace_root, &params, &mut emit).await;
+            run_mock_agent(&workspace_root, &params, &cancel, &mut emit).await;
             return;
         }
 
         let tools = tool_definitions();
-        let mut history = Vec::with_capacity(params.messages.len() + 1);
-        history.push(ChatMessage {
-            role: ChatRole::System,
-            content: AGENT_SYSTEM_PROMPT.to_string(),
-            tool_call_id: None,
-            tool_calls: None,
-        });
-        history.extend(params.messages.clone());
-
+        let mut history = build_initial_history(&params);
         let max_steps = params.max_steps.clamp(1, 30);
 
         for _step in 0..max_steps {
+            if cancel.is_cancelled() {
+                emit_cancelled(&mut emit);
+                return;
+            }
+
             let response = match self
                 .llm
-                .chat_with_tools(&params.config, &history, &tools)
+                .chat_with_tools_cancellable(&params.config, &history, &tools, cancel.clone())
                 .await
             {
                 Ok(resp) => resp,
+                Err(_) if cancel.is_cancelled() => {
+                    emit_cancelled(&mut emit);
+                    return;
+                }
                 Err(err) => {
                     emit(AgentEventKind::Error {
                         message: format!("LLM call failed: {err:#}"),
@@ -83,14 +102,19 @@ impl AgentRunner {
                 tool_calls: Some(response.tool_calls.clone()),
             });
 
-            run_tool_calls(
+            let completed = run_tool_calls(
                 &workspace_root,
                 &params.session_id,
                 response.tool_calls,
+                &cancel,
                 &mut history,
                 &mut emit,
             )
             .await;
+            if !completed {
+                emit_cancelled(&mut emit);
+                return;
+            }
         }
 
         emit(AgentEventKind::Error {
@@ -100,16 +124,41 @@ impl AgentRunner {
     }
 }
 
+fn build_initial_history(params: &AgentRunParams) -> Vec<ChatMessage> {
+    let mut history = Vec::with_capacity(params.messages.len() + 1);
+    history.push(ChatMessage {
+        role: ChatRole::System,
+        content: AGENT_SYSTEM_PROMPT.to_string(),
+        tool_call_id: None,
+        tool_calls: None,
+    });
+    history.extend(params.messages.clone());
+    history
+}
+
+fn emit_cancelled<F: FnMut(AgentEventKind)>(emit: &mut F) {
+    emit(AgentEventKind::Error {
+        message: "Cancelled".to_string(),
+    });
+    emit(AgentEventKind::Done);
+}
+
 async fn run_tool_calls<F>(
     workspace_root: &Path,
     session_id: &str,
     tool_calls: Vec<tnexus_protocol::ToolCall>,
+    cancel: &CancellationToken,
     history: &mut Vec<ChatMessage>,
     emit: &mut F,
-) where
+) -> bool
+where
     F: FnMut(AgentEventKind),
 {
     for tc in tool_calls {
+        if cancel.is_cancelled() {
+            return false;
+        }
+
         let tool_name = tc.function.name.clone();
         let raw_args = tc.function.arguments.clone();
 
@@ -119,8 +168,19 @@ async fn run_tool_calls<F>(
         });
 
         let parsed_args: Value = serde_json::from_str(&raw_args).unwrap_or(json!({}));
-        let exec_result =
-            execute_tool(workspace_root, session_id, &tool_name, &parsed_args, emit).await;
+        let exec_result = execute_tool(
+            workspace_root,
+            session_id,
+            &tool_name,
+            &parsed_args,
+            cancel.clone(),
+            emit,
+        )
+        .await;
+
+        if cancel.is_cancelled() {
+            return false;
+        }
 
         let (success, output) = match exec_result {
             Ok(out) => (true, out),
@@ -140,55 +200,45 @@ async fn run_tool_calls<F>(
             tool_calls: None,
         });
     }
+    true
 }
 
-async fn run_mock_agent<F>(workspace_root: &Path, params: &AgentRunParams, emit: &mut F)
-where
-    F: FnMut(AgentEventKind),
-{
-    let query = params
-        .messages
-        .last()
-        .map(|m| m.content.clone())
-        .unwrap_or_else(|| "main".to_string());
-    let args = json!({ "query": query, "top_k": 4 }).to_string();
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tnexus_protocol::LlmConfig;
 
-    emit(AgentEventKind::ToolCall {
-        tool_name: "search_codebase".to_string(),
-        arguments: args,
-    });
+    #[tokio::test]
+    async fn pre_cancelled_token_emits_error_and_done() {
+        let runner = AgentRunner::new(Arc::new(LlmClient::new()));
+        let token = CancellationToken::new();
+        token.cancel();
 
-    let root_clone = workspace_root.to_path_buf();
-    let q_clone = query.clone();
-    let search_res =
-        tokio::task::spawn_blocking(move || CodebaseIndex::search(&root_clone, &q_clone, 4)).await;
+        let params = AgentRunParams {
+            session_id: "s1".to_string(),
+            request_id: "r1".to_string(),
+            workspace_root: std::env::temp_dir().to_string_lossy().to_string(),
+            messages: vec![ChatMessage {
+                role: ChatRole::User,
+                content: "hello".to_string(),
+                tool_call_id: None,
+                tool_calls: None,
+            }],
+            config: LlmConfig {
+                base_url: String::new(),
+                api_key: String::new(),
+                model: "mock".to_string(),
+            },
+            max_steps: 4,
+        };
 
-    let summary = match search_res {
-        Ok(Ok(hits)) if !hits.is_empty() => hits
-            .iter()
-            .map(|h| {
-                format!(
-                    "- {} (L{}-L{}, score {:.2})",
-                    h.chunk.file_path, h.chunk.start_line, h.chunk.end_line, h.score
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        Ok(Ok(_)) => "No matching chunks found.".to_string(),
-        Ok(Err(e)) => format!("Search error: {e}"),
-        Err(e) => format!("Worker error: {e}"),
-    };
+        let mut events = Vec::new();
+        runner
+            .run_cancellable(params, token, |ev| events.push(ev))
+            .await;
 
-    emit(AgentEventKind::ToolResult {
-        tool_name: "search_codebase".to_string(),
-        success: true,
-        output: summary.clone(),
-    });
-    emit(AgentEventKind::TextDelta {
-        delta: format!(
-            "[T-Nexus IDE Agent Mock Mode]\nI ran `search_codebase` for \"{}\":\n{}\n\nConfigure `tnexus.llm.*` in Settings to enable full multi-step autonomous editing.",
-            query, summary
-        ),
-    });
-    emit(AgentEventKind::Done);
+        assert_eq!(events.len(), 2);
+        assert!(matches!(&events[0], AgentEventKind::Error { message } if message == "Cancelled"));
+        assert!(matches!(&events[1], AgentEventKind::Done));
+    }
 }

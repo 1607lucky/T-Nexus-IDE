@@ -11,6 +11,7 @@ tnexus-index = { path = "../core-index" }
 tnexus-agent = { path = "../core-agent" }
 tnexus-checkpoint = { path = "../core-checkpoint" }
 tokio.workspace = true
+tokio-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
