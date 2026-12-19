@@ -129,7 +129,15 @@ function renderSettingsHtml(): string {
 <body>
   <h2>T-Nexus IDE Settings</h2>
   <section>
-    <h3>LLM Provider (OpenAI-Compatible)</h3>
+    <h3>LLM Provider (Direct — OpenAI / Anthropic / Gemini / Ollama)</h3>
+    <div class="row" style="margin-top:0;margin-bottom:8px;">
+      <button class="sec" type="button" data-preset="openai">OpenAI</button>
+      <button class="sec" type="button" data-preset="anthropic">Anthropic</button>
+      <button class="sec" type="button" data-preset="gemini">Gemini</button>
+      <button class="sec" type="button" data-preset="deepseek">DeepSeek</button>
+      <button class="sec" type="button" data-preset="ollama">Ollama (Local)</button>
+      <button class="sec" type="button" data-preset="openrouter">OpenRouter</button>
+    </div>
     <label>Base URL</label><input id="baseUrl" type="text" placeholder="https://api.openai.com/v1" />
     <label>API Key</label><input id="apiKey" type="password" placeholder="sk-..." />
     <label>Active Model</label><input id="model" type="text" placeholder="gpt-4o / deepseek-chat / mock" />
@@ -149,9 +157,32 @@ function renderSettingsHtml(): string {
     </div>
   </section>
   <div class="row"><button id="save">Save Settings</button></div>
-<script>
+<script>${renderSettingsScript()}</script>
+</body>
+</html>`;
+}
+
+function renderSettingsScript(): string {
+  return `
   const vscode = acquireVsCodeApi();
   const $ = (id) => document.getElementById(id);
+  const PRESETS = {
+    openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o', models: 'gpt-4o, gpt-4o-mini, o3-mini' },
+    anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-20250514', models: 'claude-sonnet-4-20250514, claude-3-7-sonnet-20250219, claude-3-5-haiku-20241022' },
+    gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-pro', models: 'gemini-2.5-pro, gemini-2.5-flash' },
+    deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', models: 'deepseek-chat, deepseek-reasoner' },
+    ollama: { baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5-coder:14b', models: 'qwen2.5-coder:14b, llama3.3, deepseek-r1:14b' },
+    openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-4', models: 'anthropic/claude-sonnet-4, google/gemini-2.5-pro, openai/gpt-4o' },
+  };
+  document.querySelectorAll('[data-preset]').forEach((btn) => {
+    btn.onclick = () => {
+      const p = PRESETS[btn.getAttribute('data-preset')];
+      if (!p) return;
+      $('baseUrl').value = p.baseUrl;
+      $('model').value = p.model;
+      $('models').value = p.models;
+    };
+  });
   window.addEventListener('message', (e) => {
     if (e.data?.type !== 'state') return;
     const s = e.data.payload;
@@ -168,8 +199,5 @@ function renderSettingsHtml(): string {
   }});
   $('openMcp').onclick = () => vscode.postMessage({ type: 'openMcp' });
   $('openRule').onclick = () => vscode.postMessage({ type: 'openRule' });
-  $('openVscode').onclick = () => vscode.postMessage({ type: 'openVscode' });
-</script>
-</body>
-</html>`;
+  $('openVscode').onclick = () => vscode.postMessage({ type: 'openVscode' });`;
 }

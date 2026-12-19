@@ -103,7 +103,7 @@
 
 ## 9. 多模型管理、路由与成本统计（`core-llm`）
 
-- [ ] **9.1 多 Provider 原生适配**：除 OpenAI 兼容协议外，原生支持 **Anthropic Messages API（含 Prompt Caching）**、**Google Gemini API**、**Ollama**、**Azure OpenAI**、**OpenRouter**
+- [x] **9.1 多 Provider 原生适配**：`core-llm` 原生直连 **Anthropic Messages API**（流式 `text_delta` / `thinking_delta` / `tool_use` + 529 退避重试）以及 OpenAI / **Google Gemini** / **DeepSeek** / **Ollama（本地）** / **OpenRouter**，并在 T-Nexus Settings 提供一键 Provider 预设填充
 - [x] **9.2 多模型预设与 Composer 快捷切换器**：支持配置 `tnexus.llm.models` 预设并在 Composer 底部下拉框一键切换当前模型
 - [ ] **9.3 Auto 智能路由与故障转移（Fallback）**：简单补全/问答走低延迟模型，复杂重构走强推理模型；主模型限流/不可用时自动切换备用模型
 - [ ] **9.4 Token 用量与成本统计**：实时统计每次请求与会话的输入/输出/缓存命中 Token 数及估算费用

@@ -1,3 +1,5 @@
+mod anthropic;
+mod anthropic_sse;
 mod redact;
 mod retry;
 mod stream_tools;
@@ -96,6 +98,16 @@ impl LlmClient {
             return Ok(());
         }
 
+        if anthropic::is_anthropic_endpoint(&config.base_url) {
+            let _ = anthropic::stream_messages(&self.http, config, messages, None, &cancel, |d| {
+                if let StreamDelta::Text(text) = d {
+                    on_delta(text);
+                }
+            })
+            .await?;
+            return Ok(());
+        }
+
         let resp = self
             .send_chat_request(config, messages, true, None, &cancel)
             .await?;
@@ -135,6 +147,22 @@ impl LlmClient {
         }
 
         let tools_opt = if tools.is_empty() { None } else { Some(tools) };
+        if anthropic::is_anthropic_endpoint(&config.base_url) {
+            let (content, tool_calls) = anthropic::stream_messages(
+                &self.http,
+                config,
+                messages,
+                tools_opt,
+                &cancel,
+                |_| {},
+            )
+            .await?;
+            return Ok(LlmToolResponse {
+                content,
+                tool_calls,
+            });
+        }
+
         let resp = self
             .send_chat_request(config, messages, false, tools_opt, &cancel)
             .await?;
@@ -176,6 +204,17 @@ impl LlmClient {
         }
 
         let tools_opt = if tools.is_empty() { None } else { Some(tools) };
+        if anthropic::is_anthropic_endpoint(&config.base_url) {
+            let (content, tool_calls) = anthropic::stream_messages(
+                &self.http, config, messages, tools_opt, &cancel, on_delta,
+            )
+            .await?;
+            return Ok(LlmToolResponse {
+                content,
+                tool_calls,
+            });
+        }
+
         let resp = self
             .send_chat_request(config, messages, true, tools_opt, &cancel)
             .await?;
