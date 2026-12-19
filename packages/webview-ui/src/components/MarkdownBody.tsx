@@ -22,17 +22,16 @@ export const MarkdownBody: React.FC<MarkdownBodyProps> = ({ content }) => {
   );
 };
 
+const SHELL_LANGS = new Set(['bash', 'sh', 'zsh', 'shell', 'fish', 'powershell', 'cmd', 'console']);
+
 const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, code }) => {
   const [copied, setCopied] = useState(false);
+  const isShell = SHELL_LANGS.has(language.trim().toLowerCase());
 
   const handleCopy = () => {
     void navigator.clipboard?.writeText(code);
     setCopied(true);
     setTimeout(() => setCopied(false), 1400);
-  };
-
-  const handleApply = () => {
-    postToExtension('editor/applyCode', { code, language });
   };
 
   return (
@@ -43,7 +42,20 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
           <button type="button" className="tnexus-code-btn" onClick={handleCopy}>
             {copied ? 'Copied' : 'Copy'}
           </button>
-          <button type="button" className="tnexus-code-btn tnexus-code-apply" onClick={handleApply}>
+          {isShell && (
+            <button
+              type="button"
+              className="tnexus-code-btn"
+              onClick={() => postToExtension('terminal/runCode', { code })}
+            >
+              Run
+            </button>
+          )}
+          <button
+            type="button"
+            className="tnexus-code-btn tnexus-code-apply"
+            onClick={() => postToExtension('editor/applyCode', { code, language })}
+          >
             Apply
           </button>
         </div>

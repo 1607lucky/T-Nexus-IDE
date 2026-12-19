@@ -61,6 +61,10 @@
         "title": "T-Nexus IDE: Terminal AI Command (Cmd+K)"
       },
       {
+        "command": "t-nexus.installCli",
+        "title": "T-Nexus IDE: Install 't-nexus' command in PATH"
+      },
+      {
         "command": "t-nexus.generateCommitMessage",
         "title": "T-Nexus IDE: Generate Commit Message",
         "icon": "$(sparkle)"

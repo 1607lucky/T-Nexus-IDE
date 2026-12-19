@@ -14,7 +14,7 @@ export interface CheckpointBadge {
 
 export interface ContextAttachment {
   id: string;
-  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'image';
+  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'symbols' | 'image';
   filePath: string;
   languageId?: string;
   startLine?: number;

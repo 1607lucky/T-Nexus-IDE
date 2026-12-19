@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { getWorkspaceFolders, getWorkspaceRoot } from './config';
 import { DaemonClient } from './daemonClient';
 import { collectGitContext } from './gitBridge';
+import { collectActiveSymbols, readFolderSummary } from './symbolContext';
 
 const MAX_SNIPPET_CHARS = 16_000;
 const MAX_FILE_RESULTS = 12;
@@ -15,7 +16,7 @@ const EXCLUDE_GLOB = '**/{node_modules,target,.git,dist,out,.t-nexus}/**';
 
 export interface SelectionSnippet {
   id: string;
-  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'image';
+  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'symbols' | 'image';
   filePath: string;
   languageId?: string;
   startLine?: number;
@@ -52,9 +53,20 @@ export async function findWorkspaceFiles(query: string): Promise<string[]> {
   const uris = await vscode.workspace.findFiles('**/*', EXCLUDE_GLOB, 400);
   const needle = query.trim().toLowerCase();
   const relPaths = uris.map((u) => vscode.workspace.asRelativePath(u));
-  const filtered = needle ? relPaths.filter((p) => p.toLowerCase().includes(needle)) : relPaths;
+  const folderSet = new Set<string>();
+  for (const p of relPaths) {
+    const slash = p.lastIndexOf('/');
+    if (slash > 0) {
+      folderSet.add(`${p.slice(0, slash)}/`);
+    }
+  }
+  const combined = [...Array.from(folderSet), ...relPaths];
+  const filtered = needle ? combined.filter((p) => p.toLowerCase().includes(needle)) : combined;
   filtered.sort((a, b) => a.length - b.length || a.localeCompare(b));
   const results = filtered.slice(0, MAX_FILE_RESULTS);
+  if (!needle || 'symbols'.includes(needle) || 'code'.includes(needle)) {
+    results.unshift('symbols');
+  }
   if (!needle || 'git'.includes(needle)) {
     results.unshift('git');
   }
@@ -74,27 +86,41 @@ export async function formatAttachedContext(
 
   const blocks: string[] = [];
   for (const item of attachments) {
-    if (item.kind === 'snippet' && item.content) {
-      const range = item.startLine && item.endLine ? ` (L${item.startLine}-L${item.endLine})` : '';
-      const lang = item.languageId ?? '';
-      blocks.push(`File: ${item.filePath}${range}\n\`\`\`${lang}\n${item.content}\n\`\`\``);
-    } else if (item.kind === 'diagnostics') {
-      const diagText = collectWorkspaceDiagnostics();
-      blocks.push(`Workspace Diagnostics (LSP Errors & Warnings):\n${diagText}`);
-    } else if (item.kind === 'git') {
-      const gitText = await collectGitContext(workspaceRoot);
-      blocks.push(`Git Context:\n${gitText}`);
-    } else if (item.kind === 'file' && workspaceRoot) {
-      const text = await readWorkspaceFileSafe(workspaceRoot, item.filePath);
-      if (text !== null) {
-        blocks.push(`File: ${item.filePath}\n\`\`\`\n${text}\n\`\`\``);
-      }
+    const block = await formatSingleAttachment(workspaceRoot, item);
+    if (block) {
+      blocks.push(block);
     }
   }
-
   return blocks.length > 0
     ? `<attached_context>\n${blocks.join('\n\n')}\n</attached_context>\n\n`
     : '';
+}
+
+async function formatSingleAttachment(
+  workspaceRoot: string | null,
+  item: SelectionSnippet
+): Promise<string | null> {
+  if (item.kind === 'snippet' && item.content) {
+    const range = item.startLine && item.endLine ? ` (L${item.startLine}-L${item.endLine})` : '';
+    return `File: ${item.filePath}${range}\n\`\`\`${item.languageId ?? ''}\n${item.content}\n\`\`\``;
+  }
+  if (item.kind === 'diagnostics') {
+    return `Workspace Diagnostics (LSP Errors & Warnings):\n${collectWorkspaceDiagnostics()}`;
+  }
+  if (item.kind === 'git') {
+    return `Git Context:\n${await collectGitContext(workspaceRoot)}`;
+  }
+  if (item.kind === 'symbols') {
+    return `Active File Symbols:\n${await collectActiveSymbols()}`;
+  }
+  if (item.kind === 'file' && workspaceRoot) {
+    if (item.filePath.endsWith('/')) {
+      return readFolderSummary(workspaceRoot, item.filePath);
+    }
+    const text = await readWorkspaceFileSafe(workspaceRoot, item.filePath);
+    return text !== null ? `File: ${item.filePath}\n\`\`\`\n${text}\n\`\`\`` : null;
+  }
+  return null;
 }
 
 export async function prependAttachments<T extends { content: string }>(

@@ -33,6 +33,15 @@ export async function handleUtilityWebviewMessage(
     },
     'editor/applyCode': () => applyCodeToActiveEditor(payload?.code ?? ''),
     'editor/openFile': () => openWorkspaceFile(getWorkspaceRoot(), payload?.filePath ?? ''),
+    'terminal/runCode': async () => {
+      const code = payload?.code?.trim();
+      if (!code) {
+        return;
+      }
+      const terminal = vscode.window.activeTerminal ?? vscode.window.createTerminal('T-Nexus');
+      terminal.show(false);
+      terminal.sendText(code, true);
+    },
     'config/getModels': async () => {
       webview.postMessage({ type: 'config/models', payload: getModelPresets() });
     },

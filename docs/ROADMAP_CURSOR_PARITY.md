@@ -31,8 +31,8 @@
 
 - [x] **2.1 `Cmd+L` / `Cmd+Shift+L` 选中代码带入**：编辑器选中代码按 `Cmd+L` 自动带入带路径与行号的代码芯片；`Cmd+Shift+L` 支持连续追加多段代码
 - [x] **2.2 当前活动文件自动感知**：每次发送自动注入 `<ide_state>`（当前活动文件路径、光标行号与最多 8 个已打开标签页列表），无需手动 `@file`
-- [x] **2.3 `@Files` / `@Folders`**：输入框输入 `@` 模糊搜索并引用任意文件（`@Files` 已完成，`@Folders` 待补）
-- [ ] **2.4 `@Code` / `@Symbols`**：精准引用某个函数、结构体、类或接口定义（基于索引/LSP 符号）
+- [x] **2.3 `@Files` / `@Folders`**：输入框输入 `@` 模糊搜索并引用任意文件与工作区文件夹（以 `/` 结尾的目录自动附带目录文件列表）
+- [x] **2.4 `@Code` / `@Symbols`**：输入 `@symbols` 一键附带当前活动文件的 LSP 符号大纲（函数、结构体、类、方法及精确行号范围）
 - [x] **2.5 `@Git`**：引用当前 Working Tree Diff、Staged Diff 与 `git status`（输入 `@git` 即可附带）
 - [ ] **2.6 `@Terminal`**：一键引用最近终端执行的命令及输出日志
 - [x] **2.7 `@Diagnostics`（`@Linter Errors`）**：一键注入当前文件或整个工作区的编译/类型/Lint 报错
@@ -45,7 +45,7 @@
 ## 3. 代码渲染、Diff 审阅、Checkpoint 与 `Cmd+K`
 
 - [x] **3.1 Markdown 完整渲染与语法高亮**：支持标题、列表、加粗、行内代码、GFM 表格与围栏代码块渲染（后续可增强多语言 Token 高亮）
-- [x] **3.2 代码块操作栏（Copy / Apply / Run）**：代码块右上角一键 **Copy** 与一键 **Apply** 到当前编辑器（Shell Run 待补）
+- [x] **3.2 代码块操作栏（Copy / Apply / Run）**：代码块右上角一键 **Copy**、一键 **Apply** 到当前编辑器，Shell/Bash/Zsh 代码块支持一键 **Run** 直发集成终端执行
 - [x] **3.3 变更文件审阅条（Composer Review Bar）**：Composer 上方汇总本轮 Agent 修改的文件列表，支持点击打开文件、单文件 **Undo** 与全局 **Keep All**
 - [ ] **3.4 编辑器内联 Diff 与 Hunk 级审批**：在代码编辑器内直接以红绿行内装饰展示 AI 修改，每个修改块（Hunk）上方提供内联 **Accept / Reject** CodeLens
 - [ ] **3.5 Checkpoint 时间轴与双态恢复**：每轮对话自动打点，支持一键 **Restore Checkpoint**（同时回滚磁盘文件与对话上下文至该节点）
@@ -131,5 +131,5 @@
 - [ ] **11.4 独立壳层固化与品牌化**：
   - [x] 将 `t-nexus-vscode` 的 `viewsExtensionPoint.ts`（`auxiliarybar` 右侧栏支持）补丁固化进 `scripts/setup-vscode-fork.sh`（`scripts/patch-vscode-auxiliarybar.mjs`）
   - 替换专属 `T-Nexus IDE` 应用图标（`.icns` / `.ico` / `.png`）与自定义 Welcome 引导页
-  - 支持「Install `t-nexus` command in PATH」命令行启动器
+  - [x] 支持「Install `t-nexus` command in PATH」命令行启动器（命令面板 `t-nexus.installCli`）
 - [ ] **11.5 多平台安装包与自动更新**：macOS `.dmg`（arm64 + x64 签名公证）、Windows `.exe`/`.msi`、Linux `.AppImage`/`.deb` 发布流水线及自动更新机制

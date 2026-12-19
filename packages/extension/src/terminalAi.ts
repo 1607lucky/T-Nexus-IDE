@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import type { InlineEditParams, InlineEditResult } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig } from './config';
@@ -63,6 +66,28 @@ function cleanShellOutput(raw: string): string {
   return body.split('\n')[0].replace(/^`|`$/g, '').trim();
 }
 
+async function installCliCommand(): Promise<void> {
+  const appPath = '/Users/1607hi/data/mycode/VSCode-darwin-arm64/T-Nexus IDE.app';
+  const script = `#!/bin/sh\nexec env -u ELECTRON_RUN_AS_NODE open -a "${appPath}" "$@"\n`;
+  const candidates = ['/usr/local/bin/t-nexus', path.join(os.homedir(), '.local/bin/t-nexus')];
+
+  for (const target of candidates) {
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, script, { mode: 0o755 });
+      vscode.window.showInformationMessage(
+        `Installed 't-nexus' CLI launcher at ${target}. Run \`t-nexus .\` from any terminal.`
+      );
+      return;
+    } catch (err) {
+      console.debug('[T-Nexus IDE] CLI install attempt skipped:', target, err);
+    }
+  }
+  vscode.window.showErrorMessage(
+    'Could not write t-nexus launcher to /usr/local/bin or ~/.local/bin.'
+  );
+}
+
 export function registerTerminalAi(context: vscode.ExtensionContext, daemon: DaemonClient): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('t-nexus.terminalCommand', async () => {
@@ -72,6 +97,9 @@ export function registerTerminalAi(context: vscode.ExtensionContext, daemon: Dae
         const message = err instanceof Error ? err.message : String(err);
         vscode.window.showErrorMessage(`Terminal AI command failed: ${message}`);
       }
+    }),
+    vscode.commands.registerCommand('t-nexus.installCli', async () => {
+      await installCliCommand();
     })
   );
 }

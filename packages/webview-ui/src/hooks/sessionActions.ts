@@ -47,7 +47,14 @@ export function createSessionActions(d: ActionDeps) {
       }
     },
     addFileAttachment: (filePath: string) => {
-      const kind = filePath === 'diagnostics' ? 'diagnostics' : filePath === 'git' ? 'git' : 'file';
+      const kind =
+        filePath === 'diagnostics'
+          ? 'diagnostics'
+          : filePath === 'git'
+            ? 'git'
+            : filePath === 'symbols'
+              ? 'symbols'
+              : 'file';
       d.setAttachments((prev) =>
         prev.some((a) => a.kind === kind && a.filePath === filePath)
           ? prev
