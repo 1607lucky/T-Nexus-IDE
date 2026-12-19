@@ -666,3 +666,36 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.tnexus-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.tnexus-msg-head .tnexus-msg-role {
+  margin-bottom: 0;
+}
+
+.tnexus-msg-actions {
+  display: flex;
+  gap: 4px;
+  opacity: 0.75;
+}
+
+.tnexus-msg:hover .tnexus-msg-actions {
+  opacity: 1;
+}
+
+.tnexus-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tnexus-edit-actions {
+  display: flex;
+  gap: 6px;
+}

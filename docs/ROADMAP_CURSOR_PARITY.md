@@ -21,7 +21,7 @@
 - [x] **1.2 Agent 实时流式推理**：`core-llm` 支持带 `tools` 的 SSE 流式解析，边生成边流式输出文本与工具参数（消除整轮等待）
 - [x] **1.3 Reasoning / Thinking 折叠展示**：兼容 DeepSeek-R1 / Claude / OpenAI 推理模型的 `reasoning_content` / thinking 区块折叠渲染
 - [x] **1.4 上下文窗口监控与压缩**：Composer 底部实时显示估算 Token 占用（`~N tok`），Rust `core-agent` 自动对历史冗长工具输出做本地上下文预算裁剪，Header 提供一键 **Compact** 摘要压缩
-- [ ] **1.5 消息编辑、重试与会话分叉**：支持编辑任意历史用户消息并从该节点重新生成、单条重试、Fork 为新会话、导出 Markdown
+- [x] **1.5 消息编辑、重试与会话分叉**：支持编辑任意历史用户消息并从该节点重新生成、单条 Assistant 回复重试（Retry）、从任意节点分叉为独立新会话（Fork）以及一键导出 Markdown 到剪贴板（Export）
 - [ ] **1.6 消息队列与中途插话**：Agent 运行中允许继续输入下一条指令排队等待（Queue），或随时打断重导向
 - [ ] **1.7 多模态图片输入**：支持粘贴/拖拽截图到聊天框（UI 还原、报错截图诊断、架构图解读）
 

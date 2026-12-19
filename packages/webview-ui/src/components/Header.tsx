@@ -5,7 +5,9 @@ interface HeaderProps {
   indexing: boolean;
   indexLabel: string;
   canCompact: boolean;
+  canExport: boolean;
   onCompact: () => void;
+  onExport: () => Promise<boolean>;
   onReindex: () => void;
   onNewSession: () => void;
   onToggleHistory: () => void;
@@ -68,52 +70,68 @@ const SettingsMenu: React.FC = () => {
   );
 };
 
-export const Header: React.FC<HeaderProps> = ({
-  indexing,
-  indexLabel,
-  canCompact,
-  onCompact,
-  onReindex,
-  onNewSession,
-  onToggleHistory,
-}) => (
-  <>
-    <header className="tnexus-header">
-      <span className="tnexus-title">T-Nexus IDE</span>
-      <div className="tnexus-header-actions">
-        <button type="button" className="tnexus-ghost-btn" onClick={onNewSession} title="New chat">
-          + New
-        </button>
-        {canCompact && (
+export const Header: React.FC<HeaderProps> = (p) => {
+  const [exported, setExported] = useState(false);
+  const handleExport = async () => {
+    if (await p.onExport()) {
+      setExported(true);
+      setTimeout(() => setExported(false), 1500);
+    }
+  };
+  return (
+    <>
+      <header className="tnexus-header">
+        <span className="tnexus-title">T-Nexus IDE</span>
+        <div className="tnexus-header-actions">
           <button
             type="button"
             className="tnexus-ghost-btn"
-            onClick={onCompact}
-            title="Compact older messages to save context window"
+            onClick={p.onNewSession}
+            title="New chat"
           >
-            Compact
+            + New
           </button>
-        )}
-        <button
-          type="button"
-          className="tnexus-ghost-btn"
-          onClick={onToggleHistory}
-          title="Chat history"
-        >
-          History
-        </button>
-        <button
-          type="button"
-          className="tnexus-ghost-btn"
-          disabled={indexing}
-          onClick={onReindex}
-          title="Rebuild local Tantivy codebase index"
-        >
-          {indexing ? 'Indexing...' : 'Re-index'}
-        </button>
-        <SettingsMenu />
-      </div>
-    </header>
-    {indexLabel && <div className="tnexus-status-bar">{indexLabel}</div>}
-  </>
-);
+          {p.canCompact && (
+            <button
+              type="button"
+              className="tnexus-ghost-btn"
+              onClick={p.onCompact}
+              title="Compact older messages to save context window"
+            >
+              Compact
+            </button>
+          )}
+          {p.canExport && (
+            <button
+              type="button"
+              className="tnexus-ghost-btn"
+              onClick={() => void handleExport()}
+              title="Copy conversation as Markdown"
+            >
+              {exported ? 'Copied!' : 'Export'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="tnexus-ghost-btn"
+            onClick={p.onToggleHistory}
+            title="Chat history"
+          >
+            History
+          </button>
+          <button
+            type="button"
+            className="tnexus-ghost-btn"
+            disabled={p.indexing}
+            onClick={p.onReindex}
+            title="Rebuild local Tantivy codebase index"
+          >
+            {p.indexing ? 'Indexing...' : 'Re-index'}
+          </button>
+          <SettingsMenu />
+        </div>
+      </header>
+      {p.indexLabel && <div className="tnexus-status-bar">{p.indexLabel}</div>}
+    </>
+  );
+};

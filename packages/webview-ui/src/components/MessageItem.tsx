@@ -1,11 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ChatMessage, PendingApproval } from '../types';
 import { MarkdownBody } from './MarkdownBody';
 
 interface MessageItemProps {
   message: ChatMessage;
+  busy: boolean;
   onRollback: (checkpointId: string) => void;
   onApprove: (approvalId: string, approved: boolean) => void;
+  onEdit: (messageId: string, nextContent: string) => void;
+  onRetry: (messageId: string) => void;
+  onFork: (messageId: string) => void;
 }
 
 const ApprovalCards: React.FC<{
@@ -46,81 +50,169 @@ const ApprovalCards: React.FC<{
   </div>
 );
 
-export const MessageItem: React.FC<MessageItemProps> = ({ message, onRollback, onApprove }) => (
-  <div className={`tnexus-msg tnexus-msg-${message.role}`}>
-    <div className="tnexus-msg-role">{message.role === 'user' ? 'You' : 'T-Nexus IDE'}</div>
-
-    {message.attachments && message.attachments.length > 0 && (
-      <div className="tnexus-chips tnexus-msg-chips">
-        {message.attachments.map((att) => (
-          <span key={att.id} className="tnexus-chip">
-            {att.kind === 'snippet' && att.startLine && att.endLine
-              ? `${att.filePath} L${att.startLine}-${att.endLine}`
-              : `@${att.filePath}`}
-          </span>
-        ))}
+const InlineEditor: React.FC<{
+  initialValue: string;
+  onSave: (val: string) => void;
+  onCancel: () => void;
+}> = ({ initialValue, onSave, onCancel }) => {
+  const [draft, setDraft] = useState(initialValue);
+  return (
+    <div className="tnexus-edit-box">
+      <textarea
+        className="tnexus-input"
+        rows={3}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      <div className="tnexus-edit-actions">
+        <button
+          type="button"
+          className="tnexus-code-btn tnexus-code-apply"
+          disabled={!draft.trim()}
+          onClick={() => onSave(draft)}
+        >
+          Save &amp; Send
+        </button>
+        <button type="button" className="tnexus-code-btn" onClick={onCancel}>
+          Cancel
+        </button>
       </div>
-    )}
-
-    {message.reasoning && (
-      <details className="tnexus-thinking">
-        <summary>Thinking</summary>
-        <div className="tnexus-thinking-body">{message.reasoning}</div>
-      </details>
-    )}
-
-    {message.tools && message.tools.length > 0 && (
-      <div className="tnexus-tools">
-        {message.tools.map((t, idx) => (
-          <details key={idx} className="tnexus-tool-card">
-            <summary>
-              <span>{t.toolName}</span>
-              <span className="tnexus-tool-state">
-                {t.output === undefined ? 'running...' : t.success ? 'ok' : 'failed'}
-              </span>
-            </summary>
-            {t.arguments && <pre className="tnexus-tool-pre">{t.arguments}</pre>}
-            {t.output && <pre className="tnexus-tool-pre">{t.output}</pre>}
-          </details>
-        ))}
-      </div>
-    )}
-
-    {message.approvals && message.approvals.length > 0 && (
-      <ApprovalCards approvals={message.approvals} onApprove={onApprove} />
-    )}
-
-    {message.checkpoints && message.checkpoints.length > 0 && (
-      <div className="tnexus-checkpoints">
-        {message.checkpoints.map((cp) => (
-          <div key={cp.checkpointId} className="tnexus-cp-row">
-            <span>{cp.summary}</span>
-            <button
-              type="button"
-              className="tnexus-ghost-btn"
-              disabled={cp.restored}
-              onClick={() => onRollback(cp.checkpointId)}
-            >
-              {cp.restored ? 'Rolled back' : 'Rollback'}
-            </button>
-          </div>
-        ))}
-      </div>
-    )}
-
-    <div className="tnexus-msg-body">
-      {message.role === 'assistant' ? (
-        message.content ? (
-          <MarkdownBody content={message.content} />
-        ) : message.streaming ? (
-          '...'
-        ) : (
-          ''
-        )
-      ) : (
-        message.content
-      )}
     </div>
-    {message.error && <div className="tnexus-msg-error">Error: {message.error}</div>}
+  );
+};
+
+const MessageHeader: React.FC<{
+  message: ChatMessage;
+  busy: boolean;
+  editing: boolean;
+  onStartEdit: () => void;
+  onRetry: () => void;
+  onFork: () => void;
+}> = ({ message, busy, editing, onStartEdit, onRetry, onFork }) => (
+  <div className="tnexus-msg-head">
+    <div className="tnexus-msg-role">{message.role === 'user' ? 'You' : 'T-Nexus IDE'}</div>
+    {!busy && !editing && (
+      <div className="tnexus-msg-actions">
+        {message.role === 'user' && (
+          <button type="button" className="tnexus-ghost-btn" onClick={onStartEdit}>
+            Edit
+          </button>
+        )}
+        {message.role === 'assistant' && !message.streaming && (
+          <button type="button" className="tnexus-ghost-btn" onClick={onRetry}>
+            Retry
+          </button>
+        )}
+        <button
+          type="button"
+          className="tnexus-ghost-btn"
+          onClick={onFork}
+          title="Fork a new chat from this message"
+        >
+          Fork
+        </button>
+      </div>
+    )}
   </div>
 );
+
+const ToolCards: React.FC<{ tools: NonNullable<ChatMessage['tools']> }> = ({ tools }) => (
+  <div className="tnexus-tools">
+    {tools.map((t, idx) => (
+      <details key={idx} className="tnexus-tool-card">
+        <summary>
+          <span>{t.toolName}</span>
+          <span className="tnexus-tool-state">
+            {t.output === undefined ? 'running...' : t.success ? 'ok' : 'failed'}
+          </span>
+        </summary>
+        {t.arguments && <pre className="tnexus-tool-pre">{t.arguments}</pre>}
+        {t.output && <pre className="tnexus-tool-pre">{t.output}</pre>}
+      </details>
+    ))}
+  </div>
+);
+
+export const MessageItem: React.FC<MessageItemProps> = (p) => {
+  const [editing, setEditing] = useState(false);
+  const { message } = p;
+  return (
+    <div className={`tnexus-msg tnexus-msg-${message.role}`}>
+      <MessageHeader
+        message={message}
+        busy={p.busy}
+        editing={editing}
+        onStartEdit={() => setEditing(true)}
+        onRetry={() => p.onRetry(message.id)}
+        onFork={() => p.onFork(message.id)}
+      />
+
+      {message.attachments && message.attachments.length > 0 && (
+        <div className="tnexus-chips tnexus-msg-chips">
+          {message.attachments.map((att) => (
+            <span key={att.id} className="tnexus-chip">
+              {att.kind === 'snippet' && att.startLine && att.endLine
+                ? `${att.filePath} L${att.startLine}-${att.endLine}`
+                : `@${att.filePath}`}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {message.reasoning && (
+        <details className="tnexus-thinking">
+          <summary>Thinking</summary>
+          <div className="tnexus-thinking-body">{message.reasoning}</div>
+        </details>
+      )}
+
+      {message.tools && message.tools.length > 0 && <ToolCards tools={message.tools} />}
+
+      {message.approvals && message.approvals.length > 0 && (
+        <ApprovalCards approvals={message.approvals} onApprove={p.onApprove} />
+      )}
+
+      {message.checkpoints && message.checkpoints.length > 0 && (
+        <div className="tnexus-checkpoints">
+          {message.checkpoints.map((cp) => (
+            <div key={cp.checkpointId} className="tnexus-cp-row">
+              <span>{cp.summary}</span>
+              <button
+                type="button"
+                className="tnexus-ghost-btn"
+                disabled={cp.restored}
+                onClick={() => p.onRollback(cp.checkpointId)}
+              >
+                {cp.restored ? 'Rolled back' : 'Rollback'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="tnexus-msg-body">
+        {editing ? (
+          <InlineEditor
+            initialValue={message.content}
+            onSave={(val) => {
+              setEditing(false);
+              p.onEdit(message.id, val);
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        ) : message.role === 'assistant' ? (
+          message.content ? (
+            <MarkdownBody content={message.content} />
+          ) : message.streaming ? (
+            '...'
+          ) : (
+            ''
+          )
+        ) : (
+          message.content
+        )}
+      </div>
+      {message.error && <div className="tnexus-msg-error">Error: {message.error}</div>}
+    </div>
+  );
+};

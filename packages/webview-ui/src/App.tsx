@@ -12,6 +12,14 @@ function estimateTokens(messages: ChatMessage[]): number {
   return Math.ceil(chars / 4);
 }
 
+const EmptyState: React.FC = () => (
+  <div className="tnexus-empty">
+    Ask T-Nexus IDE anything about your codebase. Select code and press <code>Cmd+L</code> to attach
+    it, type <code>@</code> to reference files or <code>@diagnostics</code>, or switch between{' '}
+    <strong>Agent</strong> and <strong>Chat</strong>.
+  </div>
+);
+
 export const App: React.FC = () => {
   const session = useNexusSession();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -41,7 +49,9 @@ export const App: React.FC = () => {
         indexing={session.indexing}
         indexLabel={session.indexLabel}
         canCompact={!session.busy && session.messages.length >= 4}
+        canExport={session.messages.length > 0}
         onCompact={session.compactSession}
+        onExport={session.exportMarkdown}
         onReindex={session.triggerReindex}
         onNewSession={session.startNewSession}
         onToggleHistory={() => session.setHistoryOpen((prev) => !prev)}
@@ -57,19 +67,17 @@ export const App: React.FC = () => {
       />
 
       <main className="tnexus-messages">
-        {session.messages.length === 0 && (
-          <div className="tnexus-empty">
-            Ask T-Nexus IDE anything about your codebase. Select code and press <code>Cmd+L</code>{' '}
-            to attach it, type <code>@</code> to reference files or <code>@diagnostics</code>, or
-            switch between <strong>Agent</strong> and <strong>Chat</strong>.
-          </div>
-        )}
+        {session.messages.length === 0 && <EmptyState />}
         {session.messages.map((m) => (
           <MessageItem
             key={m.id}
             message={m}
+            busy={session.busy}
             onRollback={session.restoreCheckpoint}
             onApprove={session.resolveApproval}
+            onEdit={session.editMessage}
+            onRetry={session.retryMessage}
+            onFork={session.forkMessage}
           />
         ))}
         <div ref={bottomRef} />

@@ -90,6 +90,16 @@ export function formatIndexStatus(payload: IndexStatusPayload): string {
   return `${payload.total_files} files · ${payload.total_chunks} chunks (${payload.elapsed_ms}ms)`;
 }
 
+export function formatSessionMarkdown(messages: ChatMessage[]): string {
+  return messages
+    .map((m) => {
+      const heading = m.role === 'user' ? '## User' : '## T-Nexus IDE';
+      const body = m.content.trim() || (m.error ? `Error: ${m.error}` : '');
+      return `${heading}\n\n${body}`;
+    })
+    .join('\n\n---\n\n');
+}
+
 export function buildCompactedMessages(messages: ChatMessage[]): ChatMessage[] {
   if (messages.length < 4) {
     return messages;
