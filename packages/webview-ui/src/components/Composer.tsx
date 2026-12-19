@@ -149,8 +149,11 @@ const ComposerBar: React.FC<ComposerBarProps> = (p) => (
     </div>
     <div className="tnexus-composer-right">
       {p.estimatedTokens > 0 && (
-        <span className="tnexus-token-badge" title="Approximate context tokens">
-          ~{p.estimatedTokens} tok
+        <span
+          className="tnexus-token-badge"
+          title={`Approximate session context: ~${p.estimatedTokens} tokens (~$${((p.estimatedTokens / 1_000_000) * 3).toFixed(4)} est.)`}
+        >
+          ~{p.estimatedTokens} tok · ~${((p.estimatedTokens / 1_000_000) * 3).toFixed(4)}
         </span>
       )}
       {p.busy ? (

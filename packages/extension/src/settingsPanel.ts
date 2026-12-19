@@ -9,6 +9,7 @@ let activePanel: vscode.WebviewPanel | undefined;
 interface SettingsPayload {
   baseUrl?: string;
   apiKey?: string;
+  proxyUrl?: string;
   model?: string;
   models?: string;
   autoRun?: boolean;
@@ -51,6 +52,7 @@ function postCurrentState(webview: vscode.Webview): void {
     payload: {
       baseUrl: llm.base_url,
       apiKey: llm.api_key,
+      proxyUrl: llm.proxy_url ?? '',
       model: llm.model,
       models: models.join(', '),
       autoRun: cfg.get<boolean>('agent.autoRun', false),
@@ -61,28 +63,32 @@ function postCurrentState(webview: vscode.Webview): void {
   });
 }
 
+async function saveSettingsPayload(p: SettingsPayload): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('tnexus');
+  const target = vscode.ConfigurationTarget.Global;
+  await cfg.update('llm.baseUrl', p.baseUrl ?? '', target);
+  await cfg.update('llm.apiKey', p.apiKey ?? '', target);
+  await cfg.update('llm.proxyUrl', (p.proxyUrl ?? '').trim(), target);
+  await cfg.update('llm.model', p.model ?? 'mock', target);
+  const list = (p.models ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (list.length > 0) {
+    await cfg.update('llm.models', list, target);
+  }
+  await cfg.update('agent.autoRun', Boolean(p.autoRun), target);
+  await cfg.update('completion.enabled', Boolean(p.completionEnabled), target);
+  await cfg.update('completion.model', (p.completionModel ?? '').trim(), target);
+  vscode.window.showInformationMessage('T-Nexus IDE settings saved.');
+}
+
 async function handleSettingsAction(
   webview: vscode.Webview,
   msg: { type: string; payload?: SettingsPayload }
 ): Promise<void> {
   if (msg.type === 'save' && msg.payload) {
-    const cfg = vscode.workspace.getConfiguration('tnexus');
-    const target = vscode.ConfigurationTarget.Global;
-    const p = msg.payload;
-    await cfg.update('llm.baseUrl', p.baseUrl ?? '', target);
-    await cfg.update('llm.apiKey', p.apiKey ?? '', target);
-    await cfg.update('llm.model', p.model ?? 'mock', target);
-    const list = (p.models ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (list.length > 0) {
-      await cfg.update('llm.models', list, target);
-    }
-    await cfg.update('agent.autoRun', Boolean(p.autoRun), target);
-    await cfg.update('completion.enabled', Boolean(p.completionEnabled), target);
-    await cfg.update('completion.model', (p.completionModel ?? '').trim(), target);
-    vscode.window.showInformationMessage('T-Nexus IDE settings saved.');
+    await saveSettingsPayload(msg.payload);
     postCurrentState(webview);
   } else if (msg.type === 'openMcp') {
     await openOrCreateGlobalConfig('mcp.json', '{\n  "mcpServers": {}\n}\n');
@@ -101,6 +107,8 @@ async function handleSettingsAction(
       'notepads/notes.md',
       '# Reusable Notepad\n\nWrite reusable specs or context snippets here. Reference with `@notepad:notes`.\n'
     );
+  } else if (msg.type === 'migrateCursor') {
+    await vscode.commands.executeCommand('t-nexus.migrateFromCursor');
   } else if (msg.type === 'openVscode') {
     await vscode.commands.executeCommand('workbench.action.openSettings');
   }
@@ -148,6 +156,7 @@ function renderSettingsHtml(): string {
     </div>
     <label>Base URL</label><input id="baseUrl" type="text" placeholder="https://api.openai.com/v1" />
     <label>API Key</label><input id="apiKey" type="password" placeholder="sk-..." />
+    <label>HTTP / SOCKS5 Proxy URL (optional)</label><input id="proxyUrl" type="text" placeholder="http://127.0.0.1:7890" />
     <label>Active Model</label><input id="model" type="text" placeholder="gpt-4o / deepseek-chat / mock" />
     <label>Preset Models (comma-separated)</label><input id="models" type="text" />
   </section>
@@ -164,6 +173,7 @@ function renderSettingsHtml(): string {
       <button class="sec" id="openRule">Edit Global Rules (~/.t-nexus/rules/)</button>
       <button class="sec" id="openMemories">Edit Memories (~/.t-nexus/memories.md)</button>
       <button class="sec" id="openNotepad">Open Notepad (~/.t-nexus/notepads/)</button>
+      <button class="sec" id="migrateCursor">Import from Cursor (~/.cursor/)</button>
       <button class="sec" id="openVscode">Open VS Code Settings</button>
     </div>
   </section>
@@ -199,6 +209,7 @@ function renderSettingsScript(): string {
     const s = e.data.payload;
     $('baseUrl').value = s.baseUrl || '';
     $('apiKey').value = s.apiKey || '';
+    $('proxyUrl').value = s.proxyUrl || '';
     $('model').value = s.model || '';
     $('models').value = s.models || '';
     $('autoRun').checked = Boolean(s.autoRun);
@@ -206,13 +217,14 @@ function renderSettingsScript(): string {
     $('completionModel').value = s.completionModel || '';
   });
   $('save').onclick = () => vscode.postMessage({ type: 'save', payload: {
-    baseUrl: $('baseUrl').value, apiKey: $('apiKey').value, model: $('model').value,
-    models: $('models').value, autoRun: $('autoRun').checked,
+    baseUrl: $('baseUrl').value, apiKey: $('apiKey').value, proxyUrl: $('proxyUrl').value,
+    model: $('model').value, models: $('models').value, autoRun: $('autoRun').checked,
     completionEnabled: $('completionEnabled').checked, completionModel: $('completionModel').value
   }});
   $('openMcp').onclick = () => vscode.postMessage({ type: 'openMcp' });
   $('openRule').onclick = () => vscode.postMessage({ type: 'openRule' });
   $('openMemories').onclick = () => vscode.postMessage({ type: 'openMemories' });
   $('openNotepad').onclick = () => vscode.postMessage({ type: 'openNotepad' });
+  $('migrateCursor').onclick = () => vscode.postMessage({ type: 'migrateCursor' });
   $('openVscode').onclick = () => vscode.postMessage({ type: 'openVscode' });`;
 }

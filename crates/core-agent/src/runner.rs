@@ -272,6 +272,8 @@ mod tests {
                 base_url: String::new(),
                 api_key: String::new(),
                 model: "mock".to_string(),
+                proxy_url: None,
+                extra_headers: None,
             },
             max_steps: 4,
             plan_only: false,

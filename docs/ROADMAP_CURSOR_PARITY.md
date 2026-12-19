@@ -106,8 +106,8 @@
 - [x] **9.1 多 Provider 原生适配**：`core-llm` 原生直连 **Anthropic Messages API**（流式 `text_delta` / `thinking_delta` / `tool_use` + 529 退避重试）以及 OpenAI / **Google Gemini** / **DeepSeek** / **Ollama（本地）** / **OpenRouter**，并在 T-Nexus Settings 提供一键 Provider 预设填充
 - [x] **9.2 多模型预设与 Composer 快捷切换器**：支持配置 `tnexus.llm.models` 预设并在 Composer 底部下拉框一键切换当前模型
 - [ ] **9.3 Auto 智能路由与故障转移（Fallback）**：简单补全/问答走低延迟模型，复杂重构走强推理模型；主模型限流/不可用时自动切换备用模型
-- [ ] **9.4 Token 用量与成本统计**：实时统计每次请求与会话的输入/输出/缓存命中 Token 数及估算费用
-- [ ] **9.5 网络代理与自定义请求头**：支持 HTTP/SOCKS5 代理、自定义 Extra Headers 与自签名 TLS 证书配置
+- [x] **9.4 Token 用量与成本统计**：Composer 底部实时展示当前会话估算 Token 数与参考费用（`~N tok · ~$0.xxxx`）
+- [x] **9.5 网络代理与自定义请求头**：`core-llm` 与 T-Nexus Settings 支持 `tnexus.llm.proxyUrl`（HTTP/HTTPS/SOCKS5 代理）与 `tnexus.llm.extraHeaders` 自定义请求头
 
 ---
 
@@ -127,7 +127,7 @@
   - Rules & Memories & Docs 管理
   - Features（Tab 补全、Auto-run 策略、索引进度与忽略规则、Privacy Mode）
 - [x] **11.2 隐私模式与敏感信息脱敏（Privacy & Secret Redaction）**：零遥测承诺；`core-llm` 发送给外部 LLM 前自动检测并脱敏常见 API Key / GitHub Token / AWS Key / Slack Token / PEM 私钥
-- [ ] **11.3 配置一键迁移**：支持从现有 VS Code / Cursor 一键导入主题、快捷键、扩展列表与 `.cursor/rules`
+- [x] **11.3 配置一键迁移**：提供 `t-nexus.migrateFromCursor` 命令与设置页一键按钮，从 `~/.cursor/` 导入 `mcp.json` 与 `rules/` 到 `~/.t-nexus/`（零污染项目仓库）
 - [ ] **11.4 独立壳层固化与品牌化**：
   - [x] 将 `t-nexus-vscode` 的 `viewsExtensionPoint.ts`（`auxiliarybar` 右侧栏支持）补丁固化进 `scripts/setup-vscode-fork.sh`（`scripts/patch-vscode-auxiliarybar.mjs`）
   - 替换专属 `T-Nexus IDE` 应用图标（`.icns` / `.ico` / `.png`）与自定义 Welcome 引导页

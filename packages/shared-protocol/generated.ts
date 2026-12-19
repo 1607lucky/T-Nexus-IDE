@@ -17,7 +17,7 @@ export type RequestCancelParams = { request_id: string, };
 
 export type RequestCancelResult = { request_id: string, cancelled: boolean, };
 
-export type LlmConfig = { base_url: string, api_key: string, model: string, };
+export type LlmConfig = { base_url: string, api_key: string, model: string, proxy_url?: string, extra_headers?: { [key in string]?: string }, };
 
 export type ChatRole = "system" | "user" | "assistant" | "tool";
 

@@ -65,6 +65,10 @@
         "title": "T-Nexus IDE: Install 't-nexus' command in PATH"
       },
       {
+        "command": "t-nexus.migrateFromCursor",
+        "title": "T-Nexus IDE: Import MCP & Rules from Cursor"
+      },
+      {
         "command": "t-nexus.generateCommitMessage",
         "title": "T-Nexus IDE: Generate Commit Message",
         "icon": "$(sparkle)"
@@ -148,6 +152,16 @@
           "type": "string",
           "default": "",
           "description": "API Key for the configured LLM provider (BYOK)."
+        },
+        "tnexus.llm.proxyUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Optional HTTP/HTTPS/SOCKS5 proxy URL for outbound LLM requests (e.g. http://127.0.0.1:7890)."
+        },
+        "tnexus.llm.extraHeaders": {
+          "type": "object",
+          "default": {},
+          "description": "Optional custom HTTP headers sent with every LLM API request."
         },
         "tnexus.llm.model": {
           "type": "string",

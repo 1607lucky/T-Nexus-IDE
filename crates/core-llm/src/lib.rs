@@ -13,7 +13,7 @@ use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use crate::openai_payload::serialize_openai_messages;
+use crate::openai_payload::{client_for_config, serialize_openai_messages};
 use crate::redact::redact_messages;
 use crate::retry::{
     compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
@@ -101,7 +101,8 @@ impl LlmClient {
         }
 
         if anthropic::is_anthropic_endpoint(&config.base_url) {
-            let _ = anthropic::stream_messages(&self.http, config, messages, None, &cancel, |d| {
+            let client = client_for_config(&self.http, config)?;
+            let _ = anthropic::stream_messages(&client, config, messages, None, &cancel, |d| {
                 if let StreamDelta::Text(text) = d {
                     on_delta(text);
                 }
@@ -150,15 +151,10 @@ impl LlmClient {
 
         let tools_opt = if tools.is_empty() { None } else { Some(tools) };
         if anthropic::is_anthropic_endpoint(&config.base_url) {
-            let (content, tool_calls) = anthropic::stream_messages(
-                &self.http,
-                config,
-                messages,
-                tools_opt,
-                &cancel,
-                |_| {},
-            )
-            .await?;
+            let client = client_for_config(&self.http, config)?;
+            let (content, tool_calls) =
+                anthropic::stream_messages(&client, config, messages, tools_opt, &cancel, |_| {})
+                    .await?;
             return Ok(LlmToolResponse {
                 content,
                 tool_calls,
@@ -207,10 +203,10 @@ impl LlmClient {
 
         let tools_opt = if tools.is_empty() { None } else { Some(tools) };
         if anthropic::is_anthropic_endpoint(&config.base_url) {
-            let (content, tool_calls) = anthropic::stream_messages(
-                &self.http, config, messages, tools_opt, &cancel, on_delta,
-            )
-            .await?;
+            let client = client_for_config(&self.http, config)?;
+            let (content, tool_calls) =
+                anthropic::stream_messages(&client, config, messages, tools_opt, &cancel, on_delta)
+                    .await?;
             return Ok(LlmToolResponse {
                 content,
                 tool_calls,
@@ -248,10 +244,16 @@ impl LlmClient {
             tools,
         };
 
+        let client = client_for_config(&self.http, config)?;
         for attempt in 0..=MAX_TRANSIENT_RETRIES {
-            let mut req = self.http.post(&endpoint).json(&payload);
+            let mut req = client.post(&endpoint).json(&payload);
             if !config.api_key.trim().is_empty() {
                 req = req.bearer_auth(config.api_key.trim());
+            }
+            if let Some(headers) = &config.extra_headers {
+                for (k, v) in headers {
+                    req = req.header(k.as_str(), v.as_str());
+                }
             }
 
             let resp = tokio::select! {

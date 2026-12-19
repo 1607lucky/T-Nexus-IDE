@@ -1,5 +1,25 @@
+use anyhow::{Context, Result};
+use reqwest::Client;
 use serde_json::{json, Value};
-use tnexus_protocol::ChatMessage;
+use tnexus_protocol::{ChatMessage, LlmConfig};
+
+/// Builds a proxied `reqwest::Client` when `config.proxy_url` is configured, else clones `default`.
+pub fn client_for_config(default: &Client, config: &LlmConfig) -> Result<Client> {
+    let Some(proxy_url) = config
+        .proxy_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(default.clone());
+    };
+    let proxy = reqwest::Proxy::all(proxy_url)
+        .with_context(|| format!("Invalid proxy_url: {proxy_url}"))?;
+    Client::builder()
+        .proxy(proxy)
+        .build()
+        .context("Failed to build proxied HTTP client")
+}
 
 /// Converts `ChatMessage` slice into OpenAI JSON messages, expanding `images` into
 /// multimodal `content` arrays while leaving text-only messages as plain strings.

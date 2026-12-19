@@ -88,6 +88,49 @@ async function installCliCommand(): Promise<void> {
   );
 }
 
+async function migrateFromCursorCommand(): Promise<void> {
+  const home = os.homedir();
+  const cursorDir = path.join(home, '.cursor');
+  const nexusDir = path.join(home, '.t-nexus');
+  let imported = 0;
+
+  const cursorMcp = path.join(cursorDir, 'mcp.json');
+  if (fs.existsSync(cursorMcp)) {
+    const targetMcp = path.join(nexusDir, 'mcp.json');
+    fs.mkdirSync(nexusDir, { recursive: true });
+    const src = JSON.parse(fs.readFileSync(cursorMcp, 'utf8')) as {
+      mcpServers?: Record<string, unknown>;
+    };
+    const existing = fs.existsSync(targetMcp)
+      ? (JSON.parse(fs.readFileSync(targetMcp, 'utf8')) as {
+          mcpServers?: Record<string, unknown>;
+        })
+      : { mcpServers: {} };
+    const merged = { mcpServers: { ...(existing.mcpServers ?? {}), ...(src.mcpServers ?? {}) } };
+    fs.writeFileSync(targetMcp, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+    imported++;
+  }
+
+  const cursorRulesDir = path.join(cursorDir, 'rules');
+  if (fs.existsSync(cursorRulesDir)) {
+    const targetRulesDir = path.join(nexusDir, 'rules');
+    fs.mkdirSync(targetRulesDir, { recursive: true });
+    for (const file of fs.readdirSync(cursorRulesDir)) {
+      if (file.endsWith('.md') || file.endsWith('.mdc')) {
+        const destName = file.endsWith('.mdc') ? `${file.slice(0, -4)}.md` : file;
+        fs.copyFileSync(path.join(cursorRulesDir, file), path.join(targetRulesDir, destName));
+        imported++;
+      }
+    }
+  }
+
+  vscode.window.showInformationMessage(
+    imported > 0
+      ? `Imported ${imported} item(s) from ~/.cursor/ into ~/.t-nexus/.`
+      : 'No ~/.cursor/mcp.json or ~/.cursor/rules/ files found to import.'
+  );
+}
+
 export function registerTerminalAi(context: vscode.ExtensionContext, daemon: DaemonClient): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('t-nexus.terminalCommand', async () => {
@@ -100,6 +143,14 @@ export function registerTerminalAi(context: vscode.ExtensionContext, daemon: Dae
     }),
     vscode.commands.registerCommand('t-nexus.installCli', async () => {
       await installCliCommand();
+    }),
+    vscode.commands.registerCommand('t-nexus.migrateFromCursor', async () => {
+      try {
+        await migrateFromCursorCommand();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        vscode.window.showErrorMessage(`Cursor config import failed: ${message}`);
+      }
     })
   );
 }
