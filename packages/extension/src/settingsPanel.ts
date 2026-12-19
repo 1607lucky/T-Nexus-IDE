@@ -96,6 +96,11 @@ async function handleSettingsAction(
       'memories.md',
       '# User Memories\n\n- Record persistent conventions and preferences here.\n'
     );
+  } else if (msg.type === 'openNotepad') {
+    await openOrCreateGlobalConfig(
+      'notepads/notes.md',
+      '# Reusable Notepad\n\nWrite reusable specs or context snippets here. Reference with `@notepad:notes`.\n'
+    );
   } else if (msg.type === 'openVscode') {
     await vscode.commands.executeCommand('workbench.action.openSettings');
   }
@@ -158,6 +163,7 @@ function renderSettingsHtml(): string {
       <button class="sec" id="openMcp">Configure MCP (~/.t-nexus/mcp.json)</button>
       <button class="sec" id="openRule">Edit Global Rules (~/.t-nexus/rules/)</button>
       <button class="sec" id="openMemories">Edit Memories (~/.t-nexus/memories.md)</button>
+      <button class="sec" id="openNotepad">Open Notepad (~/.t-nexus/notepads/)</button>
       <button class="sec" id="openVscode">Open VS Code Settings</button>
     </div>
   </section>
@@ -207,5 +213,6 @@ function renderSettingsScript(): string {
   $('openMcp').onclick = () => vscode.postMessage({ type: 'openMcp' });
   $('openRule').onclick = () => vscode.postMessage({ type: 'openRule' });
   $('openMemories').onclick = () => vscode.postMessage({ type: 'openMemories' });
+  $('openNotepad').onclick = () => vscode.postMessage({ type: 'openNotepad' });
   $('openVscode').onclick = () => vscode.postMessage({ type: 'openVscode' });`;
 }

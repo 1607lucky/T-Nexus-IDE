@@ -54,7 +54,11 @@ export function createSessionActions(d: ActionDeps) {
             ? 'git'
             : filePath === 'symbols'
               ? 'symbols'
-              : 'file';
+              : filePath === 'rules'
+                ? 'rules'
+                : filePath.startsWith('notepad:')
+                  ? 'notepad'
+                  : 'file';
       d.setAttachments((prev) =>
         prev.some((a) => a.kind === kind && a.filePath === filePath)
           ? prev

@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
@@ -45,6 +46,85 @@ function collectSymbolLines(
       const line = sym.location.range.start.line + 1;
       out.push(`${indent}- [${kind}] ${sym.name} (L${line})`);
     }
+  }
+}
+
+export function listGlobalNotepads(): string[] {
+  const dir = path.join(os.homedir(), '.t-nexus', 'notepads');
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.md'))
+    .sort()
+    .map((f) => `notepad:${f.slice(0, -3)}`);
+}
+
+export function readNotepadContent(nameWithPrefix: string): string | null {
+  const name = nameWithPrefix.replace(/^notepad:/, '').replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!name) {
+    return null;
+  }
+  const file = path.join(os.homedir(), '.t-nexus', 'notepads', `${name}.md`);
+  if (!fs.existsSync(file)) {
+    return null;
+  }
+  return `Notepad (${name}):\n${fs.readFileSync(file, 'utf8').slice(0, 12_000)}`;
+}
+
+export function collectRulesSummary(workspaceRoot: string | null): string {
+  const candidates: string[] = [
+    path.join(os.homedir(), '.t-nexus', 'memories.md'),
+    path.join(os.homedir(), '.t-nexus', 'rules', 'global.md'),
+  ];
+  if (workspaceRoot) {
+    candidates.push(path.join(workspaceRoot, 'AGENTS.md'), path.join(workspaceRoot, 'CLAUDE.md'));
+  }
+  const parts: string[] = [];
+  for (const file of candidates) {
+    if (fs.existsSync(file)) {
+      parts.push(`### ${path.basename(file)}\n${fs.readFileSync(file, 'utf8').slice(0, 3000)}`);
+    }
+  }
+  return parts.length > 0 ? parts.join('\n\n') : 'No rules or memories configured yet.';
+}
+
+export async function applyCodeToActiveEditor(code: string): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor) {
+    vscode.window.showWarningMessage('Open a file in the editor first to apply this code block.');
+    return;
+  }
+  const targetRange = editor.selection.isEmpty
+    ? new vscode.Range(editor.selection.active, editor.selection.active)
+    : new vscode.Range(editor.selection.start, editor.selection.end);
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(editor.document.uri, targetRange, code);
+  if (await vscode.workspace.applyEdit(edit)) {
+    vscode.window.showInformationMessage(
+      `Applied snippet to ${vscode.workspace.asRelativePath(editor.document.uri)} (Cmd+Z to undo).`
+    );
+  }
+}
+
+export async function openWorkspaceFile(
+  workspaceRoot: string | null,
+  relPath: string
+): Promise<void> {
+  if (!workspaceRoot || !relPath) {
+    return;
+  }
+  const abs = path.resolve(workspaceRoot, relPath);
+  if (!abs.startsWith(path.resolve(workspaceRoot))) {
+    return;
+  }
+  try {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+    await vscode.window.showTextDocument(doc, { preview: false });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    vscode.window.showErrorMessage(`Cannot open ${relPath}: ${message}`);
   }
 }
 

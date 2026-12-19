@@ -38,7 +38,7 @@
 - [x] **2.7 `@Diagnostics`（`@Linter Errors`）**：一键注入当前文件或整个工作区的编译/类型/Lint 报错
 - [ ] **2.8 `@Docs`**：添加第三方框架文档 URL，后台抓取切片并本地索引，供对话随时检索
 - [ ] **2.9 `@Web`**：内置联网搜索能力，实时检索最新 API 文档、错误解决方案与社区讨论
-- [ ] **2.10 `@Past Chats` / `@Notepads` / `@Rules`**：引用历史会话摘要、个人复用备忘录或指定规则文件
+- [x] **2.10 `@Notepads` / `@Rules`**：支持通过 `@rules` 引用当前生效规则与记忆，通过 `@notepad:<name>` 跨会话复用全局备忘录
 
 ---
 
@@ -88,7 +88,7 @@
 - [x] **7.1 Rules 系统**：自动加载 `AGENTS.md`、`CLAUDE.md`、`.t-nexus/rules/*.md` 与 `.cursor/rules/*.mdc` 并注入 Agent System Prompt（上限 12KB 安全截断）
 - [x] **7.2 Memories（长期记忆）**：支持在 `.t-nexus/memories.md` 持久化记录用户习惯与项目决策，自动注入 Agent System Prompt 并在 T-Nexus Settings 提供一键编辑入口
 - [x] **7.3 Slash Commands（自定义斜杠命令）**：内置 `/review`、`/test`、`/fix`、`/explain`，并自动加载工作区 `.t-nexus/commands/*.md` 自定义斜杠命令
-- [ ] **7.4 Notepads**：内置可编辑的上下文备忘录，支持在多个会话间复用需求文档与设计片段
+- [x] **7.4 Notepads**：全局 `~/.t-nexus/notepads/*.md` 可编辑上下文备忘录，支持在 T-Nexus Settings 一键打开并在多会话间通过 `@notepad:<name>` 复用
 - [ ] **7.5 MCP 完整协议支持**：在现有 Stdio Tools 基础上补齐 **Streamable HTTP / SSE 远程 MCP Server**、**Resources**、**Prompts**、自定义 Headers / OAuth 鉴权、长连接复用与断线重连
 
 ---

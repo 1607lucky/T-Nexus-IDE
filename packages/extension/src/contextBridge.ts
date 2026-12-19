@@ -8,7 +8,13 @@ import * as vscode from 'vscode';
 import { getWorkspaceFolders, getWorkspaceRoot } from './config';
 import { DaemonClient } from './daemonClient';
 import { collectGitContext } from './gitBridge';
-import { collectActiveSymbols, readFolderSummary } from './symbolContext';
+import {
+  collectActiveSymbols,
+  collectRulesSummary,
+  listGlobalNotepads,
+  readFolderSummary,
+  readNotepadContent,
+} from './symbolContext';
 
 const MAX_SNIPPET_CHARS = 16_000;
 const MAX_FILE_RESULTS = 12;
@@ -16,7 +22,7 @@ const EXCLUDE_GLOB = '**/{node_modules,target,.git,dist,out,.t-nexus}/**';
 
 export interface SelectionSnippet {
   id: string;
-  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'symbols' | 'image';
+  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'symbols' | 'rules' | 'notepad' | 'image';
   filePath: string;
   languageId?: string;
   startLine?: number;
@@ -60,10 +66,13 @@ export async function findWorkspaceFiles(query: string): Promise<string[]> {
       folderSet.add(`${p.slice(0, slash)}/`);
     }
   }
-  const combined = [...Array.from(folderSet), ...relPaths];
+  const combined = [...listGlobalNotepads(), ...Array.from(folderSet), ...relPaths];
   const filtered = needle ? combined.filter((p) => p.toLowerCase().includes(needle)) : combined;
   filtered.sort((a, b) => a.length - b.length || a.localeCompare(b));
   const results = filtered.slice(0, MAX_FILE_RESULTS);
+  if (!needle || 'rules'.includes(needle)) {
+    results.unshift('rules');
+  }
   if (!needle || 'symbols'.includes(needle) || 'code'.includes(needle)) {
     results.unshift('symbols');
   }
@@ -100,27 +109,46 @@ async function formatSingleAttachment(
   workspaceRoot: string | null,
   item: SelectionSnippet
 ): Promise<string | null> {
-  if (item.kind === 'snippet' && item.content) {
-    const range = item.startLine && item.endLine ? ` (L${item.startLine}-L${item.endLine})` : '';
-    return `File: ${item.filePath}${range}\n\`\`\`${item.languageId ?? ''}\n${item.content}\n\`\`\``;
+  switch (item.kind) {
+    case 'snippet':
+      return formatSnippetAttachment(item);
+    case 'diagnostics':
+      return `Workspace Diagnostics (LSP Errors & Warnings):\n${collectWorkspaceDiagnostics()}`;
+    case 'git':
+      return `Git Context:\n${await collectGitContext(workspaceRoot)}`;
+    case 'symbols':
+      return `Active File Symbols:\n${await collectActiveSymbols()}`;
+    case 'rules':
+      return `Active Rules & Memories:\n${collectRulesSummary(workspaceRoot)}`;
+    case 'notepad':
+      return readNotepadContent(item.filePath);
+    case 'file':
+      return formatFileOrFolder(workspaceRoot, item.filePath);
+    default:
+      return null;
   }
-  if (item.kind === 'diagnostics') {
-    return `Workspace Diagnostics (LSP Errors & Warnings):\n${collectWorkspaceDiagnostics()}`;
+}
+
+function formatSnippetAttachment(item: SelectionSnippet): string | null {
+  if (!item.content) {
+    return null;
   }
-  if (item.kind === 'git') {
-    return `Git Context:\n${await collectGitContext(workspaceRoot)}`;
+  const range = item.startLine && item.endLine ? ` (L${item.startLine}-L${item.endLine})` : '';
+  return `File: ${item.filePath}${range}\n\`\`\`${item.languageId ?? ''}\n${item.content}\n\`\`\``;
+}
+
+async function formatFileOrFolder(
+  workspaceRoot: string | null,
+  filePath: string
+): Promise<string | null> {
+  if (!workspaceRoot) {
+    return null;
   }
-  if (item.kind === 'symbols') {
-    return `Active File Symbols:\n${await collectActiveSymbols()}`;
+  if (filePath.endsWith('/')) {
+    return readFolderSummary(workspaceRoot, filePath);
   }
-  if (item.kind === 'file' && workspaceRoot) {
-    if (item.filePath.endsWith('/')) {
-      return readFolderSummary(workspaceRoot, item.filePath);
-    }
-    const text = await readWorkspaceFileSafe(workspaceRoot, item.filePath);
-    return text !== null ? `File: ${item.filePath}\n\`\`\`\n${text}\n\`\`\`` : null;
-  }
-  return null;
+  const text = await readWorkspaceFileSafe(workspaceRoot, filePath);
+  return text !== null ? `File: ${filePath}\n\`\`\`\n${text}\n\`\`\`` : null;
 }
 
 export async function prependAttachments<T extends { content: string }>(
@@ -190,26 +218,7 @@ async function readWorkspaceFileSafe(
   }
 }
 
-export async function applyCodeToActiveEditor(code: string): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor) {
-    vscode.window.showWarningMessage('Open a file in the editor first to apply this code block.');
-    return;
-  }
-
-  const targetRange = editor.selection.isEmpty
-    ? new vscode.Range(editor.selection.active, editor.selection.active)
-    : new vscode.Range(editor.selection.start, editor.selection.end);
-
-  const edit = new vscode.WorkspaceEdit();
-  edit.replace(editor.document.uri, targetRange, code);
-  const applied = await vscode.workspace.applyEdit(edit);
-  if (applied) {
-    vscode.window.showInformationMessage(
-      `Applied snippet to ${vscode.workspace.asRelativePath(editor.document.uri)} (Cmd+Z to undo).`
-    );
-  }
-}
+export { applyCodeToActiveEditor, openWorkspaceFile } from './symbolContext';
 
 export function replyDiagnosticsIfRequested(
   daemon: DaemonClient,
@@ -271,24 +280,4 @@ export function collectWorkspaceDiagnostics(): string {
     }
   }
   return entries.length > 0 ? entries.join('\n') : 'No errors or warnings found in workspace.';
-}
-
-export async function openWorkspaceFile(
-  workspaceRoot: string | null,
-  relPath: string
-): Promise<void> {
-  if (!workspaceRoot || !relPath) {
-    return;
-  }
-  const abs = path.resolve(workspaceRoot, relPath);
-  if (!abs.startsWith(path.resolve(workspaceRoot))) {
-    return;
-  }
-  try {
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
-    await vscode.window.showTextDocument(doc, { preview: false });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(`Cannot open ${relPath}: ${message}`);
-  }
 }
