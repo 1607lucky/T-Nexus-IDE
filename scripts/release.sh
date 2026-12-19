@@ -1,27 +1,68 @@
 #!/usr/bin/env bash
 # Automated official release script for T-Nexus IDE.
 # Usage:
-#   ./scripts/release.sh 0.1.0            # bump versions, verify 9 gates, tag v0.1.0, push to GitHub Actions
-#   ./scripts/release.sh v0.1.0 --dry-run # preview steps without mutating git or pushing
+#   ./scripts/release.sh                  # auto-generate next version (0.1.0 if untagged, else patch +1)
+#   ./scripts/release.sh patch|minor|major # auto-bump semver segment from latest tag/package.json
+#   ./scripts/release.sh 0.2.0            # set explicit version (with or without leading 'v')
+#   ./scripts/release.sh [arg] --dry-run  # preview without mutating files, git, or pushing
 set -euo pipefail
 
-RAW_VER="${1:-}"
+ARG=""
 DRY_RUN=0
-if [ "${2:-}" = "--dry-run" ] || [ "${1:-}" = "--dry-run" ]; then
-  DRY_RUN=1
-fi
+for token in "$@"; do
+  if [ "$token" = "--dry-run" ]; then
+    DRY_RUN=1
+  elif [ -z "$ARG" ]; then
+    ARG="$token"
+  fi
+done
 
-if [ -z "$RAW_VER" ] || [ "$RAW_VER" = "--dry-run" ]; then
-  echo "Usage: ./scripts/release.sh <version> [--dry-run]" >&2
-  echo "Example: ./scripts/release.sh 0.1.0" >&2
-  exit 1
-fi
+resolve_version() {
+  local input="$1"
+  local latest_tag
+  latest_tag=$(git tag --list 'v*' --sort=-v:refname | head -n 1 || true)
+  local current_ver
+  current_ver=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("package.json","utf8")).version)')
+  local base="${latest_tag#v}"
+  if [ -z "$base" ]; then
+    base="$current_ver"
+  fi
 
-VERSION="${RAW_VER#v}"
+  case "$input" in
+    ""|auto)
+      if [ -z "$latest_tag" ]; then
+        echo "$base"
+      else
+        bump_semver "$base" patch
+      fi
+      ;;
+    patch|minor|major)
+      bump_semver "$base" "$input"
+      ;;
+    *)
+      echo "${input#v}"
+      ;;
+  esac
+}
+
+bump_semver() {
+  node -e '
+  const [ver, kind] = process.argv.slice(1);
+  const m = ver.match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!m) { console.error("Cannot parse base version:", ver); process.exit(1); }
+  let [maj, min, pat] = m.slice(1).map(Number);
+  if (kind === "major") { maj += 1; min = 0; pat = 0; }
+  else if (kind === "minor") { min += 1; pat = 0; }
+  else { pat += 1; }
+  console.log(`${maj}.${min}.${pat}`);
+  ' "$1" "$2"
+}
+
+VERSION="$(resolve_version "$ARG")"
 TAG="v${VERSION}"
 
 if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-  echo "Error: Invalid semver version '$VERSION' (expected e.g. 0.1.0 or 0.2.0-rc.1)" >&2
+  echo "Error: Invalid semver version '$VERSION' (expected e.g. 0.1.0, patch, minor, major)" >&2
   exit 1
 fi
 
@@ -35,9 +76,10 @@ if git rev-parse "$TAG" >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "==> Preparing T-Nexus IDE release $TAG (dry_run=$DRY_RUN)"
+echo "==> Preparing T-Nexus IDE release $TAG (mode=${ARG:-auto}, dry_run=$DRY_RUN)"
 
 if [ "$DRY_RUN" = "1" ]; then
+  echo "[dry-run] Resolved version: $VERSION (tag: $TAG)"
   echo "[dry-run] Would bump version -> $VERSION in Cargo.toml & package.json files"
   echo "[dry-run] Would run: npm run fmt && npm run verify"
   echo "[dry-run] Would commit: chore(release): $TAG"

@@ -52,8 +52,10 @@ cargo build --release -p tnexus-daemon
 Run the one-command release script (bumps `Cargo.toml` + all `package.json` versions, runs all 9 quality gates, commits, tags `v*`, and pushes to trigger `.github/workflows/release.yml`):
 
 ```bash
-./scripts/release.sh 0.1.0 --dry-run   # preview first
-./scripts/release.sh 0.1.0             # official release
+./scripts/release.sh --dry-run          # auto-generate version & preview
+./scripts/release.sh                    # auto-generate (0.1.0 if untagged, else patch +1)
+./scripts/release.sh minor              # auto-bump minor (e.g. 0.1.0 -> 0.2.0)
+./scripts/release.sh 1.0.0              # set explicit version
 ```
 
 The pipeline runs all 9 quality gates, cross-compiles `tnexus-daemon` for macOS (ARM64/x64), Linux (x64), and Windows (x64), builds the standalone macOS ARM64 `.dmg`, generates SHA-256 checksums, and publishes a GitHub Release automatically.
