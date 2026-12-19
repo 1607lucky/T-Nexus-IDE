@@ -49,11 +49,11 @@ cargo build --release -p tnexus-daemon
 
 ## Automated GitHub Actions Release
 
-Push any semver tag (`v*`) to trigger `.github/workflows/release.yml`:
+Run the one-command release script (bumps `Cargo.toml` + all `package.json` versions, runs all 9 quality gates, commits, tags `v*`, and pushes to trigger `.github/workflows/release.yml`):
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+./scripts/release.sh 0.1.0 --dry-run   # preview first
+./scripts/release.sh 0.1.0             # official release
 ```
 
 The pipeline runs all 9 quality gates, cross-compiles `tnexus-daemon` for macOS (ARM64/x64), Linux (x64), and Windows (x64), builds the standalone macOS ARM64 `.dmg`, generates SHA-256 checksums, and publishes a GitHub Release automatically.
