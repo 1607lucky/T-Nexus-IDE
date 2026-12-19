@@ -55,50 +55,100 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
   );
 };
 
+const TableBlock: React.FC<{ headers: string[]; rows: string[][] }> = ({ headers, rows }) => (
+  <div className="tnexus-table-wrap">
+    <table className="tnexus-md-table">
+      <thead>
+        <tr>
+          {headers.map((cell, i) => (
+            <th key={i}>{renderInline(cell)}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, r) => (
+          <tr key={r}>
+            {row.map((cell, c) => (
+              <td key={c}>{renderInline(cell)}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
+function parseTableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  return /^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(line.trim());
+}
+
+function renderLineNode(line: string, key: number): React.ReactNode {
+  if (line.startsWith('### ')) {
+    return (
+      <h4 key={key} className="tnexus-md-h">
+        {renderInline(line.slice(4))}
+      </h4>
+    );
+  }
+  if (line.startsWith('## ')) {
+    return (
+      <h3 key={key} className="tnexus-md-h">
+        {renderInline(line.slice(3))}
+      </h3>
+    );
+  }
+  if (line.startsWith('# ')) {
+    return (
+      <h2 key={key} className="tnexus-md-h">
+        {renderInline(line.slice(2))}
+      </h2>
+    );
+  }
+  if (/^[-*]\s+/.test(line)) {
+    return (
+      <div key={key} className="tnexus-md-li">
+        • {renderInline(line.replace(/^[-*]\s+/, ''))}
+      </div>
+    );
+  }
+  if (!line.trim()) {
+    return <div key={key} className="tnexus-md-gap" />;
+  }
+  return (
+    <p key={key} className="tnexus-md-p">
+      {renderInline(line)}
+    </p>
+  );
+}
+
 const TextBlock: React.FC<{ text: string }> = ({ text }) => {
   const lines = text.split('\n');
-  return (
-    <div className="tnexus-md-text">
-      {lines.map((line, idx) => {
-        if (line.startsWith('### ')) {
-          return (
-            <h4 key={idx} className="tnexus-md-h">
-              {renderInline(line.slice(4))}
-            </h4>
-          );
-        }
-        if (line.startsWith('## ')) {
-          return (
-            <h3 key={idx} className="tnexus-md-h">
-              {renderInline(line.slice(3))}
-            </h3>
-          );
-        }
-        if (line.startsWith('# ')) {
-          return (
-            <h2 key={idx} className="tnexus-md-h">
-              {renderInline(line.slice(2))}
-            </h2>
-          );
-        }
-        if (/^[-*]\s+/.test(line)) {
-          return (
-            <div key={idx} className="tnexus-md-li">
-              • {renderInline(line.replace(/^[-*]\s+/, ''))}
-            </div>
-          );
-        }
-        if (!line.trim()) {
-          return <div key={idx} className="tnexus-md-gap" />;
-        }
-        return (
-          <p key={idx} className="tnexus-md-p">
-            {renderInline(line)}
-          </p>
-        );
-      })}
-    </div>
-  );
+  const nodes: React.ReactNode[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const headers = parseTableCells(lines[i]);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+        rows.push(parseTableCells(lines[i]));
+        i++;
+      }
+      i--;
+      nodes.push(<TableBlock key={`tbl-${i}`} headers={headers} rows={rows} />);
+      continue;
+    }
+    nodes.push(renderLineNode(lines[i], i));
+  }
+  return <div className="tnexus-md-text">{nodes}</div>;
 };
 
 function renderInline(line: string): React.ReactNode[] {

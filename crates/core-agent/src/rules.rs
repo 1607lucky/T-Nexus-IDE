@@ -64,6 +64,22 @@ pub fn load_workspace_rules(workspace_root: &Path) -> String {
     combined
 }
 
+/// Formats a concise multi-root workspace directory listing for the Agent system prompt.
+pub fn format_multi_root_note(roots: &[PathBuf]) -> String {
+    if roots.len() <= 1 {
+        return String::new();
+    }
+    let list: Vec<String> = roots
+        .iter()
+        .map(|r| format!("- {}: {}", crate::sandbox::root_folder_name(r), r.display()))
+        .collect();
+    format!(
+        "\n\n<multi_root_workspace>\nThis workspace contains {} root folders:\n{}\nUse `<folder_name>/<relative_path>` in file/search tools (or `list_dir` on `.`).\n</multi_root_workspace>",
+        roots.len(),
+        list.join("\n")
+    )
+}
+
 fn collect_dir_rules(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;

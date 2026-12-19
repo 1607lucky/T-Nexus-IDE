@@ -13,7 +13,7 @@ use crate::diagnostics::DiagnosticsRegistry;
 use crate::mcp::McpToolManager;
 use crate::mock::run_mock_agent;
 use crate::prompts::{AGENT_SYSTEM_PROMPT, PLAN_MODE_SYSTEM_PROMPT};
-use crate::rules::load_workspace_rules;
+use crate::rules::{format_multi_root_note, load_workspace_rules};
 use crate::tool_loop::{run_tool_calls, ToolContext};
 use crate::tools::{read_only_tool_definitions, tool_definitions};
 
@@ -69,7 +69,8 @@ impl AgentRunner {
             return;
         }
 
-        let workspace_root = PathBuf::from(&params.workspace_root);
+        let workspace_roots = resolve_workspace_roots(&params);
+        let workspace_root = workspace_roots[0].clone();
         if !workspace_root.exists() {
             emit(AgentEventKind::Error {
                 message: format!("Workspace path does not exist: {}", params.workspace_root),
@@ -84,7 +85,7 @@ impl AgentRunner {
         }
 
         let (mut mcp, tools) = prepare_tools(&workspace_root, params.plan_only, &cancel).await;
-        let mut history = build_initial_history(&workspace_root, &params);
+        let mut history = build_initial_history(&workspace_roots, &params);
         let max_steps = params.max_steps.clamp(1, 30);
 
         for _step in 0..max_steps {
@@ -126,7 +127,7 @@ impl AgentRunner {
             });
 
             let mut ctx = ToolContext {
-                workspace_root: &workspace_root,
+                workspace_roots: &workspace_roots,
                 session_id: &params.session_id,
                 plan_only: params.plan_only,
                 auto_run: params.auto_run,
@@ -204,17 +205,31 @@ async fn prepare_tools(
     (mcp, tools)
 }
 
-fn build_initial_history(workspace_root: &Path, params: &AgentRunParams) -> Vec<ChatMessage> {
+fn resolve_workspace_roots(params: &AgentRunParams) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = params
+        .workspace_roots
+        .iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .collect();
+    if roots.is_empty() {
+        roots.push(PathBuf::from(&params.workspace_root));
+    }
+    roots
+}
+
+fn build_initial_history(roots: &[PathBuf], params: &AgentRunParams) -> Vec<ChatMessage> {
     let base = if params.plan_only {
         PLAN_MODE_SYSTEM_PROMPT
     } else {
         AGENT_SYSTEM_PROMPT
     };
-    let rules_suffix = load_workspace_rules(workspace_root);
+    let rules_suffix = load_workspace_rules(&roots[0]);
+    let multi_note = format_multi_root_note(roots);
     let mut history = Vec::with_capacity(params.messages.len() + 1);
     history.push(ChatMessage {
         role: ChatRole::System,
-        content: format!("{base}{rules_suffix}"),
+        content: format!("{base}{multi_note}{rules_suffix}"),
         tool_call_id: None,
         tool_calls: None,
         images: None,
@@ -245,6 +260,7 @@ mod tests {
             session_id: "s1".to_string(),
             request_id: "r1".to_string(),
             workspace_root: std::env::temp_dir().to_string_lossy().to_string(),
+            workspace_roots: Vec::new(),
             messages: vec![ChatMessage {
                 role: ChatRole::User,
                 content: "hello".to_string(),

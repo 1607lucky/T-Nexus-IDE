@@ -38,6 +38,42 @@ pub fn resolve_safe_path(workspace_root: &Path, rel: &str) -> Result<PathBuf> {
     Ok(workspace_root.join(rel_path))
 }
 
+/// Returns the display folder name for a workspace root.
+pub fn root_folder_name(root: &Path) -> String {
+    root.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| root.to_string_lossy().to_string())
+}
+
+/// Resolves a relative path across one or more workspace roots.
+/// In multi-root workspaces, paths prefixed with `<folder_name>/...` route to that root.
+pub fn resolve_multi_root<'a>(
+    roots: &'a [PathBuf],
+    rel: &str,
+) -> Result<(&'a Path, PathBuf, String)> {
+    let primary = roots
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("No workspace roots configured"))?;
+    let normalized = rel.replace('\\', "/");
+    let trimmed = normalized.trim_start_matches("./");
+
+    if roots.len() > 1 {
+        for root in roots {
+            let name = root_folder_name(root);
+            if trimmed == name {
+                return Ok((root.as_path(), root.clone(), ".".to_string()));
+            }
+            if let Some(inner) = trimmed.strip_prefix(&format!("{name}/")) {
+                let target = resolve_safe_path(root, inner)?;
+                return Ok((root.as_path(), target, inner.to_string()));
+            }
+        }
+    }
+
+    let target = resolve_safe_path(primary, trimmed)?;
+    Ok((primary.as_path(), target, trimmed.to_string()))
+}
+
 fn is_sensitive_path(rel: &str) -> bool {
     let segments: Vec<&str> = rel.split('/').filter(|s| !s.is_empty()).collect();
     if segments.first().is_some_and(|s| *s == ".git") {
@@ -142,5 +178,17 @@ mod tests {
         assert!(resolve_safe_path(&dir, "src/lib.rs").is_ok());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolves_paths_across_multiple_workspace_roots() {
+        let roots = vec![
+            PathBuf::from("/tmp/ws/proj-a"),
+            PathBuf::from("/tmp/ws/proj-b"),
+        ];
+        let (root, abs, inner) = resolve_multi_root(&roots, "proj-b/src/main.go").unwrap();
+        assert_eq!(root, Path::new("/tmp/ws/proj-b"));
+        assert_eq!(abs, PathBuf::from("/tmp/ws/proj-b/src/main.go"));
+        assert_eq!(inner, "src/main.go");
     }
 }

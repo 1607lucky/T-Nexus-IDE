@@ -44,7 +44,7 @@
 
 ## 3. 代码渲染、Diff 审阅、Checkpoint 与 `Cmd+K`
 
-- [x] **3.1 Markdown 完整渲染与语法高亮**：支持标题、列表、加粗、行内代码与围栏代码块渲染（后续可增强多语言 Token 高亮）
+- [x] **3.1 Markdown 完整渲染与语法高亮**：支持标题、列表、加粗、行内代码、GFM 表格与围栏代码块渲染（后续可增强多语言 Token 高亮）
 - [x] **3.2 代码块操作栏（Copy / Apply / Run）**：代码块右上角一键 **Copy** 与一键 **Apply** 到当前编辑器（Shell Run 待补）
 - [x] **3.3 变更文件审阅条（Composer Review Bar）**：Composer 上方汇总本轮 Agent 修改的文件列表，支持点击打开文件、单文件 **Undo** 与全局 **Keep All**
 - [ ] **3.4 编辑器内联 Diff 与 Hunk 级审批**：在代码编辑器内直接以红绿行内装饰展示 AI 修改，每个修改块（Hunk）上方提供内联 **Accept / Reject** CodeLens
@@ -79,7 +79,7 @@
 - [x] **6.1 实时文件监听自动增量索引**：保存文件时防抖（1.5s）自动触发后台 `blake3` + Tantivy 增量索引并实时刷新状态栏统计
 - [ ] **6.2 Tree-sitter AST 精准分块**：替换正则启发式分块，精准提取函数/方法/结构体/类边界（Rust / TS / JS / Python / Go / Java / C++）
 - [ ] **6.3 向量语义索引与混合检索（Hybrid Search）**：支持本地/API Embedding + 内嵌向量存储 + BM25/Vector RRF 融合排序 + 可选 Rerank
-- [ ] **6.4 多根工作区（Multi-root Workspace）支持**：同时索引和检索多个打开的文件夹，结果附带工作区标识
+- [x] **6.4 多根工作区（Multi-root Workspace）支持**：自动感知并索引所有打开的工作区文件夹，`list_dir` / `grep_search` / `search_codebase` / `read_file` / `edit_file` / `write_file` 与 `<ide_state>` 均完整支持多根工作区路由与文件夹前缀标识
 
 ---
 

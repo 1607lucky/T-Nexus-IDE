@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -8,14 +8,14 @@ use tnexus_checkpoint::CheckpointManager;
 use tnexus_edit::{apply_search_replace, SearchReplaceBlock};
 use tnexus_protocol::AgentEventKind;
 
-use crate::sandbox::resolve_safe_path;
+use crate::sandbox::resolve_multi_root;
 
-pub fn read_file(workspace_root: &Path, args: &Value) -> Result<String> {
+pub fn read_file(roots: &[PathBuf], args: &Value) -> Result<String> {
     let rel = args
         .get("path")
         .and_then(|v| v.as_str())
         .context("Missing `path` argument")?;
-    let target = resolve_safe_path(workspace_root, rel)?;
+    let (_root, target, _inner) = resolve_multi_root(roots, rel)?;
     let content = fs::read_to_string(&target).with_context(|| format!("Failed to read {rel}"))?;
     let lines: Vec<&str> = content.lines().collect();
 
@@ -44,7 +44,7 @@ pub fn read_file(workspace_root: &Path, args: &Value) -> Result<String> {
 }
 
 pub fn edit_file<F>(
-    workspace_root: &Path,
+    roots: &[PathBuf],
     session_id: &str,
     args: &Value,
     emit: &mut F,
@@ -65,7 +65,7 @@ where
         .and_then(|v| v.as_str())
         .context("Missing `replace` argument")?;
 
-    let target = resolve_safe_path(workspace_root, rel)?;
+    let (workspace_root, target, inner) = resolve_multi_root(roots, rel)?;
     let original = fs::read_to_string(&target).with_context(|| format!("Failed to read {rel}"))?;
 
     let applied = apply_search_replace(
@@ -80,7 +80,7 @@ where
         workspace_root,
         session_id,
         &format!("Edit {rel}"),
-        &[rel.to_string()],
+        &[inner],
     )?;
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
@@ -96,7 +96,7 @@ where
 }
 
 pub fn write_file<F>(
-    workspace_root: &Path,
+    roots: &[PathBuf],
     session_id: &str,
     args: &Value,
     emit: &mut F,
@@ -113,12 +113,12 @@ where
         .and_then(|v| v.as_str())
         .context("Missing `content` argument")?;
 
-    let target = resolve_safe_path(workspace_root, rel)?;
+    let (workspace_root, target, inner) = resolve_multi_root(roots, rel)?;
     let cp = CheckpointManager::create_snapshot(
         workspace_root,
         session_id,
         &format!("Write {rel}"),
-        &[rel.to_string()],
+        &[inner],
     )?;
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),

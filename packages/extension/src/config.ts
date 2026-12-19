@@ -40,3 +40,10 @@ export function isCompletionEnabled(): boolean {
 export function getWorkspaceRoot(): string | null {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
 }
+
+export function getWorkspaceFolders(): Array<{ name: string; path: string }> {
+  return (vscode.workspace.workspaceFolders ?? []).map((f) => ({
+    name: f.name,
+    path: f.uri.fsPath,
+  }));
+}

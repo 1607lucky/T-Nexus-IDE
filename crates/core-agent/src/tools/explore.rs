@@ -1,10 +1,10 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde_json::Value;
 
-use crate::sandbox::resolve_safe_path;
+use crate::sandbox::{resolve_multi_root, resolve_safe_path, root_folder_name};
 
 const MAX_DIR_ENTRIES: usize = 200;
 const MAX_GREP_MATCHES: usize = 60;
@@ -22,16 +22,25 @@ const SKIP_DIRS: &[&str] = &[
 ];
 
 /// Lists files and subdirectories inside a workspace-relative directory.
-pub fn list_dir(workspace_root: &Path, args: &Value) -> Result<String> {
+/// In multi-root workspaces, `path: "."` lists all top-level workspace folders.
+pub fn list_dir(roots: &[PathBuf], args: &Value) -> Result<String> {
     let rel = args
         .get("path")
         .and_then(Value::as_str)
         .unwrap_or(".")
         .trim();
-    let target = if rel.is_empty() || rel == "." {
-        workspace_root.to_path_buf()
+    if roots.len() > 1 && (rel.is_empty() || rel == ".") {
+        let lines: Vec<String> = roots
+            .iter()
+            .map(|r| format!("{}/  ({})", root_folder_name(r), r.display()))
+            .collect();
+        return Ok(lines.join("\n"));
+    }
+
+    let (workspace_root, target, inner) = if rel.is_empty() || rel == "." {
+        (roots[0].as_path(), roots[0].clone(), ".".to_string())
     } else {
-        resolve_safe_path(workspace_root, rel)?
+        resolve_multi_root(roots, rel)?
     };
     if !target.is_dir() {
         bail!("Path is not a directory: {rel}");
@@ -46,10 +55,10 @@ pub fn list_dir(workspace_root: &Path, args: &Value) -> Result<String> {
         if SKIP_DIRS.contains(&name.as_str()) {
             continue;
         }
-        let child_rel = if rel.is_empty() || rel == "." {
+        let child_rel = if inner.is_empty() || inner == "." {
             name.clone()
         } else {
-            format!("{}/{name}", rel.trim_end_matches('/'))
+            format!("{}/{name}", inner.trim_end_matches('/'))
         };
         if resolve_safe_path(workspace_root, &child_rel).is_err() {
             continue;
@@ -74,7 +83,7 @@ pub fn list_dir(workspace_root: &Path, args: &Value) -> Result<String> {
 }
 
 /// Searches workspace files for a keyword or phrase (case-insensitive by default).
-pub async fn grep_search(workspace_root: &Path, args: &Value) -> Result<String> {
+pub async fn grep_search(roots: &[PathBuf], args: &Value) -> Result<String> {
     let query = args
         .get("query")
         .and_then(Value::as_str)
@@ -95,34 +104,49 @@ pub async fn grep_search(workspace_root: &Path, args: &Value) -> Result<String> 
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    let root = workspace_root.to_path_buf();
-    tokio::task::spawn_blocking(move || grep_sync(&root, &rel_sub, &query, case_sensitive)).await?
+    let owned_roots = roots.to_vec();
+    tokio::task::spawn_blocking(move || grep_sync(&owned_roots, &rel_sub, &query, case_sensitive))
+        .await?
 }
 
 fn grep_sync(
-    workspace_root: &Path,
+    roots: &[PathBuf],
     rel_sub: &str,
     query: &str,
     case_sensitive: bool,
 ) -> Result<String> {
-    let start_dir = if rel_sub.is_empty() || rel_sub == "." {
-        workspace_root.to_path_buf()
-    } else {
-        resolve_safe_path(workspace_root, rel_sub)?
-    };
     let needle = if case_sensitive {
         query.to_string()
     } else {
         query.to_ascii_lowercase()
     };
     let mut matches = Vec::new();
-    walk_grep(
-        workspace_root,
-        &start_dir,
-        &needle,
-        case_sensitive,
-        &mut matches,
-    );
+    let multi = roots.len() > 1;
+    if multi && (rel_sub.is_empty() || rel_sub == ".") {
+        for root in roots {
+            let prefix = format!("{}/", root_folder_name(root));
+            walk_grep(root, root, &prefix, &needle, case_sensitive, &mut matches);
+        }
+    } else {
+        let (root, start_dir, _inner) = if rel_sub.is_empty() || rel_sub == "." {
+            (roots[0].as_path(), roots[0].clone(), ".".to_string())
+        } else {
+            resolve_multi_root(roots, rel_sub)?
+        };
+        let prefix = if multi {
+            format!("{}/", root_folder_name(root))
+        } else {
+            String::new()
+        };
+        walk_grep(
+            root,
+            &start_dir,
+            &prefix,
+            &needle,
+            case_sensitive,
+            &mut matches,
+        );
+    }
     if matches.is_empty() {
         return Ok(format!("No matches found for `{query}`."));
     }
@@ -132,6 +156,7 @@ fn grep_sync(
 fn walk_grep(
     workspace_root: &Path,
     dir: &Path,
+    display_prefix: &str,
     needle: &str,
     case_sensitive: bool,
     matches: &mut Vec<String>,
@@ -159,13 +184,21 @@ fn walk_grep(
             continue;
         }
         if path.is_dir() {
-            walk_grep(workspace_root, &path, needle, case_sensitive, matches);
+            walk_grep(
+                workspace_root,
+                &path,
+                display_prefix,
+                needle,
+                case_sensitive,
+                matches,
+            );
         } else if path
             .metadata()
             .map(|m| m.len() <= MAX_GREP_FILE_BYTES)
             .unwrap_or(false)
         {
-            scan_file(&path, &rel_str, needle, case_sensitive, matches);
+            let label = format!("{display_prefix}{rel_str}");
+            scan_file(&path, &label, needle, case_sensitive, matches);
         }
     }
 }
@@ -209,11 +242,12 @@ mod tests {
         fs::write(dir.join("src/app.rs"), "fn greet_nexus() {}\n").unwrap();
         fs::write(dir.join(".env"), "SECRET_KEY=greet_nexus\n").unwrap();
 
-        let listed = list_dir(&dir, &json!({ "path": "." })).unwrap();
+        let roots = vec![dir.clone()];
+        let listed = list_dir(&roots, &json!({ "path": "." })).unwrap();
         assert!(listed.contains("src/"));
         assert!(!listed.contains(".env"));
 
-        let grepped = grep_search(&dir, &json!({ "query": "greet_nexus" }))
+        let grepped = grep_search(&roots, &json!({ "query": "greet_nexus" }))
             .await
             .unwrap();
         assert!(grepped.contains("src/app.rs:1:"));

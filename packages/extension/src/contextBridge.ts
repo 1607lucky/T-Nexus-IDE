@@ -5,7 +5,7 @@ import type {
   AgentEvent,
 } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
-import { getWorkspaceRoot } from './config';
+import { getWorkspaceFolders, getWorkspaceRoot } from './config';
 import { DaemonClient } from './daemonClient';
 import { collectGitContext } from './gitBridge';
 
@@ -119,6 +119,13 @@ export async function prependAttachments<T extends { content: string }>(
 
 function collectActiveIdeState(): string {
   const lines: string[] = [];
+  const folders = getWorkspaceFolders();
+  if (folders.length > 0) {
+    lines.push(`Workspace folders (${folders.length}):`);
+    for (const f of folders) {
+      lines.push(`- ${f.name}: ${f.path}`);
+    }
+  }
   const editor = vscode.window.activeTextEditor;
   if (editor && editor.document.uri.scheme === 'file') {
     const rel = vscode.workspace.asRelativePath(editor.document.uri);

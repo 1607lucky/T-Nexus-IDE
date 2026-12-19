@@ -9,6 +9,8 @@ pub struct AgentRunParams {
     pub session_id: String,
     pub request_id: String,
     pub workspace_root: String,
+    #[serde(default)]
+    pub workspace_roots: Vec<String>,
     pub messages: Vec<ChatMessage>,
     pub config: LlmConfig,
     #[serde(default = "default_max_steps")]

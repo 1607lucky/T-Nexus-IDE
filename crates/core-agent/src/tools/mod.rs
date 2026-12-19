@@ -4,12 +4,12 @@ pub mod system;
 
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::PathBuf;
 use tnexus_protocol::AgentEventKind;
 use tokio_util::sync::CancellationToken;
 
 pub async fn execute_tool<F>(
-    workspace_root: &Path,
+    roots: &[PathBuf],
     session_id: &str,
     tool_name: &str,
     args: &Value,
@@ -20,13 +20,13 @@ where
     F: FnMut(AgentEventKind),
 {
     match tool_name {
-        "search_codebase" => system::search_codebase(workspace_root, args).await,
-        "list_dir" => explore::list_dir(workspace_root, args),
-        "grep_search" => explore::grep_search(workspace_root, args).await,
-        "read_file" => fs::read_file(workspace_root, args),
-        "edit_file" => fs::edit_file(workspace_root, session_id, args, emit),
-        "write_file" => fs::write_file(workspace_root, session_id, args, emit),
-        "run_command" => system::run_command(workspace_root, args, cancel).await,
+        "search_codebase" => system::search_codebase(roots, args).await,
+        "list_dir" => explore::list_dir(roots, args),
+        "grep_search" => explore::grep_search(roots, args).await,
+        "read_file" => fs::read_file(roots, args),
+        "edit_file" => fs::edit_file(roots, session_id, args, emit),
+        "write_file" => fs::write_file(roots, session_id, args, emit),
+        "run_command" => system::run_command(&roots[0], args, cancel).await,
         other => bail!("Unknown tool: {other}"),
     }
 }

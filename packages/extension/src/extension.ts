@@ -85,22 +85,22 @@ function setupAutoIndexing(
   chatProvider: ChatViewProvider,
   output: vscode.OutputChannel
 ): void {
-  const initialRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (initialRoot) {
-    const initParams: IndexBuildParams = { workspace_root: initialRoot };
+  for (const folder of vscode.workspace.workspaceFolders ?? []) {
+    const initParams: IndexBuildParams = { workspace_root: folder.uri.fsPath };
     client
       .request<IndexStats>('index/build', initParams)
       .then((stats) => {
         chatProvider.postIndexStats(stats);
-        output.appendLine(`[T-Nexus] Background index ready for ${initialRoot}`);
+        output.appendLine(`[T-Nexus] Background index ready for ${folder.uri.fsPath}`);
       })
       .catch((err) => output.appendLine(`[T-Nexus] Background index skipped: ${err}`));
   }
 
   let saveTimer: NodeJS.Timeout | undefined;
   context.subscriptions.push(
-    vscode.workspace.onDidSaveTextDocument(() => {
-      const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+      const root = folder?.uri.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
       if (!root) {
         return;
       }

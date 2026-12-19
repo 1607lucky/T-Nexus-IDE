@@ -16,7 +16,7 @@ import type {
   RequestCancelResult,
 } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
-import { getLlmConfig, getWorkspaceRoot } from './config';
+import { getLlmConfig, getWorkspaceFolders, getWorkspaceRoot } from './config';
 import {
   captureActiveSelection,
   prependAttachments,
@@ -206,6 +206,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         session_id: sessionId,
         request_id: requestId,
         workspace_root: workspaceRoot,
+        workspace_roots: getWorkspaceFolders().map((f) => f.path),
         messages,
         config: getLlmConfig(),
         max_steps: 12,

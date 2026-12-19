@@ -31,7 +31,7 @@ export type ChatSendParams = { session_id: string, request_id: string, messages:
 
 export type ChatChunkEvent = { session_id: string, request_id: string, delta: string, done: boolean, error?: string, };
 
-export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, plan_only: boolean, auto_run: boolean, };
+export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, workspace_roots: Array<string>, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, plan_only: boolean, auto_run: boolean, };
 
 export type AgentApprovalParams = { approval_id: string, approved: boolean, };
 

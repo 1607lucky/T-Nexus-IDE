@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::PathBuf;
 
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -11,7 +11,7 @@ use crate::mcp::McpToolManager;
 use crate::tools::execute_tool;
 
 pub struct ToolContext<'a> {
-    pub workspace_root: &'a Path,
+    pub workspace_roots: &'a [PathBuf],
     pub session_id: &'a str,
     pub plan_only: bool,
     pub auto_run: bool,
@@ -55,7 +55,7 @@ where
         return ctx.mcp.call_tool(tool_name, parsed_args, ctx.cancel).await;
     }
     execute_tool(
-        ctx.workspace_root,
+        ctx.workspace_roots,
         ctx.session_id,
         tool_name,
         parsed_args,

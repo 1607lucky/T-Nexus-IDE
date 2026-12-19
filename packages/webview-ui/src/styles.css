@@ -721,3 +721,27 @@ body,
   border: 1px solid var(--vscode-panel-border, #3c3c3c);
   object-fit: contain;
 }
+
+.tnexus-table-wrap {
+  overflow-x: auto;
+  margin: 6px 0;
+}
+
+.tnexus-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.tnexus-md-table th,
+.tnexus-md-table td {
+  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.tnexus-md-table th {
+  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(255, 255, 255, 0.05));
+  font-weight: 600;
+}
