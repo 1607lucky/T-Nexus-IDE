@@ -122,6 +122,7 @@ impl AgentRunner {
                 content: response.content,
                 tool_call_id: None,
                 tool_calls: Some(response.tool_calls.clone()),
+                images: None,
             });
 
             let mut ctx = ToolContext {
@@ -216,6 +217,7 @@ fn build_initial_history(workspace_root: &Path, params: &AgentRunParams) -> Vec<
         content: format!("{base}{rules_suffix}"),
         tool_call_id: None,
         tool_calls: None,
+        images: None,
     });
     history.extend(params.messages.clone());
     history
@@ -248,6 +250,7 @@ mod tests {
                 content: "hello".to_string(),
                 tool_call_id: None,
                 tool_calls: None,
+                images: None,
             }],
             config: LlmConfig {
                 base_url: String::new(),

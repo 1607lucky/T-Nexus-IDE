@@ -14,12 +14,13 @@ export interface CheckpointBadge {
 
 export interface ContextAttachment {
   id: string;
-  kind: 'snippet' | 'file' | 'diagnostics' | 'git';
+  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'image';
   filePath: string;
   languageId?: string;
   startLine?: number;
   endLine?: number;
   content?: string;
+  dataUrl?: string;
 }
 
 export interface PendingApproval {
@@ -40,6 +41,7 @@ export interface ChatMessage {
   checkpoints?: CheckpointBadge[];
   approvals?: PendingApproval[];
   attachments?: ContextAttachment[];
+  images?: string[];
 }
 
 export type SessionMode = 'agent' | 'plan' | 'chat';

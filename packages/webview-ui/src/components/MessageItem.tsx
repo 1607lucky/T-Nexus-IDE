@@ -133,6 +133,54 @@ const ToolCards: React.FC<{ tools: NonNullable<ChatMessage['tools']> }> = ({ too
   </div>
 );
 
+const MessageAttachments: React.FC<{ message: ChatMessage }> = ({ message }) => (
+  <>
+    {message.attachments && message.attachments.length > 0 && (
+      <div className="tnexus-chips tnexus-msg-chips">
+        {message.attachments.map((att) => (
+          <span key={att.id} className="tnexus-chip">
+            {att.kind === 'snippet' && att.startLine && att.endLine
+              ? `${att.filePath} L${att.startLine}-${att.endLine}`
+              : att.kind === 'image'
+                ? att.filePath
+                : `@${att.filePath}`}
+          </span>
+        ))}
+      </div>
+    )}
+    {message.images && message.images.length > 0 && (
+      <div className="tnexus-msg-images">
+        {message.images.map((src, idx) => (
+          <img key={idx} className="tnexus-msg-img" src={src} alt={`attachment-${idx + 1}`} />
+        ))}
+      </div>
+    )}
+  </>
+);
+
+const MessageBody: React.FC<{
+  message: ChatMessage;
+  editing: boolean;
+  onSave: (val: string) => void;
+  onCancel: () => void;
+}> = ({ message, editing, onSave, onCancel }) => (
+  <div className="tnexus-msg-body">
+    {editing ? (
+      <InlineEditor initialValue={message.content} onSave={onSave} onCancel={onCancel} />
+    ) : message.role === 'assistant' ? (
+      message.content ? (
+        <MarkdownBody content={message.content} />
+      ) : message.streaming ? (
+        '...'
+      ) : (
+        ''
+      )
+    ) : (
+      message.content
+    )}
+  </div>
+);
+
 export const MessageItem: React.FC<MessageItemProps> = (p) => {
   const [editing, setEditing] = useState(false);
   const { message } = p;
@@ -146,32 +194,17 @@ export const MessageItem: React.FC<MessageItemProps> = (p) => {
         onRetry={() => p.onRetry(message.id)}
         onFork={() => p.onFork(message.id)}
       />
-
-      {message.attachments && message.attachments.length > 0 && (
-        <div className="tnexus-chips tnexus-msg-chips">
-          {message.attachments.map((att) => (
-            <span key={att.id} className="tnexus-chip">
-              {att.kind === 'snippet' && att.startLine && att.endLine
-                ? `${att.filePath} L${att.startLine}-${att.endLine}`
-                : `@${att.filePath}`}
-            </span>
-          ))}
-        </div>
-      )}
-
+      <MessageAttachments message={message} />
       {message.reasoning && (
         <details className="tnexus-thinking">
           <summary>Thinking</summary>
           <div className="tnexus-thinking-body">{message.reasoning}</div>
         </details>
       )}
-
       {message.tools && message.tools.length > 0 && <ToolCards tools={message.tools} />}
-
       {message.approvals && message.approvals.length > 0 && (
         <ApprovalCards approvals={message.approvals} onApprove={p.onApprove} />
       )}
-
       {message.checkpoints && message.checkpoints.length > 0 && (
         <div className="tnexus-checkpoints">
           {message.checkpoints.map((cp) => (
@@ -189,29 +222,15 @@ export const MessageItem: React.FC<MessageItemProps> = (p) => {
           ))}
         </div>
       )}
-
-      <div className="tnexus-msg-body">
-        {editing ? (
-          <InlineEditor
-            initialValue={message.content}
-            onSave={(val) => {
-              setEditing(false);
-              p.onEdit(message.id, val);
-            }}
-            onCancel={() => setEditing(false)}
-          />
-        ) : message.role === 'assistant' ? (
-          message.content ? (
-            <MarkdownBody content={message.content} />
-          ) : message.streaming ? (
-            '...'
-          ) : (
-            ''
-          )
-        ) : (
-          message.content
-        )}
-      </div>
+      <MessageBody
+        message={message}
+        editing={editing}
+        onSave={(val) => {
+          setEditing(false);
+          p.onEdit(message.id, val);
+        }}
+        onCancel={() => setEditing(false)}
+      />
       {message.error && <div className="tnexus-msg-error">Error: {message.error}</div>}
     </div>
   );

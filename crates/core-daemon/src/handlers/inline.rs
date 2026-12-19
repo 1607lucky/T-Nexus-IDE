@@ -61,6 +61,7 @@ async fn run_inline_edit(
             content: "You are an inline code editor for T-Nexus IDE. Output ONLY the exact replacement code for <SELECTION>. No markdown fences or explanations.".to_string(),
             tool_call_id: None,
             tool_calls: None,
+            images: None,
         },
         ChatMessage {
             role: ChatRole::User,
@@ -75,6 +76,7 @@ async fn run_inline_edit(
             ),
             tool_call_id: None,
             tool_calls: None,
+            images: None,
         },
     ];
 
@@ -102,6 +104,7 @@ async fn run_inline_completion(
             content: "You are a low-latency inline code completion engine (Fill-in-the-Middle). Return ONLY the missing code to insert at <CURSOR>. No markdown fences, no commentary.".to_string(),
             tool_call_id: None,
             tool_calls: None,
+            images: None,
         },
         ChatMessage {
             role: ChatRole::User,
@@ -111,6 +114,7 @@ async fn run_inline_completion(
             ),
             tool_call_id: None,
             tool_calls: None,
+            images: None,
         },
     ];
 

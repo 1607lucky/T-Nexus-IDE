@@ -72,6 +72,7 @@ async fn stream_chat_response(
             content: CodebaseIndex::format_context_prompt(&retrieved_hits),
             tool_call_id: None,
             tool_calls: None,
+            images: None,
         });
     }
     augmented.extend(params.messages.clone());

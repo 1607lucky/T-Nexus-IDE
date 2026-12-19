@@ -15,12 +15,13 @@ const EXCLUDE_GLOB = '**/{node_modules,target,.git,dist,out,.t-nexus}/**';
 
 export interface SelectionSnippet {
   id: string;
-  kind: 'snippet' | 'file' | 'diagnostics' | 'git';
+  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'image';
   filePath: string;
   languageId?: string;
   startLine?: number;
   endLine?: number;
   content?: string;
+  dataUrl?: string;
 }
 
 export function captureActiveSelection(): SelectionSnippet | null {

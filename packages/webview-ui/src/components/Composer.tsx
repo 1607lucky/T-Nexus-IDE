@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { postToExtension } from '../services/vscode';
 import { ContextAttachment, SessionMode, SlashCommandItem } from '../types';
-import { ContextChips } from './ContextChips';
+import { ContextChips, handleDropImages, handlePasteImages } from './ContextChips';
 
 interface ComposerProps {
   busy: boolean;
@@ -19,6 +19,7 @@ interface ComposerProps {
   onUseCodebaseChange: (val: boolean) => void;
   onAutoRunChange: (val: boolean) => void;
   onAddFile: (filePath: string) => void;
+  onAddImage: (name: string, dataUrl: string) => void;
   onRemoveAttachment: (id: string) => void;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -163,6 +164,25 @@ const ComposerBar: React.FC<ComposerBarProps> = (p) => (
   </div>
 );
 
+function syncPopupMenus(
+  next: string,
+  setSlashOpen: (v: boolean) => void,
+  setMentionOpen: (v: boolean) => void
+): void {
+  const slashQ = extractSlashQuery(next);
+  setSlashOpen(slashQ !== null);
+  if (slashQ !== null) {
+    setMentionOpen(false);
+    postToExtension('commands/list', { query: slashQ });
+    return;
+  }
+  const query = extractMentionQuery(next);
+  setMentionOpen(query !== null);
+  if (query !== null) {
+    postToExtension('context/listFiles', { query });
+  }
+}
+
 export const Composer: React.FC<ComposerProps> = (props) => {
   const [input, setInput] = useState('');
   const [mentionOpen, setMentionOpen] = useState(false);
@@ -172,18 +192,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
 
   const handleChange = (next: string) => {
     setInput(next);
-    const slashQ = extractSlashQuery(next);
-    setSlashOpen(slashQ !== null);
-    if (slashQ !== null) {
-      setMentionOpen(false);
-      postToExtension('commands/list', { query: slashQ });
-      return;
-    }
-    const query = extractMentionQuery(next);
-    setMentionOpen(query !== null);
-    if (query !== null) {
-      postToExtension('context/listFiles', { query });
-    }
+    syncPopupMenus(next, setSlashOpen, setMentionOpen);
   };
 
   const handlePickFile = (filePath: string) => {
@@ -201,7 +210,8 @@ export const Composer: React.FC<ComposerProps> = (props) => {
 
   const handleSubmit = () => {
     const trimmed = input.trim();
-    if (!trimmed || props.busy) {
+    const hasImages = props.attachments.some((a) => a.kind === 'image');
+    if ((!trimmed && !hasImages) || props.busy) {
       return;
     }
     setMentionOpen(false);
@@ -221,7 +231,11 @@ export const Composer: React.FC<ComposerProps> = (props) => {
   };
 
   return (
-    <footer className="tnexus-composer">
+    <footer
+      className="tnexus-composer"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => handleDropImages(e, props.onAddImage)}
+    >
       <ContextChips attachments={props.attachments} onRemove={props.onRemoveAttachment} />
       {slashOpen && props.slashCommands.length > 0 && (
         <SlashMenu commands={props.slashCommands} onPick={handlePickSlash} />
@@ -233,16 +247,17 @@ export const Composer: React.FC<ComposerProps> = (props) => {
         ref={textareaRef}
         className="tnexus-input"
         rows={3}
-        placeholder="Ask T-Nexus IDE... (@ file/git/diagnostics, / command)"
+        placeholder="Ask T-Nexus IDE... (@ file/git/diagnostics, / command, paste image)"
         value={input}
         disabled={props.busy}
         onChange={(e) => handleChange(e.target.value)}
+        onPaste={(e) => handlePasteImages(e, props.onAddImage)}
         onKeyDown={onKeyDown}
       />
       <ComposerBar
         {...props}
         estimatedTokens={props.estimatedTokens + Math.ceil(input.length / 4)}
-        canSend={Boolean(input.trim())}
+        canSend={Boolean(input.trim()) || props.attachments.some((a) => a.kind === 'image')}
         onSubmit={handleSubmit}
       />
     </footer>

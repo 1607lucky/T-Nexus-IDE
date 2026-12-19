@@ -25,7 +25,7 @@ export type ToolCallFunction = { name: string, arguments: string, };
 
 export type ToolCall = { id: string, type: string, function: ToolCallFunction, };
 
-export type ChatMessage = { role: ChatRole, content: string, tool_call_id?: string, tool_calls?: Array<ToolCall>, };
+export type ChatMessage = { role: ChatRole, content: string, tool_call_id?: string, tool_calls?: Array<ToolCall>, images?: Array<string>, };
 
 export type ChatSendParams = { session_id: string, request_id: string, messages: Array<ChatMessage>, config: LlmConfig, workspace_root?: string, use_codebase_context: boolean, };
 

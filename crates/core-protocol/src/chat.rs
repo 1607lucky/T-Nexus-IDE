@@ -47,6 +47,9 @@ pub struct ChatMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tool_calls: Option<Vec<ToolCall>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub images: Option<Vec<String>>,
 }
 
 /// Params for `chat/send`

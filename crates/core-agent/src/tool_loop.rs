@@ -123,6 +123,7 @@ where
             content: output,
             tool_call_id: Some(tc.id),
             tool_calls: None,
+            images: None,
         });
     }
     true

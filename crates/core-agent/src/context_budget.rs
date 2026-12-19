@@ -47,6 +47,7 @@ fn compact_message(msg: &ChatMessage, limit: usize) -> ChatMessage {
         content: format!("{head}\n... [{omitted} chars compacted by local context manager]"),
         tool_call_id: msg.tool_call_id.clone(),
         tool_calls: msg.tool_calls.clone(),
+        images: msg.images.clone(),
     }
 }
 
@@ -60,6 +61,7 @@ mod tests {
             content,
             tool_call_id: None,
             tool_calls: None,
+            images: None,
         }
     }
 

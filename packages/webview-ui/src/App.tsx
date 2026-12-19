@@ -101,6 +101,7 @@ export const App: React.FC = () => {
         onUseCodebaseChange={session.setUseCodebase}
         onAutoRunChange={session.setAutoRun}
         onAddFile={session.addFileAttachment}
+        onAddImage={session.addImageAttachment}
         onRemoveAttachment={session.removeAttachment}
         onSend={session.sendPrompt}
         onStop={session.cancelActiveRequest}

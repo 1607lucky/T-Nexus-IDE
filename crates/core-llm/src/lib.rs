@@ -1,5 +1,6 @@
 mod anthropic;
 mod anthropic_sse;
+mod openai_payload;
 mod redact;
 mod retry;
 mod stream_tools;
@@ -12,6 +13,7 @@ use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+use crate::openai_payload::serialize_openai_messages;
 use crate::redact::redact_messages;
 use crate::retry::{
     compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
@@ -23,7 +25,7 @@ pub use crate::stream_tools::StreamDelta;
 #[derive(Debug, Serialize)]
 struct OpenAiChatRequest<'a> {
     model: &'a str,
-    messages: &'a [ChatMessage],
+    messages: Vec<Value>,
     stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<&'a [Value]>,
@@ -241,7 +243,7 @@ impl LlmClient {
         let sanitized = redact_messages(messages);
         let payload = OpenAiChatRequest {
             model: &config.model,
-            messages: &sanitized,
+            messages: serialize_openai_messages(&sanitized),
             stream,
             tools,
         };

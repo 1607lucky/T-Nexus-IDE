@@ -699,3 +699,25 @@ body,
   display: flex;
   gap: 6px;
 }
+
+.tnexus-chip-thumb {
+  width: 16px;
+  height: 16px;
+  object-fit: cover;
+  border-radius: 2px;
+}
+
+.tnexus-msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.tnexus-msg-img {
+  max-width: 140px;
+  max-height: 100px;
+  border-radius: 4px;
+  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  object-fit: contain;
+}

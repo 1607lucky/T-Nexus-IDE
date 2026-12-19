@@ -38,7 +38,7 @@ pub fn build_anthropic_payload(
                 }
             }
             ChatRole::User => {
-                anth_msgs.push(json!({ "role": "user", "content": msg.content }));
+                anth_msgs.push(convert_user_message(msg));
             }
             ChatRole::Assistant => {
                 anth_msgs.push(convert_assistant_message(msg));
@@ -66,6 +66,30 @@ pub fn build_anthropic_payload(
         body["tools"] = Value::Array(convert_tools(tool_defs));
     }
     body
+}
+
+fn convert_user_message(msg: &ChatMessage) -> Value {
+    let Some(imgs) = msg.images.as_ref().filter(|list| !list.is_empty()) else {
+        return json!({ "role": "user", "content": msg.content });
+    };
+    let mut blocks = Vec::with_capacity(imgs.len() + 1);
+    for data_url in imgs {
+        if let Some((media_type, data)) = parse_data_url(data_url) {
+            blocks.push(json!({
+                "type": "image",
+                "source": { "type": "base64", "media_type": media_type, "data": data }
+            }));
+        }
+    }
+    blocks.push(json!({ "type": "text", "text": msg.content }));
+    json!({ "role": "user", "content": blocks })
+}
+
+fn parse_data_url(url: &str) -> Option<(&str, &str)> {
+    let rest = url.strip_prefix("data:")?;
+    let (meta, data) = rest.split_once(',')?;
+    let media_type = meta.strip_suffix(";base64")?;
+    Some((media_type, data))
 }
 
 fn convert_assistant_message(msg: &ChatMessage) -> Value {
@@ -191,12 +215,14 @@ mod tests {
                 content: "Be helpful.".to_string(),
                 tool_call_id: None,
                 tool_calls: None,
+                images: None,
             },
             ChatMessage {
                 role: ChatRole::User,
                 content: "Hi".to_string(),
                 tool_call_id: None,
                 tool_calls: None,
+                images: Some(vec!["data:image/png;base64,QUFB".to_string()]),
             },
         ];
         let tools = vec![json!({
@@ -207,5 +233,10 @@ mod tests {
         assert_eq!(body["system"], "Be helpful.");
         assert_eq!(body["tools"][0]["name"], "read_file");
         assert!(body["tools"][0].get("input_schema").is_some());
+        assert_eq!(body["messages"][0]["content"][0]["type"], "image");
+        assert_eq!(
+            body["messages"][0]["content"][0]["source"]["media_type"],
+            "image/png"
+        );
     }
 }

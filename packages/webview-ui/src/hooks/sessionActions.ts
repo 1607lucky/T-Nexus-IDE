@@ -54,6 +54,13 @@ export function createSessionActions(d: ActionDeps) {
           : [...prev, { id: `${kind}-${Date.now()}-${filePath}`, kind, filePath }]
       );
     },
+    addImageAttachment: (name: string, dataUrl: string) => {
+      d.setAttachments((prev) =>
+        prev.filter((a) => a.kind === 'image').length >= 4
+          ? prev
+          : [...prev, { id: `img-${Date.now()}-${name}`, kind: 'image', filePath: name, dataUrl }]
+      );
+    },
     removeAttachment: (id: string) => d.setAttachments((prev) => prev.filter((a) => a.id !== id)),
     startNewSession: () => {
       if (d.activeReqIdRef.current) {
@@ -112,13 +119,22 @@ function runHistoryTurn(
 
 function sendUserPrompt(d: ActionDeps, text: string): void {
   const trimmed = text.trim();
-  if (!trimmed || d.busy) {
+  const currentAttachments = [...d.attachments];
+  const images = currentAttachments
+    .filter((a) => a.kind === 'image' && a.dataUrl)
+    .map((a) => a.dataUrl as string);
+  if ((!trimmed && images.length === 0) || d.busy) {
     return;
   }
-  const currentAttachments = [...d.attachments];
   const nextHistory: ChatMessage[] = [
     ...d.messages,
-    { id: `user-${Date.now()}`, role: 'user', content: trimmed, attachments: currentAttachments },
+    {
+      id: `user-${Date.now()}`,
+      role: 'user',
+      content: trimmed || 'Inspect the attached image(s).',
+      attachments: currentAttachments,
+      images: images.length > 0 ? images : undefined,
+    },
   ];
   runHistoryTurn(d, nextHistory, currentAttachments);
 }
@@ -189,7 +205,7 @@ function dispatchPrompt(
 ): void {
   const serialized = history
     .filter((m) => !(m.role === 'assistant' && !m.content.trim() && m.error))
-    .map((m) => ({ role: m.role, content: m.content }));
+    .map((m) => ({ role: m.role, content: m.content, ...(m.images ? { images: m.images } : {}) }));
   if (mode === 'agent' || mode === 'plan') {
     postToExtension('agent/run', {
       sessionId,
