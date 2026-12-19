@@ -6,12 +6,14 @@ export type { LlmConfig };
 export function getLlmConfig(): LlmConfig {
   const cfg = vscode.workspace.getConfiguration('tnexus');
   const proxyUrl = cfg.get<string>('llm.proxyUrl', '').trim();
+  const fallbackModel = cfg.get<string>('llm.fallbackModel', '').trim();
   const extraHeaders = cfg.get<Record<string, string>>('llm.extraHeaders', {});
   return {
     base_url: cfg.get<string>('llm.baseUrl', ''),
     api_key: cfg.get<string>('llm.apiKey', ''),
     model: cfg.get<string>('llm.model', 'mock'),
     ...(proxyUrl ? { proxy_url: proxyUrl } : {}),
+    ...(fallbackModel ? { fallback_model: fallbackModel } : {}),
     ...(Object.keys(extraHeaders).length > 0 ? { extra_headers: extraHeaders } : {}),
   };
 }

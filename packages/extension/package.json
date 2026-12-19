@@ -61,6 +61,10 @@
         "title": "T-Nexus IDE: Terminal AI Command (Cmd+K)"
       },
       {
+        "command": "t-nexus.fixTerminalError",
+        "title": "T-Nexus IDE: Fix Last Terminal Error with AI"
+      },
+      {
         "command": "t-nexus.installCli",
         "title": "T-Nexus IDE: Install 't-nexus' command in PATH"
       },
@@ -167,6 +171,11 @@
           "type": "string",
           "default": "mock",
           "description": "Model identifier (e.g. gpt-4o, deepseek-chat, qwen2.5-coder, or mock)."
+        },
+        "tnexus.llm.fallbackModel": {
+          "type": "string",
+          "default": "",
+          "description": "Optional backup model used automatically when the primary model fails or is rate-limited."
         },
         "tnexus.llm.models": {
           "type": "array",

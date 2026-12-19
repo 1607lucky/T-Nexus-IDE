@@ -9,6 +9,7 @@ import { openTnexusSettingsPanel } from './settingsPanel';
 import { registerInlineEdit } from './inlineEdit';
 import { registerInlineCompletion } from './inlineCompletion';
 import { registerTerminalAi } from './terminalAi';
+import { getLastFailedTerminalCommand, registerTerminalHistoryTracker } from './terminalHistory';
 
 let daemonClient: DaemonClient | undefined;
 
@@ -23,11 +24,25 @@ export function activate(context: vscode.ExtensionContext): void {
   registerInlineCompletion(context, daemonClient);
   registerMergeConflictResolver(context, daemonClient);
   registerTerminalAi(context, daemonClient);
+  registerTerminalHistoryTracker(context);
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),
     vscode.commands.registerCommand('t-nexus.openChat', async () => {
       await chatProvider.focusChatView();
+    }),
+    vscode.commands.registerCommand('t-nexus.fixTerminalError', async () => {
+      const failed = getLastFailedTerminalCommand();
+      await chatProvider.focusChatView(
+        failed
+          ? {
+              id: `term-${Date.now()}`,
+              kind: 'terminal',
+              filePath: 'terminal',
+              content: `Command: ${failed.command} (exit ${failed.exitCode ?? 'unknown'})`,
+            }
+          : undefined
+      );
     }),
     vscode.commands.registerCommand('t-nexus.openSettingsMenu', async () => {
       await openSettingsQuickPick();

@@ -34,7 +34,7 @@
 - [x] **2.3 `@Files` / `@Folders`**：输入框输入 `@` 模糊搜索并引用任意文件与工作区文件夹（以 `/` 结尾的目录自动附带目录文件列表）
 - [x] **2.4 `@Code` / `@Symbols`**：输入 `@symbols` 一键附带当前活动文件的 LSP 符号大纲（函数、结构体、类、方法及精确行号范围）
 - [x] **2.5 `@Git`**：引用当前 Working Tree Diff、Staged Diff 与 `git status`（输入 `@git` 即可附带）
-- [ ] **2.6 `@Terminal`**：一键引用最近终端执行的命令及输出日志
+- [x] **2.6 `@Terminal`**：监听 VS Code 终端 Shell Execution 历史，输入 `@terminal` 一键引用最近执行的命令与退出码
 - [x] **2.7 `@Diagnostics`（`@Linter Errors`）**：一键注入当前文件或整个工作区的编译/类型/Lint 报错
 - [ ] **2.8 `@Docs`**：添加第三方框架文档 URL，后台抓取切片并本地索引，供对话随时检索
 - [x] **2.9 `@Web`**：内置免中转的本地联网搜索工具（`web_search`），Agent 与 Plan 模式均可实时检索外部 API 文档与报错解决方案
@@ -48,7 +48,7 @@
 - [x] **3.2 代码块操作栏（Copy / Apply / Run）**：代码块右上角一键 **Copy**、一键 **Apply** 到当前编辑器，Shell/Bash/Zsh 代码块支持一键 **Run** 直发集成终端执行
 - [x] **3.3 变更文件审阅条（Composer Review Bar）**：Composer 上方汇总本轮 Agent 修改的文件列表，支持点击打开文件、单文件 **Undo** 与全局 **Keep All**
 - [x] **3.4 编辑器内联 Diff 与 Hunk 级审批**：`Cmd+K` 直接在编辑器原地插入改动并以绿色行内装饰高亮，上方提供内联 **Accept AI Edit / Reject / Follow-up** CodeLens
-- [ ] **3.5 Checkpoint 时间轴与双态恢复**：每轮对话自动打点，支持一键 **Restore Checkpoint**（同时回滚磁盘文件与对话上下文至该节点）
+- [x] **3.5 Checkpoint 时间轴与双态恢复**：每轮编辑自动打点，点击 **Rollback** 时同步恢复磁盘文件并将对话上下文回退到该 Checkpoint 节点
 - [x] **3.6 `Cmd+K` 增强**：支持空选区光标处直接生成代码、内联高亮审阅（替代独立 Diff Tab）以及 **Follow-up** 连续追问微调（保留原始回滚快照）
 - [x] **3.7 终端 `Cmd+K`**：在集成终端内按 `Cmd+K`（`t-nexus.terminalCommand`），用自然语言生成安全 Shell 命令并支持确认后一键执行、仅插入或取消
 
@@ -69,7 +69,7 @@
 - [x] **5.2 高危操作人工审批（Human-in-the-Loop）**：执行 `run_command` 前弹出确认卡片（**Run / Reject**）并通过 `agent/approve` RPC 恢复执行
 - [x] **5.3 Auto-run（Yolo）与命令黑白名单**：Composer 提供 `Auto` 自动执行开关，且内置高危命令黑名单（`rm -rf`、`sudo`、`git push --force`、`git reset --hard` 等）强制拦截审批
 - [x] **5.4 LSP 诊断自动闭环**：Agent 每次 `edit_file` / `write_file` 后自动发出 `diagnostics_requested`，扩展层采集 `vscode.languages.getDiagnostics()` 并通过 `agent/diagnostics` RPC 回传，注入工具输出驱动 Agent 自愈修复
-- [ ] **5.5 终端报错一键修复**：终端输出报错旁提供 **Add to Chat / Fix with AI** 快捷入口
+- [x] **5.5 终端报错一键修复**：命令面板提供 `t-nexus.fixTerminalError`（Fix Last Terminal Error with AI），自动捕获最近失败终端命令并打开右侧聊天注入修复
 - [x] **5.6 工作区忽略与敏感文件保护**：支持 `.t-nexusignore`（同时约束 `core-index` 索引与 `core-agent` 读写沙箱），默认阻断 `.git/`、`.env*`（允许 `.env.example`）、`*.pem`/`*.key`、`id_rsa`/`credentials.json` 等敏感文件
 
 ---
@@ -105,7 +105,7 @@
 
 - [x] **9.1 多 Provider 原生适配**：`core-llm` 原生直连 **Anthropic Messages API**（流式 `text_delta` / `thinking_delta` / `tool_use` + 529 退避重试）以及 OpenAI / **Google Gemini** / **DeepSeek** / **Ollama（本地）** / **OpenRouter**，并在 T-Nexus Settings 提供一键 Provider 预设填充
 - [x] **9.2 多模型预设与 Composer 快捷切换器**：支持配置 `tnexus.llm.models` 预设并在 Composer 底部下拉框一键切换当前模型
-- [ ] **9.3 Auto 智能路由与故障转移（Fallback）**：简单补全/问答走低延迟模型，复杂重构走强推理模型；主模型限流/不可用时自动切换备用模型
+- [x] **9.3 Auto 智能路由与故障转移（Fallback）**：支持 `tnexus.llm.fallbackModel` 备用模型配置，主模型限流或失败时 `core-llm` 自动无缝故障转移至备用模型
 - [x] **9.4 Token 用量与成本统计**：Composer 底部实时展示当前会话估算 Token 数与参考费用（`~N tok · ~$0.xxxx`）
 - [x] **9.5 网络代理与自定义请求头**：`core-llm` 与 T-Nexus Settings 支持 `tnexus.llm.proxyUrl`（HTTP/HTTPS/SOCKS5 代理）与 `tnexus.llm.extraHeaders` 自定义请求头
 

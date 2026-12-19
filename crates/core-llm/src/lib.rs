@@ -13,7 +13,7 @@ use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use crate::openai_payload::{client_for_config, serialize_openai_messages};
+use crate::openai_payload::{client_for_config, fallback_config, serialize_openai_messages};
 use crate::redact::redact_messages;
 use crate::retry::{
     compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
@@ -213,11 +213,29 @@ impl LlmClient {
             });
         }
 
-        let resp = self
+        let resp = match self
             .send_chat_request(config, messages, true, tools_opt, &cancel)
-            .await?;
-        let Some(resp) = resp else {
-            anyhow::bail!("Cancelled");
+            .await
+        {
+            Ok(Some(r)) => r,
+            Ok(None) => anyhow::bail!("Cancelled"),
+            Err(err) => {
+                if let Some(fb) = fallback_config(config) {
+                    warn!(
+                        "Primary model `{}` failed ({err:#}); falling back to `{}`",
+                        config.model, fb.model
+                    );
+                    match self
+                        .send_chat_request(&fb, messages, true, tools_opt, &cancel)
+                        .await?
+                    {
+                        Some(r) => r,
+                        None => anyhow::bail!("Cancelled"),
+                    }
+                } else {
+                    return Err(err);
+                }
+            }
         };
 
         let (content, tool_calls) = consume_tool_sse_stream(resp, &cancel, on_delta).await?;

@@ -47,18 +47,7 @@ export function createSessionActions(d: ActionDeps) {
       }
     },
     addFileAttachment: (filePath: string) => {
-      const kind =
-        filePath === 'diagnostics'
-          ? 'diagnostics'
-          : filePath === 'git'
-            ? 'git'
-            : filePath === 'symbols'
-              ? 'symbols'
-              : filePath === 'rules'
-                ? 'rules'
-                : filePath.startsWith('notepad:')
-                  ? 'notepad'
-                  : 'file';
+      const kind = resolveAttachmentKind(filePath);
       d.setAttachments((prev) =>
         prev.some((a) => a.kind === kind && a.filePath === filePath)
           ? prev
@@ -192,6 +181,16 @@ function forkFromMessage(d: ActionDeps, messageId: string): void {
   d.setMessages(d.messages.slice(0, idx + 1));
   d.setAttachments([]);
   d.setHistoryOpen(false);
+}
+
+function resolveAttachmentKind(filePath: string): ContextAttachment['kind'] {
+  if (filePath === 'diagnostics' || filePath === 'git' || filePath === 'symbols') {
+    return filePath;
+  }
+  if (filePath === 'rules' || filePath === 'terminal') {
+    return filePath;
+  }
+  return filePath.startsWith('notepad:') ? 'notepad' : 'file';
 }
 
 function createAssistantMessage(requestId: string): ChatMessage {

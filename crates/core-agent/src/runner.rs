@@ -274,6 +274,7 @@ mod tests {
                 model: "mock".to_string(),
                 proxy_url: None,
                 extra_headers: None,
+                fallback_model: None,
             },
             max_steps: 4,
             plan_only: false,

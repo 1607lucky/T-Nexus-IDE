@@ -21,6 +21,18 @@ pub fn client_for_config(default: &Client, config: &LlmConfig) -> Result<Client>
         .context("Failed to build proxied HTTP client")
 }
 
+/// Returns a cloned `LlmConfig` switched to `fallback_model` if configured and distinct.
+pub fn fallback_config(config: &LlmConfig) -> Option<LlmConfig> {
+    let fb = config.fallback_model.as_deref()?.trim();
+    if fb.is_empty() || fb == config.model {
+        return None;
+    }
+    let mut next = config.clone();
+    next.model = fb.to_string();
+    next.fallback_model = None;
+    Some(next)
+}
+
 /// Converts `ChatMessage` slice into OpenAI JSON messages, expanding `images` into
 /// multimodal `content` arrays while leaving text-only messages as plain strings.
 pub fn serialize_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {

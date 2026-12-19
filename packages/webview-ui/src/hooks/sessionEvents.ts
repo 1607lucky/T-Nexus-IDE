@@ -130,7 +130,11 @@ export function markApprovalDecision(
 }
 
 export function markCheckpointRestored(messages: ChatMessage[], restoredId: string): ChatMessage[] {
-  return messages.map((m) => ({
+  const targetIdx = messages.findIndex((m) =>
+    m.checkpoints?.some((cp) => cp.checkpointId === restoredId)
+  );
+  const sliced = targetIdx >= 0 ? messages.slice(0, targetIdx + 1) : messages;
+  return sliced.map((m) => ({
     ...m,
     checkpoints: m.checkpoints?.map((cp) =>
       cp.checkpointId === restoredId ? { ...cp, restored: true } : cp

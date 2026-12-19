@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { getWorkspaceFolders, getWorkspaceRoot } from './config';
 import { DaemonClient } from './daemonClient';
 import { collectGitContext } from './gitBridge';
+import { collectTerminalHistory } from './terminalHistory';
 import {
   collectActiveSymbols,
   collectRulesSummary,
@@ -22,7 +23,16 @@ const EXCLUDE_GLOB = '**/{node_modules,target,.git,dist,out,.t-nexus}/**';
 
 export interface SelectionSnippet {
   id: string;
-  kind: 'snippet' | 'file' | 'diagnostics' | 'git' | 'symbols' | 'rules' | 'notepad' | 'image';
+  kind:
+    | 'snippet'
+    | 'file'
+    | 'diagnostics'
+    | 'git'
+    | 'symbols'
+    | 'rules'
+    | 'notepad'
+    | 'terminal'
+    | 'image';
   filePath: string;
   languageId?: string;
   startLine?: number;
@@ -55,6 +65,14 @@ export function captureActiveSelection(): SelectionSnippet | null {
   };
 }
 
+const BUILTIN_MENTIONS: Array<{ name: string; aliases: string[] }> = [
+  { name: 'diagnostics', aliases: ['diagnostics', 'errors'] },
+  { name: 'git', aliases: ['git'] },
+  { name: 'symbols', aliases: ['symbols', 'code'] },
+  { name: 'rules', aliases: ['rules'] },
+  { name: 'terminal', aliases: ['terminal'] },
+];
+
 export async function findWorkspaceFiles(query: string): Promise<string[]> {
   const uris = await vscode.workspace.findFiles('**/*', EXCLUDE_GLOB, 400);
   const needle = query.trim().toLowerCase();
@@ -69,20 +87,10 @@ export async function findWorkspaceFiles(query: string): Promise<string[]> {
   const combined = [...listGlobalNotepads(), ...Array.from(folderSet), ...relPaths];
   const filtered = needle ? combined.filter((p) => p.toLowerCase().includes(needle)) : combined;
   filtered.sort((a, b) => a.length - b.length || a.localeCompare(b));
-  const results = filtered.slice(0, MAX_FILE_RESULTS);
-  if (!needle || 'rules'.includes(needle)) {
-    results.unshift('rules');
-  }
-  if (!needle || 'symbols'.includes(needle) || 'code'.includes(needle)) {
-    results.unshift('symbols');
-  }
-  if (!needle || 'git'.includes(needle)) {
-    results.unshift('git');
-  }
-  if (!needle || 'diagnostics'.includes(needle) || 'errors'.includes(needle)) {
-    results.unshift('diagnostics');
-  }
-  return results.slice(0, MAX_FILE_RESULTS);
+  const builtins = BUILTIN_MENTIONS.filter(
+    (b) => !needle || b.aliases.some((a) => a.includes(needle))
+  ).map((b) => b.name);
+  return [...builtins, ...filtered].slice(0, MAX_FILE_RESULTS);
 }
 
 export async function formatAttachedContext(
@@ -122,6 +130,8 @@ async function formatSingleAttachment(
       return `Active Rules & Memories:\n${collectRulesSummary(workspaceRoot)}`;
     case 'notepad':
       return readNotepadContent(item.filePath);
+    case 'terminal':
+      return `Recent Terminal History:\n${collectTerminalHistory()}`;
     case 'file':
       return formatFileOrFolder(workspaceRoot, item.filePath);
     default:
