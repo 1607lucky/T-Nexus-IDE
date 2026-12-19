@@ -21,6 +21,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('t-nexus.openChat', () => {
       chatProvider.openInRightPanel();
     }),
+    vscode.commands.registerCommand('t-nexus.openSettingsMenu', async () => {
+      await openSettingsQuickPick();
+    }),
     vscode.commands.registerCommand('t-nexus.checkHealth', async () => {
       try {
         const res = await daemonClient!.request<HealthStatus>('system/health');
@@ -62,4 +65,30 @@ export function activate(context: vscode.ExtensionContext): void {
 
 export function deactivate(): void {
   daemonClient?.dispose();
+}
+
+async function openSettingsQuickPick(): Promise<void> {
+  const picked = await vscode.window.showQuickPick(
+    [
+      {
+        label: '$(sparkle) T-Nexus Settings',
+        description: 'LLM provider, API key, model, daemon & completion',
+        target: 'tnexus' as const,
+      },
+      {
+        label: '$(gear) VS Code Settings',
+        description: 'Editor, theme, keybindings & general IDE settings',
+        target: 'vscode' as const,
+      },
+    ],
+    { placeHolder: 'Select settings to open' }
+  );
+  if (!picked) {
+    return;
+  }
+  if (picked.target === 'tnexus') {
+    await vscode.commands.executeCommand('workbench.action.openSettings', 'tnexus.');
+  } else {
+    await vscode.commands.executeCommand('workbench.action.openSettings');
+  }
 }

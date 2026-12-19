@@ -36,7 +36,13 @@
     "commands": [
       {
         "command": "t-nexus.openChat",
-        "title": "T-Nexus IDE: Open Chat Panel (Right)"
+        "title": "T-Nexus IDE: Open Chat Panel (Right)",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "t-nexus.openSettingsMenu",
+        "title": "T-Nexus IDE: Settings",
+        "icon": "$(gear)"
       },
       {
         "command": "t-nexus.checkHealth",
@@ -51,11 +57,37 @@
         "title": "T-Nexus IDE: Inline Edit (Cmd+K)"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "t-nexus.openChat",
+          "group": "navigation@98"
+        },
+        {
+          "command": "t-nexus.openSettingsMenu",
+          "group": "navigation@99"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "t-nexus.openSettingsMenu",
+          "when": "view == t-nexus.chatView",
+          "group": "navigation@99"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "t-nexus.openChat",
         "key": "ctrl+l",
-        "mac": "cmd+l"
+        "mac": "cmd+l",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "t-nexus.openChat",
+        "key": "ctrl+l",
+        "mac": "cmd+l",
+        "when": "!inQuickOpen"
       },
       {
         "command": "t-nexus.inlineEdit",

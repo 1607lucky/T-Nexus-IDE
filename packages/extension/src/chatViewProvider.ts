@@ -51,6 +51,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   public openInRightPanel(): void {
     if (this.panel) {
       this.panel.reveal(vscode.ViewColumn.Beside);
+      void this.panel.webview.postMessage({ type: 'ui/focusInput' });
       return;
     }
 
@@ -73,6 +74,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       this.panel = undefined;
     });
     this.panel = panel;
+    setTimeout(() => {
+      void panel.webview.postMessage({ type: 'ui/focusInput' });
+    }, 120);
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -108,6 +112,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       await this.handleChatSend(webview, workspaceRoot, msg.payload);
     } else if (msg.type === 'request/cancel') {
       await this.handleRequestCancel(msg.payload?.requestId);
+    } else if (msg.type === 'settings/openTnexus') {
+      await vscode.commands.executeCommand('workbench.action.openSettings', 'tnexus.');
+    } else if (msg.type === 'settings/openVscode') {
+      await vscode.commands.executeCommand('workbench.action.openSettings');
     }
   }
 

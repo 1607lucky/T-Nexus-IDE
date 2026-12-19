@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SessionMode } from '../types';
 
 interface ComposerProps {
@@ -11,6 +11,18 @@ interface ComposerProps {
   onStop: () => void;
 }
 
+function useFocusOnMessage(ref: React.RefObject<HTMLTextAreaElement>): void {
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'ui/focusInput') {
+        ref.current?.focus();
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [ref]);
+}
+
 export const Composer: React.FC<ComposerProps> = ({
   busy,
   mode,
@@ -21,6 +33,8 @@ export const Composer: React.FC<ComposerProps> = ({
   onStop,
 }) => {
   const [input, setInput] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useFocusOnMessage(textareaRef);
 
   const handleSubmit = () => {
     const trimmed = input.trim();
@@ -34,6 +48,7 @@ export const Composer: React.FC<ComposerProps> = ({
   return (
     <footer className="tnexus-composer">
       <textarea
+        ref={textareaRef}
         className="tnexus-input"
         rows={3}
         placeholder="Ask T-Nexus IDE... (Enter to send, Shift+Enter for newline)"
