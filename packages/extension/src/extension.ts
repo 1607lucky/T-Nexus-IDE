@@ -18,6 +18,9 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),
+    vscode.commands.registerCommand('t-nexus.openChat', () => {
+      chatProvider.openInRightPanel();
+    }),
     vscode.commands.registerCommand('t-nexus.checkHealth', async () => {
       try {
         const res = await daemonClient!.request<HealthStatus>('system/health');

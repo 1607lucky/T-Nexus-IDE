@@ -1,3 +1,5 @@
+mod retry;
+
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use reqwest::Client;
@@ -5,6 +7,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
 use tokio_util::sync::CancellationToken;
+use tracing::warn;
+
+use crate::retry::{
+    compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
+};
 
 #[derive(Debug, Serialize)]
 struct OpenAiChatRequest<'a> {
@@ -190,23 +197,43 @@ impl LlmClient {
             tools,
         };
 
-        let mut req = self.http.post(&endpoint).json(&payload);
-        if !config.api_key.trim().is_empty() {
-            req = req.bearer_auth(config.api_key.trim());
-        }
+        for attempt in 0..=MAX_TRANSIENT_RETRIES {
+            let mut req = self.http.post(&endpoint).json(&payload);
+            if !config.api_key.trim().is_empty() {
+                req = req.bearer_auth(config.api_key.trim());
+            }
 
-        let resp = tokio::select! {
-            _ = cancel.cancelled() => return Ok(None),
-            res = req.send() => res.with_context(|| format!("Failed to reach LLM endpoint: {endpoint}"))?,
-        };
+            let resp = tokio::select! {
+                _ = cancel.cancelled() => return Ok(None),
+                res = req.send() => res.with_context(|| format!("Failed to reach LLM endpoint: {endpoint}"))?,
+            };
 
-        if !resp.status().is_success() {
             let status = resp.status();
+            if status.is_success() {
+                return Ok(Some(resp));
+            }
+
+            let retry_after = parse_retry_after(&resp);
             let body = resp.text().await.unwrap_or_default();
+
+            if is_retryable_status(status) && attempt < MAX_TRANSIENT_RETRIES {
+                let delay = compute_retry_delay(attempt, retry_after);
+                warn!(
+                    "LLM returned {status} (attempt {}/{}), retrying in {}ms",
+                    attempt + 1,
+                    MAX_TRANSIENT_RETRIES,
+                    delay.as_millis()
+                );
+                tokio::select! {
+                    _ = cancel.cancelled() => return Ok(None),
+                    _ = tokio::time::sleep(delay) => continue,
+                }
+            }
+
             anyhow::bail!("LLM request failed ({status}): {body}");
         }
 
-        Ok(Some(resp))
+        anyhow::bail!("LLM request exhausted retries")
     }
 }
 

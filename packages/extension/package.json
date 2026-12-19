@@ -35,6 +35,10 @@
     },
     "commands": [
       {
+        "command": "t-nexus.openChat",
+        "title": "T-Nexus IDE: Open Chat Panel (Right)"
+      },
+      {
         "command": "t-nexus.checkHealth",
         "title": "T-Nexus IDE: Check Rust Core Daemon Health"
       },
@@ -48,6 +52,11 @@
       }
     ],
     "keybindings": [
+      {
+        "command": "t-nexus.openChat",
+        "key": "ctrl+l",
+        "mac": "cmd+l"
+      },
       {
         "command": "t-nexus.inlineEdit",
         "key": "ctrl+k",

@@ -114,7 +114,9 @@ function dispatchPrompt(
   history: ChatMessage[],
   useCodebaseContext: boolean
 ): void {
-  const serialized = history.map((m) => ({ role: m.role, content: m.content }));
+  const serialized = history
+    .filter((m) => !(m.role === 'assistant' && !m.content.trim() && m.error))
+    .map((m) => ({ role: m.role, content: m.content }));
   if (mode === 'agent') {
     postToExtension('agent/run', { sessionId, requestId, messages: serialized });
   } else {

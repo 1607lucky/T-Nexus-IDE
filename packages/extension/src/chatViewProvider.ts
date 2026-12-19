@@ -32,23 +32,52 @@ interface IncomingWebviewMessage {
 export class ChatViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 't-nexus.chatView';
   private view?: vscode.WebviewView;
+  private panel?: vscode.WebviewPanel;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly daemon: DaemonClient
   ) {
     this.daemon.on('notification', (method: string, params: unknown) => {
-      if ((method === 'chat/chunk' || method === 'agent/event') && this.view) {
-        this.view.webview.postMessage({ type: method, payload: params });
+      if (method !== 'chat/chunk' && method !== 'agent/event') {
+        return;
       }
+      const msg = { type: method, payload: params };
+      this.view?.webview.postMessage(msg);
+      this.panel?.webview.postMessage(msg);
     });
+  }
+
+  public openInRightPanel(): void {
+    if (this.panel) {
+      this.panel.reveal(vscode.ViewColumn.Beside);
+      return;
+    }
+
+    const webviewDist = this.resolveWebviewDist();
+    const panel = vscode.window.createWebviewPanel(
+      't-nexus.chatPanel',
+      'T-Nexus IDE',
+      vscode.ViewColumn.Beside,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [this.extensionUri, webviewDist],
+      }
+    );
+    panel.webview.html = this.getHtml(panel.webview, webviewDist);
+    panel.webview.onDidReceiveMessage((msg: IncomingWebviewMessage) => {
+      void this.handleMessage(panel.webview, msg);
+    });
+    panel.onDidDispose(() => {
+      this.panel = undefined;
+    });
+    this.panel = panel;
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
-    const bundledDist = vscode.Uri.joinPath(this.extensionUri, 'webview-dist');
-    const devDist = vscode.Uri.joinPath(this.extensionUri, '..', 'webview-ui', 'dist');
-    const webviewDist = fs.existsSync(bundledDist.fsPath) ? bundledDist : devDist;
+    const webviewDist = this.resolveWebviewDist();
 
     webviewView.webview.options = {
       enableScripts: true,
@@ -59,6 +88,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.onDidReceiveMessage((msg: IncomingWebviewMessage) => {
       void this.handleMessage(webviewView.webview, msg);
     });
+  }
+
+  private resolveWebviewDist(): vscode.Uri {
+    const bundledDist = vscode.Uri.joinPath(this.extensionUri, 'webview-dist');
+    const devDist = vscode.Uri.joinPath(this.extensionUri, '..', 'webview-ui', 'dist');
+    return fs.existsSync(bundledDist.fsPath) ? bundledDist : devDist;
   }
 
   private async handleMessage(webview: vscode.Webview, msg: IncomingWebviewMessage): Promise<void> {

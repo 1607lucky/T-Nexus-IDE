@@ -28,6 +28,8 @@ rm -rf "$EXT_DEST"
 mkdir -p "$EXT_DEST/dist" "$EXT_DEST/bin" "$EXT_DEST/../webview-ui"
 
 cp "$REPO_ROOT/packages/extension/package.json" "$EXT_DEST/"
+# VS Code's vsce rejects npm scoped names (e.g. @t-nexus/extension) when bundling built-in extensions.
+node -e 'const fs=require("fs"); const p=process.argv[1]; const j=JSON.parse(fs.readFileSync(p,"utf8")); j.name="extension"; fs.writeFileSync(p, JSON.stringify(j,null,2)+"\n");' "$EXT_DEST/package.json"
 cp -R "$REPO_ROOT/packages/extension/dist/." "$EXT_DEST/dist/"
 cp -R "$REPO_ROOT/packages/webview-ui/dist" "$EXT_DEST/webview-dist"
 
