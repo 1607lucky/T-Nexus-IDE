@@ -1,0 +1,47 @@
+import * as vscode from 'vscode';
+import { getModelPresets, getWorkspaceRoot, setActiveModel } from './config';
+import { applyCodeToActiveEditor, findWorkspaceFiles, openWorkspaceFile } from './contextBridge';
+
+export interface UtilityPayload {
+  query?: string;
+  code?: string;
+  filePath?: string;
+  model?: string;
+}
+
+export async function handleUtilityWebviewMessage(
+  webview: vscode.Webview,
+  type: string,
+  payload?: UtilityPayload
+): Promise<boolean> {
+  const handlers: Record<string, () => Promise<void>> = {
+    'settings/openTnexus': async () => {
+      await vscode.commands.executeCommand('workbench.action.openSettings', 'tnexus.');
+    },
+    'settings/openVscode': async () => {
+      await vscode.commands.executeCommand('workbench.action.openSettings');
+    },
+    'context/listFiles': async () => {
+      const files = await findWorkspaceFiles(payload?.query ?? '');
+      webview.postMessage({ type: 'context/filesResult', payload: { files } });
+    },
+    'editor/applyCode': () => applyCodeToActiveEditor(payload?.code ?? ''),
+    'editor/openFile': () => openWorkspaceFile(getWorkspaceRoot(), payload?.filePath ?? ''),
+    'config/getModels': async () => {
+      webview.postMessage({ type: 'config/models', payload: getModelPresets() });
+    },
+    'config/setModel': async () => {
+      if (payload?.model) {
+        await setActiveModel(payload.model);
+        webview.postMessage({ type: 'config/models', payload: getModelPresets() });
+      }
+    },
+  };
+
+  const handler = handlers[type];
+  if (!handler) {
+    return false;
+  }
+  await handler();
+  return true;
+}

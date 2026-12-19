@@ -6,10 +6,13 @@ import { ContextChips } from './ContextChips';
 interface ComposerProps {
   busy: boolean;
   mode: SessionMode;
+  activeModel: string;
+  models: string[];
   useCodebase: boolean;
   attachments: ContextAttachment[];
   fileSuggestions: string[];
   onModeChange: (mode: SessionMode) => void;
+  onModelChange: (model: string) => void;
   onUseCodebaseChange: (val: boolean) => void;
   onAddFile: (filePath: string) => void;
   onRemoveAttachment: (id: string) => void;
@@ -50,9 +53,12 @@ const MentionMenu: React.FC<{ files: string[]; onPick: (file: string) => void }>
 interface ComposerBarProps {
   busy: boolean;
   mode: SessionMode;
+  activeModel: string;
+  models: string[];
   useCodebase: boolean;
   canSend: boolean;
   onModeChange: (mode: SessionMode) => void;
+  onModelChange: (model: string) => void;
   onUseCodebaseChange: (val: boolean) => void;
   onSubmit: () => void;
   onStop: () => void;
@@ -61,9 +67,12 @@ interface ComposerBarProps {
 const ComposerBar: React.FC<ComposerBarProps> = ({
   busy,
   mode,
+  activeModel,
+  models,
   useCodebase,
   canSend,
   onModeChange,
+  onModelChange,
   onUseCodebaseChange,
   onSubmit,
   onStop,
@@ -79,6 +88,21 @@ const ComposerBar: React.FC<ComposerBarProps> = ({
         <option value="agent">Agent</option>
         <option value="chat">Chat</option>
       </select>
+      {models.length > 0 && (
+        <select
+          className="tnexus-select tnexus-model-select"
+          value={activeModel}
+          disabled={busy}
+          title="Switch LLM model"
+          onChange={(e) => onModelChange(e.target.value)}
+        >
+          {models.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      )}
       {mode === 'chat' && (
         <label className="tnexus-toggle">
           <input
@@ -160,9 +184,12 @@ export const Composer: React.FC<ComposerProps> = (props) => {
       <ComposerBar
         busy={props.busy}
         mode={props.mode}
+        activeModel={props.activeModel}
+        models={props.models}
         useCodebase={props.useCodebase}
         canSend={Boolean(input.trim())}
         onModeChange={props.onModeChange}
+        onModelChange={props.onModelChange}
         onUseCodebaseChange={props.onUseCodebaseChange}
         onSubmit={handleSubmit}
         onStop={props.onStop}

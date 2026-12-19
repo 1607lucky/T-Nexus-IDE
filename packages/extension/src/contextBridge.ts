@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { collectGitContext } from './gitBridge';
 
 const MAX_SNIPPET_CHARS = 16_000;
 const MAX_FILE_RESULTS = 12;
@@ -7,7 +8,7 @@ const EXCLUDE_GLOB = '**/{node_modules,target,.git,dist,out,.t-nexus}/**';
 
 export interface SelectionSnippet {
   id: string;
-  kind: 'snippet' | 'file' | 'diagnostics';
+  kind: 'snippet' | 'file' | 'diagnostics' | 'git';
   filePath: string;
   languageId?: string;
   startLine?: number;
@@ -46,6 +47,9 @@ export async function findWorkspaceFiles(query: string): Promise<string[]> {
   const filtered = needle ? relPaths.filter((p) => p.toLowerCase().includes(needle)) : relPaths;
   filtered.sort((a, b) => a.length - b.length || a.localeCompare(b));
   const results = filtered.slice(0, MAX_FILE_RESULTS);
+  if (!needle || 'git'.includes(needle)) {
+    results.unshift('git');
+  }
   if (!needle || 'diagnostics'.includes(needle) || 'errors'.includes(needle)) {
     results.unshift('diagnostics');
   }
@@ -69,6 +73,9 @@ export async function formatAttachedContext(
     } else if (item.kind === 'diagnostics') {
       const diagText = collectWorkspaceDiagnostics();
       blocks.push(`Workspace Diagnostics (LSP Errors & Warnings):\n${diagText}`);
+    } else if (item.kind === 'git') {
+      const gitText = await collectGitContext(workspaceRoot);
+      blocks.push(`Git Context:\n${gitText}`);
     } else if (item.kind === 'file' && workspaceRoot) {
       const text = await readWorkspaceFileSafe(workspaceRoot, item.filePath);
       if (text !== null) {

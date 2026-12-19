@@ -7,12 +7,7 @@ import {
   SavedSessionSummary,
   SessionMode,
 } from '../types';
-import {
-  applyAgentPayload,
-  applyChatChunk,
-  formatIndexStatus,
-  markCheckpointRestored,
-} from './sessionEvents';
+import { routeExtensionMessage, RouterSetters } from './sessionEvents';
 
 export function useNexusSession() {
   const [sessionId, setSessionId] = useState(() => `session-${Date.now()}`);
@@ -26,41 +21,28 @@ export function useNexusSession() {
   const [fileSuggestions, setFileSuggestions] = useState<string[]>([]);
   const [sessions, setSessions] = useState<SavedSessionSummary[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [activeModel, setActiveModel] = useState('mock');
+  const [models, setModels] = useState<string[]>([]);
 
   const activeReqIdRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    postToExtension('sessions/list');
-    const setters: RouterSetters = {
-      activeReqIdRef,
-      setIndexing,
-      setIndexLabel,
-      setMessages,
-      setBusy,
-      setAttachments,
-      setFileSuggestions,
-      setSessions,
-      setSessionId,
-      setMode,
-      setHistoryOpen,
-    };
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type) {
-        routeExtensionMessage(event.data, setters);
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, []);
+  useExtensionSync({
+    activeReqIdRef,
+    setIndexing,
+    setIndexLabel,
+    setMessages,
+    setBusy,
+    setAttachments,
+    setFileSuggestions,
+    setSessions,
+    setSessionId,
+    setMode,
+    setHistoryOpen,
+    setActiveModel,
+    setModels,
+  });
 
-  useEffect(() => {
-    if (busy || messages.length === 0) {
-      return;
-    }
-    const title = messages.find((m) => m.role === 'user')?.content.slice(0, 48) ?? 'Untitled chat';
-    const session: SavedSession = { id: sessionId, title, mode, updatedAt: Date.now(), messages };
-    postToExtension('sessions/save', { session });
-  }, [busy, messages, mode, sessionId]);
+  useAutoSaveSession(sessionId, mode, busy, messages);
 
   const actions = createSessionActions({
     indexing,
@@ -95,53 +77,46 @@ export function useNexusSession() {
     sessions,
     historyOpen,
     setHistoryOpen,
+    activeModel,
+    models,
+    selectModel: (model: string) => {
+      setActiveModel(model);
+      postToExtension('config/setModel', { model });
+    },
     ...actions,
   };
 }
 
-interface RouterSetters {
-  activeReqIdRef: React.MutableRefObject<string | null>;
-  setIndexing: React.Dispatch<React.SetStateAction<boolean>>;
-  setIndexLabel: React.Dispatch<React.SetStateAction<string>>;
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
-  setBusy: React.Dispatch<React.SetStateAction<boolean>>;
-  setAttachments: React.Dispatch<React.SetStateAction<ContextAttachment[]>>;
-  setFileSuggestions: React.Dispatch<React.SetStateAction<string[]>>;
-  setSessions: React.Dispatch<React.SetStateAction<SavedSessionSummary[]>>;
-  setSessionId: React.Dispatch<React.SetStateAction<string>>;
-  setMode: React.Dispatch<React.SetStateAction<SessionMode>>;
-  setHistoryOpen: React.Dispatch<React.SetStateAction<boolean>>;
+function useExtensionSync(setters: RouterSetters): void {
+  const settersRef = useRef(setters);
+  settersRef.current = setters;
+  useEffect(() => {
+    postToExtension('sessions/list');
+    postToExtension('config/getModels');
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type) {
+        routeExtensionMessage(event.data, settersRef.current);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 }
 
-function routeExtensionMessage(
-  msg: { type: string; payload: Record<string, unknown> },
-  s: RouterSetters
+function useAutoSaveSession(
+  sessionId: string,
+  mode: SessionMode,
+  busy: boolean,
+  messages: ChatMessage[]
 ): void {
-  if (msg.type === 'index/status') {
-    s.setIndexing(false);
-    s.setIndexLabel(formatIndexStatus(msg.payload));
-  } else if (msg.type === 'checkpoint/restored') {
-    s.setMessages((prev) => markCheckpointRestored(prev, msg.payload.checkpointId as string));
-  } else if (msg.type === 'chat/chunk') {
-    applyChatChunk(msg.payload as never, s.activeReqIdRef, s.setMessages, s.setBusy);
-  } else if (msg.type === 'agent/event') {
-    applyAgentPayload(msg.payload as never, s.activeReqIdRef, s.setMessages, s.setBusy);
-  } else if (msg.type === 'context/addSnippet') {
-    const snip = msg.payload as unknown as ContextAttachment;
-    s.setAttachments((prev) => [...prev, snip]);
-  } else if (msg.type === 'context/filesResult') {
-    s.setFileSuggestions((msg.payload.files as string[]) || []);
-  } else if (msg.type === 'sessions/listResult') {
-    s.setSessions((msg.payload.sessions as SavedSessionSummary[]) || []);
-  } else if (msg.type === 'sessions/loaded') {
-    const loaded = msg.payload.session as SavedSession;
-    s.setSessionId(loaded.id);
-    s.setMode(loaded.mode);
-    s.setMessages(loaded.messages);
-    s.setBusy(false);
-    s.activeReqIdRef.current = null;
-    s.setHistoryOpen(false);
-  }
+  useEffect(() => {
+    if (busy || messages.length === 0) {
+      return;
+    }
+    const title = messages.find((m) => m.role === 'user')?.content.slice(0, 48) ?? 'Untitled chat';
+    const session: SavedSession = { id: sessionId, title, mode, updatedAt: Date.now(), messages };
+    postToExtension('sessions/save', { session });
+  }, [busy, messages, mode, sessionId]);
 }
 
 interface ActionDeps {
@@ -182,7 +157,7 @@ function createSessionActions(d: ActionDeps) {
       }
     },
     addFileAttachment: (filePath: string) => {
-      const kind = filePath === 'diagnostics' ? 'diagnostics' : 'file';
+      const kind = filePath === 'diagnostics' ? 'diagnostics' : filePath === 'git' ? 'git' : 'file';
       d.setAttachments((prev) =>
         prev.some((a) => a.kind === kind && a.filePath === filePath)
           ? prev

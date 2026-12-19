@@ -15,16 +15,10 @@ import type {
 } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig, getWorkspaceRoot } from './config';
-import {
-  applyCodeToActiveEditor,
-  captureActiveSelection,
-  findWorkspaceFiles,
-  openWorkspaceFile,
-  prependAttachments,
-  SelectionSnippet,
-} from './contextBridge';
+import { captureActiveSelection, prependAttachments, SelectionSnippet } from './contextBridge';
 import { DaemonClient } from './daemonClient';
 import { SavedSession, SessionStore } from './sessionStore';
+import { handleUtilityWebviewMessage } from './utilityMessages';
 import { buildWebviewHtml } from './webviewHtml';
 
 interface IncomingWebviewMessage {
@@ -39,6 +33,7 @@ interface IncomingWebviewMessage {
     query?: string;
     code?: string;
     filePath?: string;
+    model?: string;
     session?: SavedSession;
   };
 }
@@ -93,10 +88,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   private async handleMessage(webview: vscode.Webview, msg: IncomingWebviewMessage): Promise<void> {
-    const workspaceRoot = getWorkspaceRoot();
-    if (await this.handleUtilityMessage(webview, msg)) {
+    if (await this.sessions.handleWebviewMessage(webview, msg.type, msg.payload)) {
       return;
     }
+    if (await handleUtilityWebviewMessage(webview, msg.type, msg.payload)) {
+      return;
+    }
+    const workspaceRoot = getWorkspaceRoot();
     if (msg.type === 'index/build') {
       await this.handleIndexBuild(webview, workspaceRoot);
     } else if (msg.type === 'checkpoint/restore') {
@@ -108,30 +106,6 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     } else if (msg.type === 'request/cancel') {
       await this.handleRequestCancel(msg.payload?.requestId);
     }
-  }
-
-  private async handleUtilityMessage(
-    webview: vscode.Webview,
-    msg: IncomingWebviewMessage
-  ): Promise<boolean> {
-    if (await this.sessions.handleWebviewMessage(webview, msg.type, msg.payload)) {
-      return true;
-    }
-    if (msg.type === 'settings/openTnexus') {
-      await vscode.commands.executeCommand('workbench.action.openSettings', 'tnexus.');
-    } else if (msg.type === 'settings/openVscode') {
-      await vscode.commands.executeCommand('workbench.action.openSettings');
-    } else if (msg.type === 'context/listFiles') {
-      const files = await findWorkspaceFiles(msg.payload?.query ?? '');
-      webview.postMessage({ type: 'context/filesResult', payload: { files } });
-    } else if (msg.type === 'editor/applyCode') {
-      await applyCodeToActiveEditor(msg.payload?.code ?? '');
-    } else if (msg.type === 'editor/openFile') {
-      await openWorkspaceFile(getWorkspaceRoot(), msg.payload?.filePath ?? '');
-    } else {
-      return false;
-    }
-    return true;
   }
 
   private async handleIndexBuild(

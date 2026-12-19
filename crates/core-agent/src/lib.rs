@@ -4,6 +4,7 @@
 pub mod mcp;
 mod mock;
 mod prompts;
+pub mod rules;
 mod runner;
 pub mod sandbox;
 mod tools;

@@ -236,6 +236,10 @@ body,
   color: var(--vscode-dropdown-foreground, #cccccc);
 }
 
+.tnexus-model-select {
+  max-width: 140px;
+}
+
 .tnexus-composer {
   padding: 10px 12px;
   border-top: 1px solid var(--vscode-panel-border, #333);

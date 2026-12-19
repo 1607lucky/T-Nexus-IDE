@@ -71,10 +71,13 @@ export const App: React.FC = () => {
       <Composer
         busy={session.busy}
         mode={session.mode}
+        activeModel={session.activeModel}
+        models={session.models}
         useCodebase={session.useCodebase}
         attachments={session.attachments}
         fileSuggestions={session.fileSuggestions}
         onModeChange={session.setMode}
+        onModelChange={session.selectModel}
         onUseCodebaseChange={session.setUseCodebase}
         onAddFile={session.addFileAttachment}
         onRemoveAttachment={session.removeAttachment}

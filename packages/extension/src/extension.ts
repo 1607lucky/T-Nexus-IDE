@@ -2,6 +2,7 @@ import type { HealthStatus, IndexBuildParams, IndexStats } from '@t-nexus/shared
 import * as vscode from 'vscode';
 import { DaemonClient } from './daemonClient';
 import { ChatViewProvider } from './chatViewProvider';
+import { generateCommitMessage } from './gitBridge';
 import { SessionStore } from './sessionStore';
 import { registerInlineEdit } from './inlineEdit';
 import { registerInlineCompletion } from './inlineCompletion';
@@ -25,6 +26,14 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('t-nexus.openSettingsMenu', async () => {
       await openSettingsQuickPick();
+    }),
+    vscode.commands.registerCommand('t-nexus.generateCommitMessage', async () => {
+      try {
+        await generateCommitMessage(daemonClient!);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        vscode.window.showErrorMessage(`Commit message generation failed: ${message}`);
+      }
     }),
     vscode.commands.registerCommand('t-nexus.checkHealth', async () => {
       try {

@@ -22,6 +22,9 @@ fi
 echo "[T-Nexus IDE] Applying branding/product.json..."
 node "$SCRIPT_DIR/merge-product-json.mjs" "$TARGET_DIR/product.json" "$REPO_ROOT/branding/product.json"
 
+echo "[T-Nexus IDE] Patching VS Code workbench for right-side auxiliarybar extension views..."
+node "$SCRIPT_DIR/patch-vscode-auxiliarybar.mjs" "$TARGET_DIR/src/vs/workbench/api/browser/viewsExtensionPoint.ts"
+
 EXT_DEST="$TARGET_DIR/extensions/t-nexus-ide"
 echo "[T-Nexus IDE] Injecting built-in extension + Webview + Rust daemon into ${EXT_DEST}..."
 rm -rf "$EXT_DEST"

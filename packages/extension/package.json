@@ -55,6 +55,11 @@
       {
         "command": "t-nexus.inlineEdit",
         "title": "T-Nexus IDE: Inline Edit (Cmd+K)"
+      },
+      {
+        "command": "t-nexus.generateCommitMessage",
+        "title": "T-Nexus IDE: Generate Commit Message",
+        "icon": "$(sparkle)"
       }
     ],
     "menus": {
@@ -73,6 +78,12 @@
           "command": "t-nexus.openSettingsMenu",
           "when": "view == t-nexus.chatView",
           "group": "navigation@99"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "t-nexus.generateCommitMessage",
+          "group": "navigation@1"
         }
       ]
     },
@@ -119,6 +130,20 @@
           "type": "string",
           "default": "mock",
           "description": "Model identifier (e.g. gpt-4o, deepseek-chat, qwen2.5-coder, or mock)."
+        },
+        "tnexus.llm.models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "gpt-4o",
+            "deepseek-chat",
+            "deepseek-reasoner",
+            "qwen2.5-coder:7b",
+            "mock"
+          ],
+          "description": "Preset model identifiers shown in the Composer quick model switcher."
         },
         "tnexus.daemon.binaryPath": {
           "type": "string",

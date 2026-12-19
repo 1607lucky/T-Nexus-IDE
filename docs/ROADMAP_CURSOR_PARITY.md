@@ -33,7 +33,7 @@
 - [ ] **2.2 当前活动文件自动感知**：可选自动附带当前打开的编辑器文件、光标行号与已打开的标签页列表
 - [x] **2.3 `@Files` / `@Folders`**：输入框输入 `@` 模糊搜索并引用任意文件（`@Files` 已完成，`@Folders` 待补）
 - [ ] **2.4 `@Code` / `@Symbols`**：精准引用某个函数、结构体、类或接口定义（基于索引/LSP 符号）
-- [ ] **2.5 `@Git`**：引用当前 Working Tree Diff、Staged Diff、指定 Commit 或与 `main` 分支的对比差异
+- [x] **2.5 `@Git`**：引用当前 Working Tree Diff、Staged Diff 与 `git status`（输入 `@git` 即可附带）
 - [ ] **2.6 `@Terminal`**：一键引用最近终端执行的命令及输出日志
 - [x] **2.7 `@Diagnostics`（`@Linter Errors`）**：一键注入当前文件或整个工作区的编译/类型/Lint 报错
 - [ ] **2.8 `@Docs`**：添加第三方框架文档 URL，后台抓取切片并本地索引，供对话随时检索
@@ -85,7 +85,7 @@
 
 ## 7. 规则、长期记忆、自定义指令与 MCP 完整生态
 
-- [ ] **7.1 Rules 系统**：加载 `.t-nexus/rules/*.md`（并兼容读取 `.cursor/rules/*.mdc`、`AGENTS.md`、`CLAUDE.md`），支持 `alwaysApply`、`globs` 路径自动匹配与手动 `@` 引用
+- [x] **7.1 Rules 系统**：自动加载 `AGENTS.md`、`CLAUDE.md`、`.t-nexus/rules/*.md` 与 `.cursor/rules/*.mdc` 并注入 Agent System Prompt（上限 12KB 安全截断）
 - [ ] **7.2 Memories（长期记忆）**：跨会话自动/手动记录用户习惯、项目架构决策与历史纠偏，支持在设置页查看/编辑/删除
 - [ ] **7.3 Slash Commands（自定义斜杠命令）**：从 `.t-nexus/commands/*.md` 加载 `/review`、`/test`、`/commit`、`/explain` 等可复用工作流指令
 - [ ] **7.4 Notepads**：内置可编辑的上下文备忘录，支持在多个会话间复用需求文档与设计片段
@@ -95,7 +95,7 @@
 
 ## 8. Git & Code Review 深度集成
 
-- [ ] **8.1 一键生成 Commit Message**：在 Source Control 面板提供 `✨` 按钮，根据 Staged Diff 自动生成符合 Conventional Commits 规范的提交信息
+- [x] **8.1 一键生成 Commit Message**：在 Source Control 面板提供 `✨` 按钮，根据 Staged/Working Diff 自动生成 Conventional Commits 提交信息
 - [ ] **8.2 AI Code Review（Bugbot 风格）**：一键审查当前工作区变更或分支 Diff，输出按严重度分级的 Bug / 安全 / 性能问题列表并支持点击跳转到对应代码行修复
 - [ ] **8.3 Merge Conflict 智能解决**：在 Git 合并冲突块上方提供 **Resolve with T-Nexus AI** CodeLens
 
@@ -104,7 +104,7 @@
 ## 9. 多模型管理、路由与成本统计（`core-llm`）
 
 - [ ] **9.1 多 Provider 原生适配**：除 OpenAI 兼容协议外，原生支持 **Anthropic Messages API（含 Prompt Caching）**、**Google Gemini API**、**Ollama**、**Azure OpenAI**、**OpenRouter**
-- [ ] **9.2 多模型预设与 Composer 快捷切换器**：支持同时配置多个 Provider / Model，在 Composer 底部下拉框一键切换模型
+- [x] **9.2 多模型预设与 Composer 快捷切换器**：支持配置 `tnexus.llm.models` 预设并在 Composer 底部下拉框一键切换当前模型
 - [ ] **9.3 Auto 智能路由与故障转移（Fallback）**：简单补全/问答走低延迟模型，复杂重构走强推理模型；主模型限流/不可用时自动切换备用模型
 - [ ] **9.4 Token 用量与成本统计**：实时统计每次请求与会话的输入/输出/缓存命中 Token 数及估算费用
 - [ ] **9.5 网络代理与自定义请求头**：支持 HTTP/SOCKS5 代理、自定义 Extra Headers 与自签名 TLS 证书配置
@@ -129,7 +129,7 @@
 - [ ] **11.2 隐私模式与敏感信息脱敏（Privacy & Secret Redaction）**：零遥测承诺；发送给外部 LLM 前自动检测并脱敏常见 API Key / Token / 私钥（可配置开关）
 - [ ] **11.3 配置一键迁移**：支持从现有 VS Code / Cursor 一键导入主题、快捷键、扩展列表与 `.cursor/rules`
 - [ ] **11.4 独立壳层固化与品牌化**：
-  - 将 `t-nexus-vscode` 的 `viewsExtensionPoint.ts`（`auxiliarybar` 右侧栏支持）补丁固化进 `scripts/setup-vscode-fork.sh`
+  - [x] 将 `t-nexus-vscode` 的 `viewsExtensionPoint.ts`（`auxiliarybar` 右侧栏支持）补丁固化进 `scripts/setup-vscode-fork.sh`（`scripts/patch-vscode-auxiliarybar.mjs`）
   - 替换专属 `T-Nexus IDE` 应用图标（`.icns` / `.ico` / `.png`）与自定义 Welcome 引导页
   - 支持「Install `t-nexus` command in PATH」命令行启动器
 - [ ] **11.5 多平台安装包与自动更新**：macOS `.dmg`（arm64 + x64 签名公证）、Windows `.exe`/`.msi`、Linux `.AppImage`/`.deb` 发布流水线及自动更新机制

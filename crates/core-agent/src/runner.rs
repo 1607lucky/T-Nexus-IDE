@@ -10,6 +10,7 @@ use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage, ChatRole};
 use crate::mcp::McpToolManager;
 use crate::mock::run_mock_agent;
 use crate::prompts::AGENT_SYSTEM_PROMPT;
+use crate::rules::load_workspace_rules;
 use crate::tools::{execute_tool, tool_definitions};
 
 pub struct AgentRunner {
@@ -59,7 +60,7 @@ impl AgentRunner {
         let mut mcp = McpToolManager::connect_workspace(&workspace_root, &cancel).await;
         let mut tools = tool_definitions();
         tools.extend(mcp.tool_definitions());
-        let mut history = build_initial_history(&params);
+        let mut history = build_initial_history(&workspace_root, &params);
         let max_steps = params.max_steps.clamp(1, 30);
 
         for _step in 0..max_steps {
@@ -161,11 +162,12 @@ impl AgentRunner {
     }
 }
 
-fn build_initial_history(params: &AgentRunParams) -> Vec<ChatMessage> {
+fn build_initial_history(workspace_root: &Path, params: &AgentRunParams) -> Vec<ChatMessage> {
+    let rules_suffix = load_workspace_rules(workspace_root);
     let mut history = Vec::with_capacity(params.messages.len() + 1);
     history.push(ChatMessage {
         role: ChatRole::System,
-        content: AGENT_SYSTEM_PROMPT.to_string(),
+        content: format!("{AGENT_SYSTEM_PROMPT}{rules_suffix}"),
         tool_call_id: None,
         tool_calls: None,
     });

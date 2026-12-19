@@ -12,6 +12,27 @@ export function getLlmConfig(): LlmConfig {
   };
 }
 
+export function getModelPresets(): { activeModel: string; models: string[] } {
+  const cfg = vscode.workspace.getConfiguration('tnexus');
+  const activeModel = cfg.get<string>('llm.model', 'mock').trim() || 'mock';
+  const configured = cfg.get<string[]>('llm.models', [
+    'gpt-4o',
+    'deepseek-chat',
+    'deepseek-reasoner',
+    'qwen2.5-coder:7b',
+    'mock',
+  ]);
+  const merged = Array.from(new Set([activeModel, ...configured.filter(Boolean)]));
+  return { activeModel, models: merged };
+}
+
+export async function setActiveModel(model: string): Promise<void> {
+  const target = vscode.workspace.workspaceFolders?.length
+    ? vscode.ConfigurationTarget.Workspace
+    : vscode.ConfigurationTarget.Global;
+  await vscode.workspace.getConfiguration('tnexus').update('llm.model', model, target);
+}
+
 export function isCompletionEnabled(): boolean {
   return vscode.workspace.getConfiguration('tnexus').get<boolean>('completion.enabled', false);
 }
