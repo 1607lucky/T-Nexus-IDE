@@ -11,6 +11,16 @@ export interface CheckpointBadge {
   restored?: boolean;
 }
 
+export interface ContextAttachment {
+  id: string;
+  kind: 'snippet' | 'file';
+  filePath: string;
+  languageId?: string;
+  startLine?: number;
+  endLine?: number;
+  content?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -19,6 +29,23 @@ export interface ChatMessage {
   error?: string;
   tools?: ToolTrace[];
   checkpoints?: CheckpointBadge[];
+  attachments?: ContextAttachment[];
 }
 
 export type SessionMode = 'agent' | 'chat';
+
+export interface SavedSessionSummary {
+  id: string;
+  title: string;
+  mode: SessionMode;
+  updatedAt: number;
+  messageCount: number;
+}
+
+export interface SavedSession {
+  id: string;
+  title: string;
+  mode: SessionMode;
+  updatedAt: number;
+  messages: ChatMessage[];
+}

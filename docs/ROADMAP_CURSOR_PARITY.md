@@ -1,0 +1,135 @@
+# T-Nexus IDE — Full Cursor Parity Master Checklist
+
+本清单完整对标 **Cursor** 的全部核心与进阶能力，按 **11 大能力域** 拆解为可执行、可验收的工程目标。
+所有迭代均须严格遵循 `AGENTS.md`（薄 UI 壳 + 厚 Rust 核、Spec-First、单文件 ≤ 400 行、9 项质量门禁 0 errors / 0 warnings）。
+
+---
+
+## 0. 已完成基线（Baseline）
+
+- [x] **架构与工程门禁**：VS Code 外壳 + Rust Core Engine（`tnexus-daemon` NDJSON-RPC 2.0），9 项自动化质量门禁（含 `ts-rs` Rust -> TS 协议自动生成与防漂移校验）
+- [x] **独立桌面应用**：macOS Apple Silicon `T-Nexus IDE.app`（独立 `.t-nexus/` 配置目录 + Open VSX + 右侧辅助侧边栏默认停靠 + 去除左侧图标）
+- [x] **基础交互**：`Cmd+L` 呼出并聚焦右侧聊天、右上角 `⚙` 设置菜单（T-Nexus / VS Code）、`Stop` 实时中断（`request/cancel`）
+- [x] **核心 AI 链路**：OpenAI 兼容流式 Chat + 多步 Agent 循环 + HTTP 429/502/503/504 自动指数退避重试 + `Cmd+K` 基础内联编辑 + 基础 Tab 补全
+- [x] **工作区工具与安全**：`search_codebase`（Tantivy BM25）、`read_file`、`edit_file`（3-tier Fast Apply）、`write_file`、`run_command`（可取消子进程）、Shadow Checkpoint 一键回滚、Stdio MCP Client（`.t-nexus/mcp.json`）
+
+---
+
+## 1. 对话模式与 Agent 编排（Chat / Agent / Plan / Debug）
+
+- [ ] **1.1 多模式切换**：支持 **Agent**（自主读写执行）、**Ask**（纯只读问答）、**Plan**（先生成可审批实施计划，确认后再执行）、**Debug**（复现/日志/根因定位专项模式）
+- [ ] **1.2 Agent 实时流式推理**：`core-llm` 支持带 `tools` 的 SSE 流式解析，边生成边流式输出文本与工具参数（消除整轮等待）
+- [ ] **1.3 Reasoning / Thinking 折叠展示**：兼容 DeepSeek-R1 / Claude / OpenAI 推理模型的 `reasoning_content` / thinking 区块折叠渲染与耗时显示
+- [ ] **1.4 上下文窗口监控与压缩**：底部实时显示当前会话 Token 占用与上下文比例；支持手动/自动 **Compact**（摘要压缩历史，防止超长截断）
+- [ ] **1.5 消息编辑、重试与会话分叉**：支持编辑任意历史用户消息并从该节点重新生成、单条重试、Fork 为新会话、导出 Markdown
+- [ ] **1.6 消息队列与中途插话**：Agent 运行中允许继续输入下一条指令排队等待（Queue），或随时打断重导向
+- [ ] **1.7 多模态图片输入**：支持粘贴/拖拽截图到聊天框（UI 还原、报错截图诊断、架构图解读）
+
+---
+
+## 2. `@` 上下文引用体系（Full `@` Mentions）
+
+- [x] **2.1 `Cmd+L` / `Cmd+Shift+L` 选中代码带入**：编辑器选中代码按 `Cmd+L` 自动带入带路径与行号的代码芯片；`Cmd+Shift+L` 支持连续追加多段代码
+- [ ] **2.2 当前活动文件自动感知**：可选自动附带当前打开的编辑器文件、光标行号与已打开的标签页列表
+- [x] **2.3 `@Files` / `@Folders`**：输入框输入 `@` 模糊搜索并引用任意文件（`@Files` 已完成，`@Folders` 待补）
+- [ ] **2.4 `@Code` / `@Symbols`**：精准引用某个函数、结构体、类或接口定义（基于索引/LSP 符号）
+- [ ] **2.5 `@Git`**：引用当前 Working Tree Diff、Staged Diff、指定 Commit 或与 `main` 分支的对比差异
+- [ ] **2.6 `@Terminal`**：一键引用最近终端执行的命令及输出日志
+- [ ] **2.7 `@Diagnostics`（`@Linter Errors`）**：一键注入当前文件或整个工作区的编译/类型/Lint 报错
+- [ ] **2.8 `@Docs`**：添加第三方框架文档 URL，后台抓取切片并本地索引，供对话随时检索
+- [ ] **2.9 `@Web`**：内置联网搜索能力，实时检索最新 API 文档、错误解决方案与社区讨论
+- [ ] **2.10 `@Past Chats` / `@Notepads` / `@Rules`**：引用历史会话摘要、个人复用备忘录或指定规则文件
+
+---
+
+## 3. 代码渲染、Diff 审阅、Checkpoint 与 `Cmd+K`
+
+- [x] **3.1 Markdown 完整渲染与语法高亮**：支持标题、列表、加粗、行内代码与围栏代码块渲染（后续可增强多语言 Token 高亮）
+- [x] **3.2 代码块操作栏（Copy / Apply / Run）**：代码块右上角一键 **Copy** 与一键 **Apply** 到当前编辑器（Shell Run 待补）
+- [ ] **3.3 变更文件审阅条（Composer Review Bar）**：Composer 上方汇总本轮 Agent 修改的所有文件（`+N / -M`），支持点击跳转 Diff、单文件 **Keep / Undo** 与全局 **Accept All / Reject All**
+- [ ] **3.4 编辑器内联 Diff 与 Hunk 级审批**：在代码编辑器内直接以红绿行内装饰展示 AI 修改，每个修改块（Hunk）上方提供内联 **Accept / Reject** CodeLens
+- [ ] **3.5 Checkpoint 时间轴与双态恢复**：每轮对话自动打点，支持一键 **Restore Checkpoint**（同时回滚磁盘文件与对话上下文至该节点）
+- [ ] **3.6 `Cmd+K` 增强**：流式生成、Follow-up 连续追问微调、空选区直接生成代码、内联红绿 Diff 审阅（替代独立 Diff Tab）
+- [ ] **3.7 终端 `Cmd+K`**：在集成终端内按 `Cmd+K`，用自然语言生成 Shell 命令并支持 `Enter` 直接执行或 `Esc` 取消
+
+---
+
+## 4. Tab 智能补全与预测编辑（Cursor Tab）
+
+- [ ] **4.1 多行替换与改写预览**：不仅支持光标后插入（FIM），还支持修改/删除当前行及周边多行代码并以轻量 Diff 气泡预览
+- [ ] **4.2 Edit History 驱动的 Next Edit Prediction**：在 `core-edit` 维护最近编辑历史，预测下一处联动修改位置（如改了函数签名自动提示改调用点），按 `Tab` 一键跳转并应用
+- [ ] **4.3 自动 Import 补全**：按 `Tab` 接受补全时自动补齐缺失的 `import` / `use` 语句
+- [ ] **4.4 低延迟优化**：局部前缀缓存、打字即时取消旧请求（复用 `request/cancel`）、独立快模型配置（`tnexus.completion.model`）
+
+---
+
+## 5. 终端执行、LSP 自愈与安全审批
+
+- [ ] **5.1 交互式真 PTY（`portable-pty`）**：支持实时流式输出、彩色 ANSI 剥离、交互输入、长驻后台进程（如 `npm run dev`）管理与端口检测
+- [ ] **5.2 高危操作人工审批（Human-in-the-Loop）**：执行 `run_command` 或敏感文件写操作前弹出确认卡片（**Run / Edit / Reject**）
+- [ ] **5.3 Auto-run（Yolo）与命令黑白名单**：支持开启自动执行模式，配合 Allowlist（如 `cargo test`、`npm run lint`）与 Denylist（强制拦截 `rm -rf`、`git push --force`、修改 `.env`）
+- [ ] **5.4 LSP 诊断自动闭环**：扩展层采集 `vscode.languages.getDiagnostics()`，Agent 在每次 `edit_file` / `write_file` 后自动获取新增红线报错并持续迭代修复直至清零
+- [ ] **5.5 终端报错一键修复**：终端输出报错旁提供 **Add to Chat / Fix with AI** 快捷入口
+- [ ] **5.6 工作区忽略与敏感文件保护**：支持 `.t-nexusignore`（同时约束索引、Agent 读取与编辑，默认保护 `.git/`、密钥与凭证文件）
+
+---
+
+## 6. 代码库索引与混合检索引擎（`core-index`）
+
+- [ ] **6.1 实时文件监听自动增量索引**：引入 `notify` 监听工作区文件增删改，保存即触发后台增量更新 `blake3` + Tantivy（彻底告别手动点 Re-index）
+- [ ] **6.2 Tree-sitter AST 精准分块**：替换正则启发式分块，精准提取函数/方法/结构体/类边界（Rust / TS / JS / Python / Go / Java / C++）
+- [ ] **6.3 向量语义索引与混合检索（Hybrid Search）**：支持本地/API Embedding + 内嵌向量存储 + BM25/Vector RRF 融合排序 + 可选 Rerank
+- [ ] **6.4 多根工作区（Multi-root Workspace）支持**：同时索引和检索多个打开的文件夹，结果附带工作区标识
+
+---
+
+## 7. 规则、长期记忆、自定义指令与 MCP 完整生态
+
+- [ ] **7.1 Rules 系统**：加载 `.t-nexus/rules/*.md`（并兼容读取 `.cursor/rules/*.mdc`、`AGENTS.md`、`CLAUDE.md`），支持 `alwaysApply`、`globs` 路径自动匹配与手动 `@` 引用
+- [ ] **7.2 Memories（长期记忆）**：跨会话自动/手动记录用户习惯、项目架构决策与历史纠偏，支持在设置页查看/编辑/删除
+- [ ] **7.3 Slash Commands（自定义斜杠命令）**：从 `.t-nexus/commands/*.md` 加载 `/review`、`/test`、`/commit`、`/explain` 等可复用工作流指令
+- [ ] **7.4 Notepads**：内置可编辑的上下文备忘录，支持在多个会话间复用需求文档与设计片段
+- [ ] **7.5 MCP 完整协议支持**：在现有 Stdio Tools 基础上补齐 **Streamable HTTP / SSE 远程 MCP Server**、**Resources**、**Prompts**、自定义 Headers / OAuth 鉴权、长连接复用与断线重连
+
+---
+
+## 8. Git & Code Review 深度集成
+
+- [ ] **8.1 一键生成 Commit Message**：在 Source Control 面板提供 `✨` 按钮，根据 Staged Diff 自动生成符合 Conventional Commits 规范的提交信息
+- [ ] **8.2 AI Code Review（Bugbot 风格）**：一键审查当前工作区变更或分支 Diff，输出按严重度分级的 Bug / 安全 / 性能问题列表并支持点击跳转到对应代码行修复
+- [ ] **8.3 Merge Conflict 智能解决**：在 Git 合并冲突块上方提供 **Resolve with T-Nexus AI** CodeLens
+
+---
+
+## 9. 多模型管理、路由与成本统计（`core-llm`）
+
+- [ ] **9.1 多 Provider 原生适配**：除 OpenAI 兼容协议外，原生支持 **Anthropic Messages API（含 Prompt Caching）**、**Google Gemini API**、**Ollama**、**Azure OpenAI**、**OpenRouter**
+- [ ] **9.2 多模型预设与 Composer 快捷切换器**：支持同时配置多个 Provider / Model，在 Composer 底部下拉框一键切换模型
+- [ ] **9.3 Auto 智能路由与故障转移（Fallback）**：简单补全/问答走低延迟模型，复杂重构走强推理模型；主模型限流/不可用时自动切换备用模型
+- [ ] **9.4 Token 用量与成本统计**：实时统计每次请求与会话的输入/输出/缓存命中 Token 数及估算费用
+- [ ] **9.5 网络代理与自定义请求头**：支持 HTTP/SOCKS5 代理、自定义 Extra Headers 与自签名 TLS 证书配置
+
+---
+
+## 10. 多会话、并发与后台 Agent
+
+- [x] **10.1 多会话持久化与历史管理**：对话自动持久化到工作区存储，支持 `+ New` 新建、历史列表切换与删除
+- [ ] **10.2 Git Worktree 并发 Agent**：支持在独立 Git Worktree 中并行运行多个 Agent 任务，互不干扰当前工作区，完成后一键查看 Diff 并 Merge 回主分支
+- [ ] **10.3 Subagents（子智能体委派）**：主 Agent 可派生只读代码检索或专项排查子智能体，隔离上下文噪声并汇总结论
+
+---
+
+## 11. 专属设置中心、隐私安全与独立 IDE 产品化
+
+- [ ] **11.1 专属图形化 T-Nexus Settings 面板**：点击右上角 `⚙` -> **T-Nexus Settings** 打开专属 Webview 设置中心，统一管理：
+  - Models & API Keys（连通性测试 + 开关）
+  - MCP Servers（实时在线状态、工具数量、启停/重连、快捷编辑 `mcp.json`）
+  - Rules & Memories & Docs 管理
+  - Features（Tab 补全、Auto-run 策略、索引进度与忽略规则、Privacy Mode）
+- [ ] **11.2 隐私模式与敏感信息脱敏（Privacy & Secret Redaction）**：零遥测承诺；发送给外部 LLM 前自动检测并脱敏常见 API Key / Token / 私钥（可配置开关）
+- [ ] **11.3 配置一键迁移**：支持从现有 VS Code / Cursor 一键导入主题、快捷键、扩展列表与 `.cursor/rules`
+- [ ] **11.4 独立壳层固化与品牌化**：
+  - 将 `t-nexus-vscode` 的 `viewsExtensionPoint.ts`（`auxiliarybar` 右侧栏支持）补丁固化进 `scripts/setup-vscode-fork.sh`
+  - 替换专属 `T-Nexus IDE` 应用图标（`.icns` / `.ico` / `.png`）与自定义 Welcome 引导页
+  - 支持「Install `t-nexus` command in PATH」命令行启动器
+- [ ] **11.5 多平台安装包与自动更新**：macOS `.dmg`（arm64 + x64 签名公证）、Windows `.exe`/`.msi`、Linux `.AppImage`/`.deb` 发布流水线及自动更新机制

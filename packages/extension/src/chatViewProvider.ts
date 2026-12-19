@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as path from 'path';
 import type {
   AcceptedRequestResult,
   AgentEvent,
@@ -16,7 +15,16 @@ import type {
 } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig, getWorkspaceRoot } from './config';
+import {
+  applyCodeToActiveEditor,
+  captureActiveSelection,
+  findWorkspaceFiles,
+  prependAttachments,
+  SelectionSnippet,
+} from './contextBridge';
 import { DaemonClient } from './daemonClient';
+import { SavedSession, SessionStore } from './sessionStore';
+import { buildWebviewHtml } from './webviewHtml';
 
 interface IncomingWebviewMessage {
   type: string;
@@ -25,7 +33,11 @@ interface IncomingWebviewMessage {
     sessionId?: string;
     requestId?: string;
     messages?: ProtocolChatMessage[];
+    attachments?: SelectionSnippet[];
     useCodebaseContext?: boolean;
+    query?: string;
+    code?: string;
+    session?: SavedSession;
   };
 }
 
@@ -35,7 +47,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   constructor(
     private readonly extensionUri: vscode.Uri,
-    private readonly daemon: DaemonClient
+    private readonly daemon: DaemonClient,
+    private readonly sessions: SessionStore
   ) {
     this.daemon.on('notification', (method: string, params: unknown) => {
       if (method !== 'chat/chunk' && method !== 'agent/event') {
@@ -46,8 +59,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   }
 
   public async focusChatView(): Promise<void> {
+    const snippet = captureActiveSelection();
     await vscode.commands.executeCommand('t-nexus.chatView.focus');
     setTimeout(() => {
+      if (snippet) {
+        void this.view?.webview.postMessage({ type: 'context/addSnippet', payload: snippet });
+      }
       void this.view?.webview.postMessage({ type: 'ui/focusInput' });
     }, 100);
   }
@@ -61,7 +78,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       localResourceRoots: [this.extensionUri, webviewDist],
     };
 
-    webviewView.webview.html = this.getHtml(webviewView.webview, webviewDist);
+    webviewView.webview.html = buildWebviewHtml(webviewView.webview, webviewDist);
     webviewView.webview.onDidReceiveMessage((msg: IncomingWebviewMessage) => {
       void this.handleMessage(webviewView.webview, msg);
     });
@@ -75,6 +92,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
 
   private async handleMessage(webview: vscode.Webview, msg: IncomingWebviewMessage): Promise<void> {
     const workspaceRoot = getWorkspaceRoot();
+    if (await this.handleUtilityMessage(webview, msg)) {
+      return;
+    }
     if (msg.type === 'index/build') {
       await this.handleIndexBuild(webview, workspaceRoot);
     } else if (msg.type === 'checkpoint/restore') {
@@ -85,11 +105,29 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       await this.handleChatSend(webview, workspaceRoot, msg.payload);
     } else if (msg.type === 'request/cancel') {
       await this.handleRequestCancel(msg.payload?.requestId);
-    } else if (msg.type === 'settings/openTnexus') {
+    }
+  }
+
+  private async handleUtilityMessage(
+    webview: vscode.Webview,
+    msg: IncomingWebviewMessage
+  ): Promise<boolean> {
+    if (await this.sessions.handleWebviewMessage(webview, msg.type, msg.payload)) {
+      return true;
+    }
+    if (msg.type === 'settings/openTnexus') {
       await vscode.commands.executeCommand('workbench.action.openSettings', 'tnexus.');
     } else if (msg.type === 'settings/openVscode') {
       await vscode.commands.executeCommand('workbench.action.openSettings');
+    } else if (msg.type === 'context/listFiles') {
+      const files = await findWorkspaceFiles(msg.payload?.query ?? '');
+      webview.postMessage({ type: 'context/filesResult', payload: { files } });
+    } else if (msg.type === 'editor/applyCode') {
+      await applyCodeToActiveEditor(msg.payload?.code ?? '');
+    } else {
+      return false;
     }
+    return true;
   }
 
   private async handleIndexBuild(
@@ -154,11 +192,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     try {
+      const messages = await prependAttachments(
+        workspaceRoot,
+        payload?.messages ?? [],
+        payload?.attachments ?? []
+      );
       const params: AgentRunParams = {
         session_id: sessionId,
         request_id: requestId,
         workspace_root: workspaceRoot,
-        messages: payload?.messages ?? [],
+        messages,
         config: getLlmConfig(),
         max_steps: 12,
       };
@@ -197,10 +240,15 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const sessionId = payload?.sessionId ?? '';
     const requestId = payload?.requestId ?? '';
     try {
+      const messages = await prependAttachments(
+        workspaceRoot,
+        payload?.messages ?? [],
+        payload?.attachments ?? []
+      );
       const params: ChatSendParams = {
         session_id: sessionId,
         request_id: requestId,
-        messages: payload?.messages ?? [],
+        messages,
         config: getLlmConfig(),
         workspace_root: workspaceRoot ?? undefined,
         use_codebase_context: Boolean(payload?.useCodebaseContext),
@@ -230,40 +278,5 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       const message = err instanceof Error ? err.message : String(err);
       vscode.window.showErrorMessage(`Cancel request failed: ${message}`);
     }
-  }
-
-  private getHtml(webview: vscode.Webview, webviewDist: vscode.Uri): string {
-    const scriptDiskPath = path.join(webviewDist.fsPath, 'assets', 'index.js');
-    const styleDiskPath = path.join(webviewDist.fsPath, 'assets', 'index.css');
-
-    if (!fs.existsSync(scriptDiskPath)) {
-      return `<!DOCTYPE html>
-      <html>
-        <body style="font-family: sans-serif; padding: 16px; color: var(--vscode-foreground);">
-          <h3>T-Nexus IDE</h3>
-          <p>Webview UI is not built yet. Run <code>npm run build:webview</code> and reload the window.</p>
-        </body>
-      </html>`;
-    }
-
-    const scriptUri = webview.asWebviewUri(vscode.Uri.file(scriptDiskPath));
-    const styleUri = fs.existsSync(styleDiskPath)
-      ? `<link rel="stylesheet" href="${webview.asWebviewUri(vscode.Uri.file(styleDiskPath))}">`
-      : '';
-
-    return `<!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource};">
-        <title>T-Nexus IDE</title>
-        ${styleUri}
-      </head>
-      <body>
-        <div id="root"></div>
-        <script type="module" src="${scriptUri}"></script>
-      </body>
-    </html>`;
   }
 }

@@ -90,6 +90,12 @@
         "when": "!inQuickOpen"
       },
       {
+        "command": "t-nexus.openChat",
+        "key": "ctrl+shift+l",
+        "mac": "cmd+shift+l",
+        "when": "editorTextFocus"
+      },
+      {
         "command": "t-nexus.inlineEdit",
         "key": "ctrl+k",
         "mac": "cmd+k",

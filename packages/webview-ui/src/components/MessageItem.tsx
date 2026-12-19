@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChatMessage } from '../types';
+import { MarkdownBody } from './MarkdownBody';
 
 interface MessageItemProps {
   message: ChatMessage;
@@ -9,6 +10,18 @@ interface MessageItemProps {
 export const MessageItem: React.FC<MessageItemProps> = ({ message, onRollback }) => (
   <div className={`tnexus-msg tnexus-msg-${message.role}`}>
     <div className="tnexus-msg-role">{message.role === 'user' ? 'You' : 'T-Nexus IDE'}</div>
+
+    {message.attachments && message.attachments.length > 0 && (
+      <div className="tnexus-chips tnexus-msg-chips">
+        {message.attachments.map((att) => (
+          <span key={att.id} className="tnexus-chip">
+            {att.kind === 'snippet' && att.startLine && att.endLine
+              ? `${att.filePath} L${att.startLine}-${att.endLine}`
+              : `@${att.filePath}`}
+          </span>
+        ))}
+      </div>
+    )}
 
     {message.tools && message.tools.length > 0 && (
       <div className="tnexus-tools">
@@ -33,6 +46,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onRollback })
           <div key={cp.checkpointId} className="tnexus-cp-row">
             <span>{cp.summary}</span>
             <button
+              type="button"
               className="tnexus-ghost-btn"
               disabled={cp.restored}
               onClick={() => onRollback(cp.checkpointId)}
@@ -44,7 +58,19 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onRollback })
       </div>
     )}
 
-    <div className="tnexus-msg-body">{message.content || (message.streaming ? '...' : '')}</div>
+    <div className="tnexus-msg-body">
+      {message.role === 'assistant' ? (
+        message.content ? (
+          <MarkdownBody content={message.content} />
+        ) : message.streaming ? (
+          '...'
+        ) : (
+          ''
+        )
+      ) : (
+        message.content
+      )}
+    </div>
     {message.error && <div className="tnexus-msg-error">Error: {message.error}</div>}
   </div>
 );

@@ -5,9 +5,11 @@ interface HeaderProps {
   indexing: boolean;
   indexLabel: string;
   onReindex: () => void;
+  onNewSession: () => void;
+  onToggleHistory: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ indexing, indexLabel, onReindex }) => {
+const SettingsMenu: React.FC = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -30,54 +32,74 @@ export const Header: React.FC<HeaderProps> = ({ indexing, indexLabel, onReindex 
   };
 
   return (
-    <>
-      <header className="tnexus-header">
-        <span className="tnexus-title">T-Nexus IDE</span>
-        <div className="tnexus-header-actions">
+    <div className="tnexus-settings-wrap" ref={menuRef}>
+      <button
+        type="button"
+        className="tnexus-icon-btn"
+        title="Settings (T-Nexus / VS Code)"
+        aria-label="Settings"
+        onClick={() => setMenuOpen((prev) => !prev)}
+      >
+        ⚙
+      </button>
+      {menuOpen && (
+        <div className="tnexus-settings-menu" role="menu">
           <button
             type="button"
-            className="tnexus-ghost-btn"
-            disabled={indexing}
-            onClick={onReindex}
-            title="Rebuild local Tantivy codebase index"
+            className="tnexus-settings-item"
+            role="menuitem"
+            onClick={() => openSettings('settings/openTnexus')}
           >
-            {indexing ? 'Indexing...' : 'Re-index'}
+            T-Nexus Settings
           </button>
-          <span className="tnexus-badge">Rust Core</span>
-          <div className="tnexus-settings-wrap" ref={menuRef}>
-            <button
-              type="button"
-              className="tnexus-icon-btn"
-              title="Settings (T-Nexus / VS Code)"
-              aria-label="Settings"
-              onClick={() => setMenuOpen((prev) => !prev)}
-            >
-              ⚙
-            </button>
-            {menuOpen && (
-              <div className="tnexus-settings-menu" role="menu">
-                <button
-                  type="button"
-                  className="tnexus-settings-item"
-                  role="menuitem"
-                  onClick={() => openSettings('settings/openTnexus')}
-                >
-                  T-Nexus Settings
-                </button>
-                <button
-                  type="button"
-                  className="tnexus-settings-item"
-                  role="menuitem"
-                  onClick={() => openSettings('settings/openVscode')}
-                >
-                  VS Code Settings
-                </button>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            className="tnexus-settings-item"
+            role="menuitem"
+            onClick={() => openSettings('settings/openVscode')}
+          >
+            VS Code Settings
+          </button>
         </div>
-      </header>
-      {indexLabel && <div className="tnexus-status-bar">{indexLabel}</div>}
-    </>
+      )}
+    </div>
   );
 };
+
+export const Header: React.FC<HeaderProps> = ({
+  indexing,
+  indexLabel,
+  onReindex,
+  onNewSession,
+  onToggleHistory,
+}) => (
+  <>
+    <header className="tnexus-header">
+      <span className="tnexus-title">T-Nexus IDE</span>
+      <div className="tnexus-header-actions">
+        <button type="button" className="tnexus-ghost-btn" onClick={onNewSession} title="New chat">
+          + New
+        </button>
+        <button
+          type="button"
+          className="tnexus-ghost-btn"
+          onClick={onToggleHistory}
+          title="Chat history"
+        >
+          History
+        </button>
+        <button
+          type="button"
+          className="tnexus-ghost-btn"
+          disabled={indexing}
+          onClick={onReindex}
+          title="Rebuild local Tantivy codebase index"
+        >
+          {indexing ? 'Indexing...' : 'Re-index'}
+        </button>
+        <SettingsMenu />
+      </div>
+    </header>
+    {indexLabel && <div className="tnexus-status-bar">{indexLabel}</div>}
+  </>
+);

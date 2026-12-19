@@ -1,0 +1,135 @@
+import * as path from 'path';
+import * as vscode from 'vscode';
+
+const MAX_SNIPPET_CHARS = 16_000;
+const MAX_FILE_RESULTS = 12;
+const EXCLUDE_GLOB = '**/{node_modules,target,.git,dist,out,.t-nexus}/**';
+
+export interface SelectionSnippet {
+  id: string;
+  kind: 'snippet' | 'file';
+  filePath: string;
+  languageId?: string;
+  startLine?: number;
+  endLine?: number;
+  content?: string;
+}
+
+export function captureActiveSelection(): SelectionSnippet | null {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || editor.selection.isEmpty) {
+    return null;
+  }
+
+  const doc = editor.document;
+  const startLine = editor.selection.start.line + 1;
+  const endLine = editor.selection.end.line + 1;
+  const raw = doc.getText(editor.selection);
+  const content =
+    raw.length > MAX_SNIPPET_CHARS ? `${raw.slice(0, MAX_SNIPPET_CHARS)}\n... [truncated]` : raw;
+
+  return {
+    id: `snip-${Date.now()}-${startLine}`,
+    kind: 'snippet',
+    filePath: vscode.workspace.asRelativePath(doc.uri),
+    languageId: doc.languageId,
+    startLine,
+    endLine,
+    content,
+  };
+}
+
+export async function findWorkspaceFiles(query: string): Promise<string[]> {
+  const uris = await vscode.workspace.findFiles('**/*', EXCLUDE_GLOB, 400);
+  const needle = query.trim().toLowerCase();
+  const relPaths = uris.map((u) => vscode.workspace.asRelativePath(u));
+  const filtered = needle ? relPaths.filter((p) => p.toLowerCase().includes(needle)) : relPaths;
+  filtered.sort((a, b) => a.length - b.length || a.localeCompare(b));
+  return filtered.slice(0, MAX_FILE_RESULTS);
+}
+
+export async function formatAttachedContext(
+  workspaceRoot: string | null,
+  attachments: SelectionSnippet[]
+): Promise<string> {
+  if (attachments.length === 0) {
+    return '';
+  }
+
+  const blocks: string[] = [];
+  for (const item of attachments) {
+    if (item.kind === 'snippet' && item.content) {
+      const range = item.startLine && item.endLine ? ` (L${item.startLine}-L${item.endLine})` : '';
+      const lang = item.languageId ?? '';
+      blocks.push(`File: ${item.filePath}${range}\n\`\`\`${lang}\n${item.content}\n\`\`\``);
+    } else if (item.kind === 'file' && workspaceRoot) {
+      const text = await readWorkspaceFileSafe(workspaceRoot, item.filePath);
+      if (text !== null) {
+        blocks.push(`File: ${item.filePath}\n\`\`\`\n${text}\n\`\`\``);
+      }
+    }
+  }
+
+  return blocks.length > 0
+    ? `<attached_context>\n${blocks.join('\n\n')}\n</attached_context>\n\n`
+    : '';
+}
+
+export async function prependAttachments<T extends { content: string }>(
+  workspaceRoot: string | null,
+  messages: T[],
+  attachments: SelectionSnippet[]
+): Promise<T[]> {
+  if (attachments.length === 0 || messages.length === 0) {
+    return messages;
+  }
+  const prefix = await formatAttachedContext(workspaceRoot, attachments);
+  if (!prefix) {
+    return messages;
+  }
+  const copy = [...messages];
+  const last = copy[copy.length - 1];
+  copy[copy.length - 1] = { ...last, content: `${prefix}${last.content}` };
+  return copy;
+}
+
+async function readWorkspaceFileSafe(
+  workspaceRoot: string,
+  relPath: string
+): Promise<string | null> {
+  try {
+    const abs = path.resolve(workspaceRoot, relPath);
+    if (!abs.startsWith(path.resolve(workspaceRoot))) {
+      return null;
+    }
+    const bytes = await vscode.workspace.fs.readFile(vscode.Uri.file(abs));
+    const text = Buffer.from(bytes).toString('utf8');
+    return text.length > MAX_SNIPPET_CHARS
+      ? `${text.slice(0, MAX_SNIPPET_CHARS)}\n... [truncated]`
+      : text;
+  } catch (err) {
+    console.debug('[T-Nexus IDE] Failed to read attached file:', relPath, err);
+    return null;
+  }
+}
+
+export async function applyCodeToActiveEditor(code: string): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor) {
+    vscode.window.showWarningMessage('Open a file in the editor first to apply this code block.');
+    return;
+  }
+
+  const targetRange = editor.selection.isEmpty
+    ? new vscode.Range(editor.selection.active, editor.selection.active)
+    : new vscode.Range(editor.selection.start, editor.selection.end);
+
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(editor.document.uri, targetRange, code);
+  const applied = await vscode.workspace.applyEdit(edit);
+  if (applied) {
+    vscode.window.showInformationMessage(
+      `Applied snippet to ${vscode.workspace.asRelativePath(editor.document.uri)} (Cmd+Z to undo).`
+    );
+  }
+}

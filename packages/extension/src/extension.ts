@@ -2,6 +2,7 @@ import type { HealthStatus, IndexBuildParams, IndexStats } from '@t-nexus/shared
 import * as vscode from 'vscode';
 import { DaemonClient } from './daemonClient';
 import { ChatViewProvider } from './chatViewProvider';
+import { SessionStore } from './sessionStore';
 import { registerInlineEdit } from './inlineEdit';
 import { registerInlineCompletion } from './inlineCompletion';
 
@@ -12,7 +13,8 @@ export function activate(context: vscode.ExtensionContext): void {
   daemonClient = new DaemonClient(context.extensionPath, output);
   daemonClient.start();
 
-  const chatProvider = new ChatViewProvider(context.extensionUri, daemonClient);
+  const sessions = new SessionStore(context.workspaceState);
+  const chatProvider = new ChatViewProvider(context.extensionUri, daemonClient, sessions);
   registerInlineEdit(context, daemonClient);
   registerInlineCompletion(context, daemonClient);
   context.subscriptions.push(
