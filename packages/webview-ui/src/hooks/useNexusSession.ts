@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { createSessionActions } from './sessionActions';
 import { routeExtensionMessage, RouterSetters } from './sessionEvents';
+import { useChatTabs } from './useChatTabs';
 
 export function useNexusSession() {
   const [sessionId, setSessionId] = useState(() => `session-${Date.now()}`);
@@ -60,6 +61,15 @@ export function useNexusSession() {
     autoRun,
   });
   const queue = usePromptQueue(busy, actions.sendPrompt);
+  const tabMgr = useChatTabs({
+    ...setters,
+    sessionId,
+    mode,
+    messages,
+    attachments,
+    busy,
+    clearQueue: queue.clearQueue,
+  });
 
   return {
     sessionId,
@@ -82,16 +92,14 @@ export function useNexusSession() {
     activeModel,
     models,
     ...queue,
+    ...tabMgr,
+    ...actions,
     selectModel: (model: string) => {
       setActiveModel(model);
       postToExtension('config/setModel', { model });
     },
-    ...actions,
     sendPrompt: queue.sendOrQueue,
-    startNewSession: () => {
-      queue.clearQueue();
-      actions.startNewSession();
-    },
+    startNewSession: tabMgr.openNewTab,
   };
 }
 

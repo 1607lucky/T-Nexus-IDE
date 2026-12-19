@@ -77,3 +77,11 @@ export interface SlashCommandItem {
   description: string;
   template: string;
 }
+
+export interface OpenChatTab {
+  id: string;
+  title: string;
+  mode: SessionMode;
+  messages: ChatMessage[];
+  attachments: ContextAttachment[];
+}

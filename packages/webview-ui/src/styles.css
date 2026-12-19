@@ -30,13 +30,68 @@ body,
   border-bottom: 1px solid var(--vscode-panel-border, #333);
 }
 
-.tnexus-title {
-  font-size: 12px;
+.tnexus-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tnexus-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tnexus-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 140px;
+  min-width: 56px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0.65;
+  background: transparent;
+  border: 1px solid transparent;
+  flex-shrink: 0;
+}
+
+.tnexus-tab:hover {
+  opacity: 0.9;
+  background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.22));
+}
+
+.tnexus-tab.active {
+  opacity: 1;
   font-weight: 500;
-  opacity: 0.85;
+  background: var(--vscode-tab-activeBackground, rgba(255, 255, 255, 0.08));
+  border-color: var(--vscode-panel-border, #3c3c3c);
+}
+
+.tnexus-tab-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tnexus-tab-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+
+.tnexus-tab-close:hover {
+  opacity: 1;
 }
 
 .tnexus-header-actions {
@@ -289,6 +344,7 @@ body,
 }
 
 .tnexus-composer {
+  position: relative;
   padding: 10px 12px;
   border-top: 1px solid var(--vscode-panel-border, #333);
   display: flex;
@@ -392,11 +448,17 @@ body,
 }
 
 .tnexus-mention-menu {
-  max-height: 160px;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 10px;
+  right: 10px;
+  max-height: 260px;
   overflow-y: auto;
-  border-radius: 6px;
+  z-index: 35;
+  border-radius: 7px;
   border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, #454545));
   background: var(--vscode-menu-background, var(--vscode-editor-background, #252526));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -404,6 +466,9 @@ body,
 }
 
 .tnexus-mention-item {
+  flex-shrink: 0;
+  min-height: 26px;
+  line-height: 18px;
   text-align: left;
   padding: 4px 8px;
   font-size: 12px;

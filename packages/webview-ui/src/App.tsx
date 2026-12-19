@@ -7,15 +7,6 @@ import { SessionDrawer } from './components/SessionDrawer';
 import { useNexusSession } from './hooks/useNexusSession';
 import { ChatMessage } from './types';
 
-function resolveSessionTitle(messages: ChatMessage[]): string {
-  const firstUser = messages.find((m) => m.role === 'user');
-  if (!firstUser) {
-    return 'New Chat';
-  }
-  const clean = firstUser.content.replace(/\s+/g, ' ').trim();
-  return clean.length > 36 ? `${clean.slice(0, 36)}…` : clean || 'New Chat';
-}
-
 function estimateTokens(messages: ChatMessage[]): number {
   const chars = messages.reduce((sum, m) => sum + m.content.length + (m.reasoning?.length || 0), 0);
   return Math.ceil(chars / 4);
@@ -47,20 +38,23 @@ export const App: React.FC = () => {
   );
   const handleKeepAll = () =>
     setKeptIds((prev) => new Set([...prev, ...reviewItems.map((i) => i.checkpointId)]));
-
-  const activeTitle = useMemo(() => resolveSessionTitle(session.messages), [session.messages]);
+  const toggleHistory = () => session.setHistoryOpen((prev) => !prev);
+  const closeHistory = () => session.setHistoryOpen(false);
 
   return (
     <div className="tnexus-root">
       <Header
-        title={activeTitle}
+        tabs={session.tabs}
+        activeTabId={session.sessionId}
         historyOpen={session.historyOpen}
         canCompact={!session.busy && session.messages.length >= 4}
         canExport={session.messages.length > 0}
+        onSelectTab={session.selectTab}
+        onCloseTab={session.closeTab}
         onCompact={session.compactSession}
         onExport={session.exportMarkdown}
         onNewSession={session.startNewSession}
-        onToggleHistory={() => session.setHistoryOpen((prev) => !prev)}
+        onToggleHistory={toggleHistory}
       />
       <SessionDrawer
         open={session.historyOpen}
@@ -68,7 +62,7 @@ export const App: React.FC = () => {
         sessions={session.sessions}
         onSelect={session.loadSession}
         onDelete={session.deleteSession}
-        onClose={() => session.setHistoryOpen(false)}
+        onClose={closeHistory}
       />
       <main className="tnexus-messages">
         {session.messages.length === 0 && <EmptyState />}
