@@ -1,5 +1,6 @@
 //! Shadow workspace snapshot & one-click rollback manager.
-//! Snapshots are stored under `<workspace>/.t-nexus/checkpoints/` and never touch `.git`.
+//! Snapshots are stored outside the repo under `~/.t-nexus/workspaces/<hash>/checkpoints/`
+//! so the user's Git working tree is never polluted.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,7 +32,14 @@ pub struct CheckpointManager;
 
 impl CheckpointManager {
     fn base_dir(workspace_root: &Path) -> PathBuf {
-        workspace_root.join(".t-nexus").join("checkpoints")
+        let canonical = workspace_root
+            .canonicalize()
+            .unwrap_or_else(|_| workspace_root.to_path_buf());
+        let hash = fnv1a_hex(canonical.to_string_lossy().as_bytes());
+        global_tnexus_dir()
+            .join("workspaces")
+            .join(hash)
+            .join("checkpoints")
     }
 
     /// Saves pre-edit snapshots of the given relative file paths before the Agent modifies them.
@@ -148,12 +156,35 @@ impl CheckpointManager {
     }
 }
 
+fn global_tnexus_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("TNEXUS_DATA_DIR") {
+        if !dir.trim().is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        return PathBuf::from(home).join(".t-nexus");
+    }
+    std::env::temp_dir().join("t-nexus")
+}
+
+fn fnv1a_hex(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn snapshot_and_restore_roundtrip() {
+        let data_dir = std::env::temp_dir().join(format!("tnexus-data-{}", Uuid::new_v4()));
+        std::env::set_var("TNEXUS_DATA_DIR", &data_dir);
         let dir = std::env::temp_dir().join(format!("tnexus-cp-test-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("hello.txt");
@@ -173,7 +204,9 @@ mod tests {
         let restored = CheckpointManager::restore(&dir, &cp.id).unwrap();
         assert_eq!(restored, vec!["hello.txt"]);
         assert_eq!(fs::read_to_string(&file).unwrap(), "v1");
+        assert!(!dir.join(".t-nexus").exists());
 
+        let _ = fs::remove_dir_all(&data_dir);
         let _ = fs::remove_dir_all(&dir);
     }
 }

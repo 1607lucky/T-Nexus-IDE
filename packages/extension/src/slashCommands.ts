@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 export interface SlashCommandItem {
@@ -36,25 +37,30 @@ const BUILTIN_COMMANDS: SlashCommandItem[] = [
 export function listSlashCommands(workspaceRoot: string | null, query: string): SlashCommandItem[] {
   const all = [...BUILTIN_COMMANDS];
 
+  const dirs = [path.join(os.homedir(), '.t-nexus', 'commands')];
   if (workspaceRoot) {
-    const dir = path.join(workspaceRoot, '.t-nexus', 'commands');
-    if (fs.existsSync(dir)) {
-      const files = fs
-        .readdirSync(dir)
-        .filter((f) => f.endsWith('.md'))
-        .sort();
-      for (const file of files) {
-        const name = file.slice(0, -3);
-        const content = fs.readFileSync(path.join(dir, file), 'utf8').trim();
-        if (!content) {
-          continue;
-        }
-        const firstLine = content
-          .split('\n')[0]
-          .replace(/^#+\s*/, '')
-          .slice(0, 60);
-        all.push({ name, description: firstLine || `Custom command /${name}`, template: content });
+    dirs.push(path.join(workspaceRoot, '.t-nexus', 'commands'));
+  }
+
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) {
+      continue;
+    }
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.md'))
+      .sort();
+    for (const file of files) {
+      const name = file.slice(0, -3);
+      const content = fs.readFileSync(path.join(dir, file), 'utf8').trim();
+      if (!content) {
+        continue;
       }
+      const firstLine = content
+        .split('\n')[0]
+        .replace(/^#+\s*/, '')
+        .slice(0, 60);
+      all.push({ name, description: firstLine || `Custom command /${name}`, template: content });
     }
   }
 

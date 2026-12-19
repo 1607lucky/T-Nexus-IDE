@@ -24,7 +24,14 @@ pub struct CodebaseIndex;
 
 impl CodebaseIndex {
     fn index_dir(workspace_root: &Path) -> PathBuf {
-        workspace_root.join(".t-nexus").join("index")
+        let canonical = workspace_root
+            .canonicalize()
+            .unwrap_or_else(|_| workspace_root.to_path_buf());
+        let hash = blake3::hash(canonical.to_string_lossy().as_bytes()).to_hex();
+        global_tnexus_dir()
+            .join("workspaces")
+            .join(&hash[..16])
+            .join("index")
     }
 
     fn tantivy_dir(workspace_root: &Path) -> PathBuf {
@@ -212,6 +219,18 @@ fn scan_and_index(
     }
 
     Ok((total_files, indexed_files, skipped_files, seen_paths))
+}
+
+fn global_tnexus_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("TNEXUS_DATA_DIR") {
+        if !dir.trim().is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        return PathBuf::from(home).join(".t-nexus");
+    }
+    std::env::temp_dir().join("t-nexus")
 }
 
 fn is_excluded_entry(name: &str) -> bool {

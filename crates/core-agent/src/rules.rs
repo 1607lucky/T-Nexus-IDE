@@ -3,10 +3,17 @@ use std::path::{Path, PathBuf};
 
 const MAX_RULES_BYTES: usize = 12_000;
 
-/// Loads project rules from `AGENTS.md`, `CLAUDE.md`, `.t-nexus/rules/*.md`,
-/// and `.cursor/rules/*.mdc` in deterministic order, bounded to `MAX_RULES_BYTES`.
+/// Loads global `~/.t-nexus/` memories/rules plus optional project-level `AGENTS.md`, `CLAUDE.md`,
+/// `.t-nexus/rules/*.md`, `.t-nexus/memories.md`, and `.cursor/rules/*.mdc`, bounded to `MAX_RULES_BYTES`.
 pub fn load_workspace_rules(workspace_root: &Path) -> String {
     let mut files: Vec<PathBuf> = Vec::new();
+    if let Some(global) = global_tnexus_dir() {
+        let global_mem = global.join("memories.md");
+        if global_mem.is_file() {
+            files.push(global_mem);
+        }
+        collect_dir_rules(&global.join("rules"), &["md", "txt"], &mut files);
+    }
     for root_file in ["AGENTS.md", "CLAUDE.md", ".t-nexus/memories.md"] {
         let p = workspace_root.join(root_file);
         if p.is_file() {
@@ -78,6 +85,13 @@ pub fn format_multi_root_note(roots: &[PathBuf]) -> String {
         roots.len(),
         list.join("\n")
     )
+}
+
+fn global_tnexus_dir() -> Option<PathBuf> {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+        .map(|h| PathBuf::from(h).join(".t-nexus"))
 }
 
 fn collect_dir_rules(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {

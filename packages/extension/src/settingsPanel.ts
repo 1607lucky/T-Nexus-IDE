@@ -1,7 +1,8 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { getLlmConfig, getModelPresets, getWorkspaceRoot, isCompletionEnabled } from './config';
+import { getLlmConfig, getModelPresets, isCompletionEnabled } from './config';
 
 let activePanel: vscode.WebviewPanel | undefined;
 
@@ -42,8 +43,7 @@ function postCurrentState(webview: vscode.Webview): void {
   const llm = getLlmConfig();
   const { models } = getModelPresets();
   const cfg = vscode.workspace.getConfiguration('tnexus');
-  const root = getWorkspaceRoot();
-  const hasMcp = Boolean(root && fs.existsSync(path.join(root, '.t-nexus', 'mcp.json')));
+  const hasMcp = fs.existsSync(path.join(os.homedir(), '.t-nexus', 'mcp.json'));
 
   void webview.postMessage({
     type: 'state',
@@ -82,29 +82,24 @@ async function handleSettingsAction(
     vscode.window.showInformationMessage('T-Nexus IDE settings saved.');
     postCurrentState(webview);
   } else if (msg.type === 'openMcp') {
-    await openOrCreateWorkspaceFile('.t-nexus/mcp.json', '{\n  "mcpServers": {}\n}\n');
+    await openOrCreateGlobalConfig('mcp.json', '{\n  "mcpServers": {}\n}\n');
   } else if (msg.type === 'openRule') {
-    await openOrCreateWorkspaceFile(
-      '.t-nexus/rules/project.md',
-      '# Project Rules\n\n- Follow repository coding conventions.\n'
+    await openOrCreateGlobalConfig(
+      'rules/global.md',
+      '# Global Rules\n\n- Follow repository coding conventions.\n'
     );
   } else if (msg.type === 'openMemories') {
-    await openOrCreateWorkspaceFile(
-      '.t-nexus/memories.md',
-      '# Workspace Memories\n\n- Record persistent architecture decisions, conventions, and preferences here.\n'
+    await openOrCreateGlobalConfig(
+      'memories.md',
+      '# User Memories\n\n- Record persistent conventions and preferences here.\n'
     );
   } else if (msg.type === 'openVscode') {
     await vscode.commands.executeCommand('workbench.action.openSettings');
   }
 }
 
-async function openOrCreateWorkspaceFile(relPath: string, template: string): Promise<void> {
-  const root = getWorkspaceRoot();
-  if (!root) {
-    vscode.window.showWarningMessage('Open a workspace folder first.');
-    return;
-  }
-  const abs = path.join(root, relPath);
+async function openOrCreateGlobalConfig(relPath: string, template: string): Promise<void> {
+  const abs = path.join(os.homedir(), '.t-nexus', relPath);
   if (!fs.existsSync(abs)) {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, template, 'utf8');
@@ -154,11 +149,11 @@ function renderSettingsHtml(): string {
     <label class="check"><input id="completionEnabled" type="checkbox" /><span>Enable Tab ghost-text inline code completion</span></label>
   </section>
   <section>
-    <h3>Workspace Extensions</h3>
+    <h3>Global Extensions &amp; Config (~/.t-nexus/)</h3>
     <div class="row">
-      <button class="sec" id="openMcp">Configure MCP (.t-nexus/mcp.json)</button>
-      <button class="sec" id="openRule">Edit Workspace Rules (.t-nexus/rules/)</button>
-      <button class="sec" id="openMemories">Edit Memories (.t-nexus/memories.md)</button>
+      <button class="sec" id="openMcp">Configure MCP (~/.t-nexus/mcp.json)</button>
+      <button class="sec" id="openRule">Edit Global Rules (~/.t-nexus/rules/)</button>
+      <button class="sec" id="openMemories">Edit Memories (~/.t-nexus/memories.md)</button>
       <button class="sec" id="openVscode">Open VS Code Settings</button>
     </div>
   </section>

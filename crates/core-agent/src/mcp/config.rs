@@ -24,18 +24,36 @@ pub struct McpServerConfig {
     pub disabled: bool,
 }
 
-/// Loads `<workspace>/.t-nexus/mcp.json` if it exists.
+/// Loads global `~/.t-nexus/mcp.json` and merges optional `<workspace>/.t-nexus/mcp.json`.
 pub fn load_mcp_config(workspace_root: &Path) -> Result<Option<McpConfig>> {
-    let path = workspace_root.join(MCP_CONFIG_REL_PATH);
-    if !path.exists() {
-        return Ok(None);
+    let mut merged = McpConfig::default();
+    let mut found = false;
+
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        let global_path = std::path::PathBuf::from(home).join(MCP_CONFIG_REL_PATH);
+        if global_path.exists() {
+            if let Ok(cfg) = parse_mcp_file(&global_path) {
+                merged.mcp_servers.extend(cfg.mcp_servers);
+                found = true;
+            }
+        }
     }
 
-    let raw = fs::read_to_string(&path)
+    let local_path = workspace_root.join(MCP_CONFIG_REL_PATH);
+    if local_path.exists() {
+        let cfg = parse_mcp_file(&local_path)?;
+        merged.mcp_servers.extend(cfg.mcp_servers);
+        found = true;
+    }
+
+    Ok(if found { Some(merged) } else { None })
+}
+
+fn parse_mcp_file(path: &Path) -> Result<McpConfig> {
+    let raw = fs::read_to_string(path)
         .with_context(|| format!("Failed to read MCP config at {}", path.display()))?;
-    let parsed: McpConfig = serde_json::from_str(&raw)
-        .with_context(|| format!("Failed to parse MCP config JSON at {}", path.display()))?;
-    Ok(Some(parsed))
+    serde_json::from_str(&raw)
+        .with_context(|| format!("Failed to parse MCP config JSON at {}", path.display()))
 }
 
 #[cfg(test)]
