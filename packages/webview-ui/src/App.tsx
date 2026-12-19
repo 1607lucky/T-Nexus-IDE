@@ -7,6 +7,15 @@ import { SessionDrawer } from './components/SessionDrawer';
 import { useNexusSession } from './hooks/useNexusSession';
 import { ChatMessage } from './types';
 
+function resolveSessionTitle(messages: ChatMessage[]): string {
+  const firstUser = messages.find((m) => m.role === 'user');
+  if (!firstUser) {
+    return 'New Chat';
+  }
+  const clean = firstUser.content.replace(/\s+/g, ' ').trim();
+  return clean.length > 36 ? `${clean.slice(0, 36)}…` : clean || 'New Chat';
+}
+
 function estimateTokens(messages: ChatMessage[]): number {
   const chars = messages.reduce((sum, m) => sum + m.content.length + (m.reasoning?.length || 0), 0);
   return Math.ceil(chars / 4);
@@ -39,16 +48,17 @@ export const App: React.FC = () => {
   const handleKeepAll = () =>
     setKeptIds((prev) => new Set([...prev, ...reviewItems.map((i) => i.checkpointId)]));
 
+  const activeTitle = useMemo(() => resolveSessionTitle(session.messages), [session.messages]);
+
   return (
     <div className="tnexus-root">
       <Header
-        indexing={session.indexing}
-        indexLabel={session.indexLabel}
+        title={activeTitle}
+        historyOpen={session.historyOpen}
         canCompact={!session.busy && session.messages.length >= 4}
         canExport={session.messages.length > 0}
         onCompact={session.compactSession}
         onExport={session.exportMarkdown}
-        onReindex={session.triggerReindex}
         onNewSession={session.startNewSession}
         onToggleHistory={() => session.setHistoryOpen((prev) => !prev)}
       />

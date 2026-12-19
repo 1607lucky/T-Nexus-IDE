@@ -15,6 +15,7 @@ body,
 }
 
 .tnexus-root {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -24,18 +25,25 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--vscode-panel-border, #333);
 }
 
 .tnexus-title {
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tnexus-header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .tnexus-ghost-btn {
@@ -73,18 +81,58 @@ body,
 }
 
 .tnexus-icon-btn {
-  padding: 2px 6px;
-  font-size: 14px;
-  line-height: 1;
-  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 5px;
   cursor: pointer;
   border: 1px solid transparent;
   background: transparent;
   color: var(--vscode-foreground, #cccccc);
+  opacity: 0.78;
 }
 
-.tnexus-icon-btn:hover {
+.tnexus-icon-btn:hover,
+.tnexus-icon-btn.active {
+  opacity: 1;
   background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
+}
+
+.tnexus-icon-sm {
+  width: 20px;
+  height: 20px;
+}
+
+.tnexus-circle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-button-secondaryForeground, #ffffff);
+}
+
+.tnexus-send-circle {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+}
+
+.tnexus-send-circle:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tnexus-stop-circle {
+  background: var(--vscode-inputValidation-errorBorder, #be1100);
+  color: #ffffff;
 }
 
 .tnexus-settings-menu {
@@ -374,33 +422,75 @@ body,
   color: var(--vscode-menu-selectionForeground, #ffffff);
 }
 
-.tnexus-history-drawer {
-  border-bottom: 1px solid var(--vscode-panel-border, #333);
-  background: var(--vscode-editor-background, #1e1e1e);
-  padding: 8px 12px;
-  max-height: 220px;
-  overflow-y: auto;
+.tnexus-history-popover {
+  position: absolute;
+  top: 38px;
+  right: 10px;
+  width: 272px;
+  max-height: 320px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, #454545));
+  background: var(--vscode-menu-background, var(--vscode-editor-background, #252526));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
 }
 
-.tnexus-history-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11px;
-  font-weight: 600;
-  margin-bottom: 6px;
+.tnexus-history-search-wrap {
+  padding: 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, #333);
+}
+
+.tnexus-history-search {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 5px;
+  border: 1px solid var(--vscode-input-border, #3c3c3c);
+  background: var(--vscode-input-background, #1e1e1e);
+  color: var(--vscode-input-foreground, #cccccc);
+  outline: none;
 }
 
 .tnexus-history-empty {
-  font-size: 11px;
-  opacity: 0.7;
-  padding: 4px 0;
+  font-size: 12px;
+  opacity: 0.65;
+  padding: 14px 10px;
+  text-align: center;
 }
 
 .tnexus-history-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.tnexus-history-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tnexus-history-item:hover .tnexus-history-del {
+  opacity: 0.7;
+}
+
+.tnexus-history-del:hover {
+  opacity: 1 !important;
+  background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.1));
 }
 
 .tnexus-history-item {

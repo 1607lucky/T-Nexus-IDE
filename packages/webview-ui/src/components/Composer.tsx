@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { postToExtension } from '../services/vscode';
 import { ContextAttachment, SessionMode, SlashCommandItem } from '../types';
 import { ContextChips, handleDropImages, handlePasteImages, QueuedStrip } from './ContextChips';
+import { QueueIcon, SendIcon, StopIcon } from './Icons';
 
 interface ComposerProps {
   busy: boolean;
@@ -98,6 +99,40 @@ interface ComposerBarProps {
   onStop: () => void;
 }
 
+const SendStopButtons: React.FC<{
+  busy: boolean;
+  canSend: boolean;
+  onSubmit: () => void;
+  onStop: () => void;
+}> = ({ busy, canSend, onSubmit, onStop }) =>
+  busy ? (
+    <>
+      {canSend && (
+        <button type="button" className="tnexus-circle-btn" onClick={onSubmit} title="Queue">
+          <QueueIcon size={13} />
+        </button>
+      )}
+      <button
+        type="button"
+        className="tnexus-circle-btn tnexus-stop-circle"
+        onClick={onStop}
+        title="Stop"
+      >
+        <StopIcon size={10} />
+      </button>
+    </>
+  ) : (
+    <button
+      type="button"
+      className="tnexus-circle-btn tnexus-send-circle"
+      disabled={!canSend}
+      onClick={onSubmit}
+      title="Send (Enter)"
+    >
+      <SendIcon size={14} />
+    </button>
+  );
+
 const ComposerBar: React.FC<ComposerBarProps> = (p) => (
   <div className="tnexus-composer-bar">
     <div className="tnexus-mode-group">
@@ -157,22 +192,7 @@ const ComposerBar: React.FC<ComposerBarProps> = (p) => (
           ~{p.estimatedTokens} tok · ~${((p.estimatedTokens / 1_000_000) * 3).toFixed(4)}
         </span>
       )}
-      {p.busy ? (
-        <>
-          {p.canSend && (
-            <button type="button" className="tnexus-send" onClick={p.onSubmit}>
-              Queue
-            </button>
-          )}
-          <button type="button" className="tnexus-stop" onClick={p.onStop}>
-            Stop
-          </button>
-        </>
-      ) : (
-        <button type="button" className="tnexus-send" disabled={!p.canSend} onClick={p.onSubmit}>
-          Send
-        </button>
-      )}
+      <SendStopButtons busy={p.busy} canSend={p.canSend} onSubmit={p.onSubmit} onStop={p.onStop} />
     </div>
   </div>
 );

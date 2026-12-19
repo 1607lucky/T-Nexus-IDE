@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChatMessage, PendingApproval } from '../types';
+import { EditIcon, ForkIcon, RetryIcon } from './Icons';
 import { MarkdownBody } from './MarkdownBody';
 
 interface MessageItemProps {
@@ -94,22 +95,35 @@ const MessageHeader: React.FC<{
     {!busy && !editing && (
       <div className="tnexus-msg-actions">
         {message.role === 'user' && (
-          <button type="button" className="tnexus-ghost-btn" onClick={onStartEdit}>
-            Edit
+          <button
+            type="button"
+            className="tnexus-icon-btn tnexus-icon-sm"
+            onClick={onStartEdit}
+            title="Edit & resend"
+            aria-label="Edit"
+          >
+            <EditIcon size={12} />
           </button>
         )}
         {message.role === 'assistant' && !message.streaming && (
-          <button type="button" className="tnexus-ghost-btn" onClick={onRetry}>
-            Retry
+          <button
+            type="button"
+            className="tnexus-icon-btn tnexus-icon-sm"
+            onClick={onRetry}
+            title="Regenerate response"
+            aria-label="Retry"
+          >
+            <RetryIcon size={12} />
           </button>
         )}
         <button
           type="button"
-          className="tnexus-ghost-btn"
+          className="tnexus-icon-btn tnexus-icon-sm"
           onClick={onFork}
-          title="Fork a new chat from this message"
+          title="Fork chat from here"
+          aria-label="Fork"
         >
-          Fork
+          <ForkIcon size={12} />
         </button>
       </div>
     )}
