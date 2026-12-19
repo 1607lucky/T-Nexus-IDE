@@ -1,5 +1,6 @@
 pub mod client;
 pub mod config;
+pub mod http_client;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -11,6 +12,33 @@ use tracing::{info, warn};
 
 use crate::mcp::client::{McpClient, McpToolInfo};
 use crate::mcp::config::load_mcp_config;
+use crate::mcp::http_client::HttpMcpClient;
+
+enum ConnectedMcpClient {
+    Stdio(McpClient),
+    Http(HttpMcpClient),
+}
+
+impl ConnectedMcpClient {
+    async fn list_tools(&mut self, cancel: &CancellationToken) -> Result<Vec<McpToolInfo>> {
+        match self {
+            Self::Stdio(c) => c.list_tools(cancel).await,
+            Self::Http(c) => c.list_tools(cancel).await,
+        }
+    }
+
+    async fn call_tool(
+        &mut self,
+        name: &str,
+        args: &Value,
+        cancel: &CancellationToken,
+    ) -> Result<String> {
+        match self {
+            Self::Stdio(c) => c.call_tool(name, args, cancel).await,
+            Self::Http(c) => c.call_tool(name, args, cancel).await,
+        }
+    }
+}
 
 struct RegisteredMcpTool {
     server_name: String,
@@ -18,10 +46,10 @@ struct RegisteredMcpTool {
     info: McpToolInfo,
 }
 
-/// Manages stdio MCP servers and their discovered tools for an Agent run.
+/// Manages stdio and remote HTTP/SSE MCP servers and their discovered tools for an Agent run.
 #[derive(Default)]
 pub struct McpToolManager {
-    clients: HashMap<String, McpClient>,
+    clients: HashMap<String, ConnectedMcpClient>,
     tools: HashMap<String, RegisteredMcpTool>,
     ordered_names: Vec<String>,
 }
@@ -66,11 +94,29 @@ impl McpToolManager {
         server_cfg: &config::McpServerConfig,
         cancel: &CancellationToken,
     ) {
-        let mut client = match McpClient::connect(workspace_root, server_cfg, cancel).await {
-            Ok(c) => c,
-            Err(err) => {
-                warn!("Failed to connect MCP server `{server_name}`: {err:#}");
-                return;
+        let mut client = if let Some(url) = server_cfg
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+        {
+            match HttpMcpClient::connect(url, server_cfg.headers.clone(), cancel).await {
+                Ok(mut c) => {
+                    let _ = c.list_resources(cancel).await;
+                    ConnectedMcpClient::Http(c)
+                }
+                Err(err) => {
+                    warn!("Failed to connect remote MCP server `{server_name}`: {err:#}");
+                    return;
+                }
+            }
+        } else {
+            match McpClient::connect(workspace_root, server_cfg, cancel).await {
+                Ok(c) => ConnectedMcpClient::Stdio(c),
+                Err(err) => {
+                    warn!("Failed to connect MCP server `{server_name}`: {err:#}");
+                    return;
+                }
             }
         };
 

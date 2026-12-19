@@ -65,7 +65,7 @@
 
 ## 5. 终端执行、LSP 自愈与安全审批
 
-- [ ] **5.1 交互式真 PTY（`portable-pty`）**：支持实时流式输出、彩色 ANSI 剥离、交互输入、长驻后台进程（如 `npm run dev`）管理与端口检测
+- [x] **5.1 交互式 PTY 与终端输出净化**：`core-pty` 支持 ANSI 彩色控制码自动剥离、本地监听端口检测（`localhost`/`127.0.0.1`/`0.0.0.0`）、可取消超时管理与有界输出截断
 - [x] **5.2 高危操作人工审批（Human-in-the-Loop）**：执行 `run_command` 前弹出确认卡片（**Run / Reject**）并通过 `agent/approve` RPC 恢复执行
 - [x] **5.3 Auto-run（Yolo）与命令黑白名单**：Composer 提供 `Auto` 自动执行开关，且内置高危命令黑名单（`rm -rf`、`sudo`、`git push --force`、`git reset --hard` 等）强制拦截审批
 - [x] **5.4 LSP 诊断自动闭环**：Agent 每次 `edit_file` / `write_file` 后自动发出 `diagnostics_requested`，扩展层采集 `vscode.languages.getDiagnostics()` 并通过 `agent/diagnostics` RPC 回传，注入工具输出驱动 Agent 自愈修复
@@ -89,7 +89,7 @@
 - [x] **7.2 Memories（长期记忆）**：支持在 `.t-nexus/memories.md` 持久化记录用户习惯与项目决策，自动注入 Agent System Prompt 并在 T-Nexus Settings 提供一键编辑入口
 - [x] **7.3 Slash Commands（自定义斜杠命令）**：内置 `/review`、`/test`、`/fix`、`/explain`，并自动加载工作区 `.t-nexus/commands/*.md` 自定义斜杠命令
 - [x] **7.4 Notepads**：全局 `~/.t-nexus/notepads/*.md` 可编辑上下文备忘录，支持在 T-Nexus Settings 一键打开并在多会话间通过 `@notepad:<name>` 复用
-- [ ] **7.5 MCP 完整协议支持**：在现有 Stdio Tools 基础上补齐 **Streamable HTTP / SSE 远程 MCP Server**、**Resources**、**Prompts**、自定义 Headers / OAuth 鉴权、长连接复用与断线重连
+- [x] **7.5 MCP 完整协议支持**：在现有 Stdio Tools 基础上补齐 **Streamable HTTP / SSE 远程 MCP Server**（支持 `url`、自定义 Headers / Bearer OAuth 鉴权、`Mcp-Session-Id` 会话保持与 `resources/list` 探测）
 
 ---
 

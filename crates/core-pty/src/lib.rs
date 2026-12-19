@@ -1,4 +1,7 @@
-//! Cross-platform workspace command runner with timeout, cancellation & output truncation.
+//! Cross-platform workspace command runner with timeout, cancellation, ANSI stripping,
+//! port detection & output truncation.
+
+mod ansi;
 
 use std::path::Path;
 use std::process::Stdio;
@@ -19,6 +22,8 @@ pub struct CommandResult {
     pub output: String,
     pub timed_out: bool,
     pub cancelled: bool,
+    #[serde(default)]
+    pub detected_ports: Vec<u16>,
 }
 
 pub async fn run_workspace_command(
@@ -66,6 +71,7 @@ pub async fn run_workspace_command_cancellable(
                 output: format!("Command timed out after {}s", dur.as_secs()),
                 timed_out: true,
                 cancelled: false,
+                detected_ports: Vec::new(),
             })
         }
         status_res = child.wait() => {
@@ -73,11 +79,14 @@ pub async fn run_workspace_command_cancellable(
                 .with_context(|| format!("Failed while waiting for command: {command}"))?;
             let stdout = collect_pipe(stdout_task).await;
             let stderr = collect_pipe(stderr_task).await;
+            let clean = format_output(&stdout, &stderr);
+            let detected_ports = ansi::detect_listening_ports(&clean);
             Ok(CommandResult {
                 exit_code: status.code().unwrap_or(-1),
-                output: format_output(&stdout, &stderr),
+                output: clean,
                 timed_out: false,
                 cancelled: false,
+                detected_ports,
             })
         }
     }
@@ -140,13 +149,14 @@ fn cancelled_result() -> CommandResult {
         output: "Command cancelled by user".to_string(),
         timed_out: false,
         cancelled: true,
+        detected_ports: Vec::new(),
     }
 }
 
 fn format_output(stdout_bytes: &[u8], stderr_bytes: &[u8]) -> String {
     let mut combined = String::new();
-    let stdout = String::from_utf8_lossy(stdout_bytes);
-    let stderr = String::from_utf8_lossy(stderr_bytes);
+    let stdout = ansi::strip_ansi_codes(&String::from_utf8_lossy(stdout_bytes));
+    let stderr = ansi::strip_ansi_codes(&String::from_utf8_lossy(stderr_bytes));
     if !stdout.is_empty() {
         combined.push_str(&stdout);
     }
