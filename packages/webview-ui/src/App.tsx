@@ -1,17 +1,37 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Composer } from './components/Composer';
 import { Header } from './components/Header';
 import { MessageItem } from './components/MessageItem';
+import { ReviewBar } from './components/ReviewBar';
 import { SessionDrawer } from './components/SessionDrawer';
 import { useNexusSession } from './hooks/useNexusSession';
 
 export const App: React.FC = () => {
   const session = useNexusSession();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [keptIds, setKeptIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [session.messages]);
+
+  const reviewItems = useMemo(
+    () =>
+      session.messages
+        .flatMap((m) => m.checkpoints || [])
+        .filter((cp) => !cp.restored && !keptIds.has(cp.checkpointId)),
+    [session.messages, keptIds]
+  );
+
+  const handleKeepAll = () => {
+    setKeptIds((prev) => {
+      const next = new Set(prev);
+      for (const item of reviewItems) {
+        next.add(item.checkpointId);
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="tnexus-root">
@@ -36,8 +56,8 @@ export const App: React.FC = () => {
         {session.messages.length === 0 && (
           <div className="tnexus-empty">
             Ask T-Nexus IDE anything about your codebase. Select code and press <code>Cmd+L</code>{' '}
-            to attach it, type <code>@</code> to reference files, or switch between{' '}
-            <strong>Agent</strong> and <strong>Chat</strong>.
+            to attach it, type <code>@</code> to reference files or <code>@diagnostics</code>, or
+            switch between <strong>Agent</strong> and <strong>Chat</strong>.
           </div>
         )}
         {session.messages.map((m) => (
@@ -45,6 +65,8 @@ export const App: React.FC = () => {
         ))}
         <div ref={bottomRef} />
       </main>
+
+      <ReviewBar items={reviewItems} onUndo={session.restoreCheckpoint} onKeepAll={handleKeepAll} />
 
       <Composer
         busy={session.busy}

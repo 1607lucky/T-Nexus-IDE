@@ -7,7 +7,7 @@ const EXCLUDE_GLOB = '**/{node_modules,target,.git,dist,out,.t-nexus}/**';
 
 export interface SelectionSnippet {
   id: string;
-  kind: 'snippet' | 'file';
+  kind: 'snippet' | 'file' | 'diagnostics';
   filePath: string;
   languageId?: string;
   startLine?: number;
@@ -45,7 +45,11 @@ export async function findWorkspaceFiles(query: string): Promise<string[]> {
   const relPaths = uris.map((u) => vscode.workspace.asRelativePath(u));
   const filtered = needle ? relPaths.filter((p) => p.toLowerCase().includes(needle)) : relPaths;
   filtered.sort((a, b) => a.length - b.length || a.localeCompare(b));
-  return filtered.slice(0, MAX_FILE_RESULTS);
+  const results = filtered.slice(0, MAX_FILE_RESULTS);
+  if (!needle || 'diagnostics'.includes(needle) || 'errors'.includes(needle)) {
+    results.unshift('diagnostics');
+  }
+  return results.slice(0, MAX_FILE_RESULTS);
 }
 
 export async function formatAttachedContext(
@@ -62,6 +66,9 @@ export async function formatAttachedContext(
       const range = item.startLine && item.endLine ? ` (L${item.startLine}-L${item.endLine})` : '';
       const lang = item.languageId ?? '';
       blocks.push(`File: ${item.filePath}${range}\n\`\`\`${lang}\n${item.content}\n\`\`\``);
+    } else if (item.kind === 'diagnostics') {
+      const diagText = collectWorkspaceDiagnostics();
+      blocks.push(`Workspace Diagnostics (LSP Errors & Warnings):\n${diagText}`);
     } else if (item.kind === 'file' && workspaceRoot) {
       const text = await readWorkspaceFileSafe(workspaceRoot, item.filePath);
       if (text !== null) {
@@ -131,5 +138,43 @@ export async function applyCodeToActiveEditor(code: string): Promise<void> {
     vscode.window.showInformationMessage(
       `Applied snippet to ${vscode.workspace.asRelativePath(editor.document.uri)} (Cmd+Z to undo).`
     );
+  }
+}
+
+export function collectWorkspaceDiagnostics(): string {
+  const entries: string[] = [];
+  for (const [uri, list] of vscode.languages.getDiagnostics()) {
+    const rel = vscode.workspace.asRelativePath(uri);
+    for (const d of list) {
+      if (d.severity > vscode.DiagnosticSeverity.Warning) {
+        continue;
+      }
+      const level = d.severity === vscode.DiagnosticSeverity.Error ? 'Error' : 'Warning';
+      entries.push(`${rel}:${d.range.start.line + 1}: [${level}] ${d.message}`);
+      if (entries.length >= 25) {
+        return entries.join('\n');
+      }
+    }
+  }
+  return entries.length > 0 ? entries.join('\n') : 'No errors or warnings found in workspace.';
+}
+
+export async function openWorkspaceFile(
+  workspaceRoot: string | null,
+  relPath: string
+): Promise<void> {
+  if (!workspaceRoot || !relPath) {
+    return;
+  }
+  const abs = path.resolve(workspaceRoot, relPath);
+  if (!abs.startsWith(path.resolve(workspaceRoot))) {
+    return;
+  }
+  try {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+    await vscode.window.showTextDocument(doc, { preview: false });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    vscode.window.showErrorMessage(`Cannot open ${relPath}: ${message}`);
   }
 }

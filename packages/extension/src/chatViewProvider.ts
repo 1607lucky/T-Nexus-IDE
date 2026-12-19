@@ -19,6 +19,7 @@ import {
   applyCodeToActiveEditor,
   captureActiveSelection,
   findWorkspaceFiles,
+  openWorkspaceFile,
   prependAttachments,
   SelectionSnippet,
 } from './contextBridge';
@@ -37,6 +38,7 @@ interface IncomingWebviewMessage {
     useCodebaseContext?: boolean;
     query?: string;
     code?: string;
+    filePath?: string;
     session?: SavedSession;
   };
 }
@@ -124,6 +126,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       webview.postMessage({ type: 'context/filesResult', payload: { files } });
     } else if (msg.type === 'editor/applyCode') {
       await applyCodeToActiveEditor(msg.payload?.code ?? '');
+    } else if (msg.type === 'editor/openFile') {
+      await openWorkspaceFile(getWorkspaceRoot(), msg.payload?.filePath ?? '');
     } else {
       return false;
     }

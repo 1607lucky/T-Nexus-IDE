@@ -18,8 +18,8 @@
 ## 1. 对话模式与 Agent 编排（Chat / Agent / Plan / Debug）
 
 - [ ] **1.1 多模式切换**：支持 **Agent**（自主读写执行）、**Ask**（纯只读问答）、**Plan**（先生成可审批实施计划，确认后再执行）、**Debug**（复现/日志/根因定位专项模式）
-- [ ] **1.2 Agent 实时流式推理**：`core-llm` 支持带 `tools` 的 SSE 流式解析，边生成边流式输出文本与工具参数（消除整轮等待）
-- [ ] **1.3 Reasoning / Thinking 折叠展示**：兼容 DeepSeek-R1 / Claude / OpenAI 推理模型的 `reasoning_content` / thinking 区块折叠渲染与耗时显示
+- [x] **1.2 Agent 实时流式推理**：`core-llm` 支持带 `tools` 的 SSE 流式解析，边生成边流式输出文本与工具参数（消除整轮等待）
+- [x] **1.3 Reasoning / Thinking 折叠展示**：兼容 DeepSeek-R1 / Claude / OpenAI 推理模型的 `reasoning_content` / thinking 区块折叠渲染
 - [ ] **1.4 上下文窗口监控与压缩**：底部实时显示当前会话 Token 占用与上下文比例；支持手动/自动 **Compact**（摘要压缩历史，防止超长截断）
 - [ ] **1.5 消息编辑、重试与会话分叉**：支持编辑任意历史用户消息并从该节点重新生成、单条重试、Fork 为新会话、导出 Markdown
 - [ ] **1.6 消息队列与中途插话**：Agent 运行中允许继续输入下一条指令排队等待（Queue），或随时打断重导向
@@ -35,7 +35,7 @@
 - [ ] **2.4 `@Code` / `@Symbols`**：精准引用某个函数、结构体、类或接口定义（基于索引/LSP 符号）
 - [ ] **2.5 `@Git`**：引用当前 Working Tree Diff、Staged Diff、指定 Commit 或与 `main` 分支的对比差异
 - [ ] **2.6 `@Terminal`**：一键引用最近终端执行的命令及输出日志
-- [ ] **2.7 `@Diagnostics`（`@Linter Errors`）**：一键注入当前文件或整个工作区的编译/类型/Lint 报错
+- [x] **2.7 `@Diagnostics`（`@Linter Errors`）**：一键注入当前文件或整个工作区的编译/类型/Lint 报错
 - [ ] **2.8 `@Docs`**：添加第三方框架文档 URL，后台抓取切片并本地索引，供对话随时检索
 - [ ] **2.9 `@Web`**：内置联网搜索能力，实时检索最新 API 文档、错误解决方案与社区讨论
 - [ ] **2.10 `@Past Chats` / `@Notepads` / `@Rules`**：引用历史会话摘要、个人复用备忘录或指定规则文件
@@ -46,7 +46,7 @@
 
 - [x] **3.1 Markdown 完整渲染与语法高亮**：支持标题、列表、加粗、行内代码与围栏代码块渲染（后续可增强多语言 Token 高亮）
 - [x] **3.2 代码块操作栏（Copy / Apply / Run）**：代码块右上角一键 **Copy** 与一键 **Apply** 到当前编辑器（Shell Run 待补）
-- [ ] **3.3 变更文件审阅条（Composer Review Bar）**：Composer 上方汇总本轮 Agent 修改的所有文件（`+N / -M`），支持点击跳转 Diff、单文件 **Keep / Undo** 与全局 **Accept All / Reject All**
+- [x] **3.3 变更文件审阅条（Composer Review Bar）**：Composer 上方汇总本轮 Agent 修改的文件列表，支持点击打开文件、单文件 **Undo** 与全局 **Keep All**
 - [ ] **3.4 编辑器内联 Diff 与 Hunk 级审批**：在代码编辑器内直接以红绿行内装饰展示 AI 修改，每个修改块（Hunk）上方提供内联 **Accept / Reject** CodeLens
 - [ ] **3.5 Checkpoint 时间轴与双态恢复**：每轮对话自动打点，支持一键 **Restore Checkpoint**（同时回滚磁盘文件与对话上下文至该节点）
 - [ ] **3.6 `Cmd+K` 增强**：流式生成、Follow-up 连续追问微调、空选区直接生成代码、内联红绿 Diff 审阅（替代独立 Diff Tab）

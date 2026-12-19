@@ -35,6 +35,12 @@ pub enum AgentEventKind {
     CheckpointCreated {
         checkpoint_id: String,
         summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        file_path: Option<String>,
+    },
+    ReasoningDelta {
+        delta: String,
     },
     TextDelta {
         delta: String,

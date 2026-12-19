@@ -1,0 +1,220 @@
+use std::collections::BTreeMap;
+
+use anyhow::{Context, Result};
+use futures_util::StreamExt;
+use serde::Deserialize;
+use tnexus_protocol::{ToolCall, ToolCallFunction};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamDelta {
+    Text(String),
+    Reasoning(String),
+}
+
+#[derive(Debug, Deserialize)]
+struct ToolStreamChunk {
+    #[serde(default)]
+    choices: Vec<ToolStreamChoice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ToolStreamChoice {
+    #[serde(default)]
+    delta: ToolStreamDelta,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ToolStreamDelta {
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    reasoning_content: Option<String>,
+    #[serde(default)]
+    tool_calls: Option<Vec<ToolCallDelta>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ToolCallDelta {
+    #[serde(default)]
+    index: usize,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(rename = "type", default)]
+    call_type: Option<String>,
+    #[serde(default)]
+    function: Option<ToolCallFunctionDelta>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ToolCallFunctionDelta {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    arguments: Option<String>,
+}
+
+/// Accumulates streamed OpenAI text, reasoning, and indexed tool_calls across SSE frames.
+#[derive(Default)]
+pub struct ToolStreamAccumulator {
+    content: String,
+    calls: BTreeMap<usize, ToolCall>,
+}
+
+impl ToolStreamAccumulator {
+    pub fn drain_buffer<F>(&mut self, buffer: &mut String, on_delta: &mut F) -> bool
+    where
+        F: FnMut(StreamDelta),
+    {
+        while let Some(newline_idx) = buffer.find('\n') {
+            let line = buffer[..newline_idx].trim().to_string();
+            buffer.drain(..=newline_idx);
+
+            if line.is_empty() || !line.starts_with("data:") {
+                continue;
+            }
+
+            let data = line.trim_start_matches("data:").trim();
+            if data == "[DONE]" {
+                return true;
+            }
+
+            if let Ok(parsed) = serde_json::from_str::<ToolStreamChunk>(data) {
+                self.apply_chunk(parsed, on_delta);
+            }
+        }
+        false
+    }
+
+    fn apply_chunk<F>(&mut self, chunk: ToolStreamChunk, on_delta: &mut F)
+    where
+        F: FnMut(StreamDelta),
+    {
+        let Some(choice) = chunk.choices.into_iter().next() else {
+            return;
+        };
+
+        if let Some(reasoning) = choice.delta.reasoning_content {
+            if !reasoning.is_empty() {
+                on_delta(StreamDelta::Reasoning(reasoning));
+            }
+        }
+
+        if let Some(text) = choice.delta.content {
+            if !text.is_empty() {
+                self.content.push_str(&text);
+                on_delta(StreamDelta::Text(text));
+            }
+        }
+
+        if let Some(deltas) = choice.delta.tool_calls {
+            for tc in deltas {
+                self.merge_tool_delta(tc);
+            }
+        }
+    }
+
+    fn merge_tool_delta(&mut self, delta: ToolCallDelta) {
+        let entry = self.calls.entry(delta.index).or_insert_with(|| ToolCall {
+            id: format!("call_{}", delta.index),
+            call_type: "function".to_string(),
+            function: ToolCallFunction {
+                name: String::new(),
+                arguments: String::new(),
+            },
+        });
+
+        if let Some(id) = delta.id {
+            if !id.is_empty() {
+                entry.id = id;
+            }
+        }
+        if let Some(ct) = delta.call_type {
+            if !ct.is_empty() {
+                entry.call_type = ct;
+            }
+        }
+        if let Some(func) = delta.function {
+            if let Some(name) = func.name {
+                entry.function.name.push_str(&name);
+            }
+            if let Some(args) = func.arguments {
+                entry.function.arguments.push_str(&args);
+            }
+        }
+    }
+
+    pub fn finish(self) -> (String, Vec<ToolCall>) {
+        let tool_calls = self
+            .calls
+            .into_values()
+            .filter(|tc| !tc.function.name.is_empty())
+            .collect();
+        (self.content, tool_calls)
+    }
+}
+
+pub async fn consume_tool_sse_stream<F>(
+    resp: reqwest::Response,
+    cancel: &CancellationToken,
+    mut on_delta: F,
+) -> Result<(String, Vec<ToolCall>)>
+where
+    F: FnMut(StreamDelta) + Send,
+{
+    let mut stream = resp.bytes_stream();
+    let mut buffer = String::new();
+    let mut acc = ToolStreamAccumulator::default();
+
+    loop {
+        let next_chunk = tokio::select! {
+            _ = cancel.cancelled() => anyhow::bail!("Cancelled"),
+            item = stream.next() => item,
+        };
+        let Some(chunk) = next_chunk else {
+            break;
+        };
+        let bytes = chunk.context("Error reading LLM tool stream chunk")?;
+        buffer.push_str(&String::from_utf8_lossy(&bytes));
+        if acc.drain_buffer(&mut buffer, &mut on_delta) {
+            break;
+        }
+    }
+
+    Ok(acc.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accumulates_reasoning_text_and_chunked_tool_calls() {
+        let mut acc = ToolStreamAccumulator::default();
+        let mut deltas = Vec::new();
+        let mut buf = String::from(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Checking file...\"}}]}\n\
+             data: {\"choices\":[{\"delta\":{\"content\":\"Let me read it.\"}}]}\n\
+             data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_abc\",\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\
+             data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"Cargo.toml\\\"}\"}}]}}]}\n\
+             data: [DONE]\n",
+        );
+
+        let done = acc.drain_buffer(&mut buf, &mut |d| deltas.push(d));
+        assert!(done);
+        assert_eq!(
+            deltas,
+            vec![
+                StreamDelta::Reasoning("Checking file...".to_string()),
+                StreamDelta::Text("Let me read it.".to_string()),
+            ]
+        );
+
+        let (content, calls) = acc.finish();
+        assert_eq!(content, "Let me read it.");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "call_abc");
+        assert_eq!(calls[0].function.name, "read_file");
+        assert_eq!(calls[0].function.arguments, "{\"path\":\"Cargo.toml\"}");
+    }
+}

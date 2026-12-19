@@ -33,7 +33,7 @@ export type ChatChunkEvent = { session_id: string, request_id: string, delta: st
 
 export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, };
 
-export type AgentEventKind = { "kind": "tool_call", tool_name: string, arguments: string, } | { "kind": "tool_result", tool_name: string, success: boolean, output: string, } | { "kind": "checkpoint_created", checkpoint_id: string, summary: string, } | { "kind": "text_delta", delta: string, } | { "kind": "done" } | { "kind": "error", message: string, };
+export type AgentEventKind = { "kind": "tool_call", tool_name: string, arguments: string, } | { "kind": "tool_result", tool_name: string, success: boolean, output: string, } | { "kind": "checkpoint_created", checkpoint_id: string, summary: string, file_path?: string, } | { "kind": "reasoning_delta", delta: string, } | { "kind": "text_delta", delta: string, } | { "kind": "done" } | { "kind": "error", message: string, };
 
 export type AgentEvent = { session_id: string, request_id: string, event: AgentEventKind, };
 

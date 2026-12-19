@@ -69,8 +69,7 @@ impl AgentRunner {
             }
 
             let response = match self
-                .llm
-                .chat_with_tools_cancellable(&params.config, &history, &tools, cancel.clone())
+                .stream_step(&params.config, &history, &tools, &cancel, &mut emit)
                 .await
             {
                 Ok(resp) => resp,
@@ -86,12 +85,6 @@ impl AgentRunner {
                     return;
                 }
             };
-
-            if !response.content.is_empty() {
-                emit(AgentEventKind::TextDelta {
-                    delta: response.content.clone(),
-                });
-            }
 
             if response.tool_calls.is_empty() {
                 emit(AgentEventKind::Done);
@@ -123,6 +116,48 @@ impl AgentRunner {
             message: format!("Agent reached max step limit ({max_steps})"),
         });
         emit(AgentEventKind::Done);
+    }
+
+    async fn stream_step<F>(
+        &self,
+        config: &tnexus_protocol::LlmConfig,
+        history: &[ChatMessage],
+        tools: &[Value],
+        cancel: &CancellationToken,
+        emit: &mut F,
+    ) -> anyhow::Result<tnexus_llm::LlmToolResponse>
+    where
+        F: FnMut(AgentEventKind) + Send,
+    {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AgentEventKind>();
+        let fut = self.llm.stream_chat_with_tools_cancellable(
+            config,
+            history,
+            tools,
+            cancel.clone(),
+            move |delta| {
+                let ev = match delta {
+                    tnexus_llm::StreamDelta::Text(d) => AgentEventKind::TextDelta { delta: d },
+                    tnexus_llm::StreamDelta::Reasoning(d) => {
+                        AgentEventKind::ReasoningDelta { delta: d }
+                    }
+                };
+                let _ = tx.send(ev);
+            },
+        );
+        tokio::pin!(fut);
+
+        loop {
+            tokio::select! {
+                Some(ev) = rx.recv() => emit(ev),
+                res = &mut fut => {
+                    while let Ok(ev) = rx.try_recv() {
+                        emit(ev);
+                    }
+                    return res;
+                }
+            }
+        }
     }
 }
 

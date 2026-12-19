@@ -29,4 +29,4 @@ Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
 | Method | Payload | Description |
 | :--- | :--- | :--- |
 | `chat/chunk` | `ChatChunkEvent` | Streaming text delta (`done: true` marks completion; `error` on failure) |
-| `agent/event` | `AgentEvent` | Tagged `kind`: `tool_call`, `tool_result`, `checkpoint_created`, `text_delta`, `done`, `error` |
+| `agent/event` | `AgentEvent` | Tagged `kind`: `tool_call`, `tool_result`, `checkpoint_created`, `reasoning_delta`, `text_delta`, `done`, `error` |

@@ -23,6 +23,13 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onRollback })
       </div>
     )}
 
+    {message.reasoning && (
+      <details className="tnexus-thinking">
+        <summary>Thinking</summary>
+        <div className="tnexus-thinking-body">{message.reasoning}</div>
+      </details>
+    )}
+
     {message.tools && message.tools.length > 0 && (
       <div className="tnexus-tools">
         {message.tools.map((t, idx) => (

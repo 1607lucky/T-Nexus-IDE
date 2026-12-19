@@ -182,10 +182,11 @@ function createSessionActions(d: ActionDeps) {
       }
     },
     addFileAttachment: (filePath: string) => {
+      const kind = filePath === 'diagnostics' ? 'diagnostics' : 'file';
       d.setAttachments((prev) =>
-        prev.some((a) => a.kind === 'file' && a.filePath === filePath)
+        prev.some((a) => a.kind === kind && a.filePath === filePath)
           ? prev
-          : [...prev, { id: `file-${Date.now()}-${filePath}`, kind: 'file', filePath }]
+          : [...prev, { id: `${kind}-${Date.now()}-${filePath}`, kind, filePath }]
       );
     },
     removeAttachment: (id: string) => {

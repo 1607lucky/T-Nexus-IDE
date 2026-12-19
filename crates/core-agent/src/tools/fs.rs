@@ -85,6 +85,7 @@ where
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
+        file_path: Some(rel.to_string()),
     });
 
     fs::write(&target, &applied.content)?;
@@ -122,6 +123,7 @@ where
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
+        file_path: Some(rel.to_string()),
     });
 
     if let Some(parent) = target.parent() {

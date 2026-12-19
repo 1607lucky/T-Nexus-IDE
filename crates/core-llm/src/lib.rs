@@ -1,7 +1,7 @@
 mod retry;
+mod stream_tools;
 
 use anyhow::{Context, Result};
-use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,6 +12,9 @@ use tracing::warn;
 use crate::retry::{
     compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
 };
+use crate::stream_tools::consume_tool_sse_stream;
+
+pub use crate::stream_tools::StreamDelta;
 
 #[derive(Debug, Serialize)]
 struct OpenAiChatRequest<'a> {
@@ -20,21 +23,6 @@ struct OpenAiChatRequest<'a> {
     stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<&'a [Value]>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenAiStreamChunk {
-    choices: Vec<OpenAiChoice>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenAiChoice {
-    delta: OpenAiDelta,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenAiDelta {
-    content: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,24 +101,12 @@ impl LlmClient {
             return Ok(());
         };
 
-        let mut stream = resp.bytes_stream();
-        let mut buffer = String::new();
-
-        loop {
-            let next_chunk = tokio::select! {
-                _ = cancel.cancelled() => return Ok(()),
-                item = stream.next() => item,
-            };
-            let Some(chunk) = next_chunk else {
-                break;
-            };
-            let bytes = chunk.context("Error reading LLM stream chunk")?;
-            buffer.push_str(&String::from_utf8_lossy(&bytes));
-            if drain_sse_buffer(&mut buffer, &mut on_delta) {
-                return Ok(());
+        let _ = consume_tool_sse_stream(resp, &cancel, |delta| {
+            if let StreamDelta::Text(text) = delta {
+                on_delta(text);
             }
-        }
-
+        })
+        .await?;
         Ok(())
     }
 
@@ -178,6 +154,37 @@ impl LlmClient {
         Ok(LlmToolResponse {
             content: first.message.content.unwrap_or_default(),
             tool_calls: first.message.tool_calls.unwrap_or_default(),
+        })
+    }
+
+    /// Streaming chat completion with Tool Calling & reasoning_content support for Agent mode.
+    pub async fn stream_chat_with_tools_cancellable<F>(
+        &self,
+        config: &LlmConfig,
+        messages: &[ChatMessage],
+        tools: &[Value],
+        cancel: CancellationToken,
+        on_delta: F,
+    ) -> Result<LlmToolResponse>
+    where
+        F: FnMut(StreamDelta) + Send,
+    {
+        if cancel.is_cancelled() {
+            anyhow::bail!("Cancelled");
+        }
+
+        let tools_opt = if tools.is_empty() { None } else { Some(tools) };
+        let resp = self
+            .send_chat_request(config, messages, true, tools_opt, &cancel)
+            .await?;
+        let Some(resp) = resp else {
+            anyhow::bail!("Cancelled");
+        };
+
+        let (content, tool_calls) = consume_tool_sse_stream(resp, &cancel, on_delta).await?;
+        Ok(LlmToolResponse {
+            content,
+            tool_calls,
         })
     }
 
@@ -235,36 +242,4 @@ impl LlmClient {
 
         anyhow::bail!("LLM request exhausted retries")
     }
-}
-
-fn drain_sse_buffer<F>(buffer: &mut String, on_delta: &mut F) -> bool
-where
-    F: FnMut(String),
-{
-    while let Some(newline_idx) = buffer.find('\n') {
-        let line = buffer[..newline_idx].trim().to_string();
-        buffer.drain(..=newline_idx);
-
-        if line.is_empty() || !line.starts_with("data:") {
-            continue;
-        }
-
-        let data = line.trim_start_matches("data:").trim();
-        if data == "[DONE]" {
-            return true;
-        }
-
-        if let Ok(parsed) = serde_json::from_str::<OpenAiStreamChunk>(data) {
-            if let Some(content) = parsed
-                .choices
-                .first()
-                .and_then(|c| c.delta.content.as_ref())
-            {
-                if !content.is_empty() {
-                    on_delta(content.clone());
-                }
-            }
-        }
-    }
-    false
 }

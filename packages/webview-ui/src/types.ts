@@ -8,12 +8,13 @@ export interface ToolTrace {
 export interface CheckpointBadge {
   checkpointId: string;
   summary: string;
+  filePath?: string;
   restored?: boolean;
 }
 
 export interface ContextAttachment {
   id: string;
-  kind: 'snippet' | 'file';
+  kind: 'snippet' | 'file' | 'diagnostics';
   filePath: string;
   languageId?: string;
   startLine?: number;
@@ -25,6 +26,7 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  reasoning?: string;
   streaming?: boolean;
   error?: string;
   tools?: ToolTrace[];

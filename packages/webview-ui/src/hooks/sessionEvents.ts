@@ -92,9 +92,15 @@ function applyAgentEvent(msg: ChatMessage, ev: AgentEventKind): ChatMessage {
         ...msg,
         checkpoints: [
           ...(msg.checkpoints || []),
-          { checkpointId: ev.checkpoint_id, summary: ev.summary },
+          {
+            checkpointId: ev.checkpoint_id,
+            summary: ev.summary,
+            filePath: ev.file_path,
+          },
         ],
       };
+    case 'reasoning_delta':
+      return { ...msg, reasoning: (msg.reasoning || '') + ev.delta };
     case 'text_delta':
       return { ...msg, content: msg.content + ev.delta };
     case 'error':
