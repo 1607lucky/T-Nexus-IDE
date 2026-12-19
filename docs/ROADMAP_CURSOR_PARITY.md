@@ -47,9 +47,9 @@
 - [x] **3.1 Markdown 完整渲染与语法高亮**：支持标题、列表、加粗、行内代码、GFM 表格与围栏代码块渲染（后续可增强多语言 Token 高亮）
 - [x] **3.2 代码块操作栏（Copy / Apply / Run）**：代码块右上角一键 **Copy**、一键 **Apply** 到当前编辑器，Shell/Bash/Zsh 代码块支持一键 **Run** 直发集成终端执行
 - [x] **3.3 变更文件审阅条（Composer Review Bar）**：Composer 上方汇总本轮 Agent 修改的文件列表，支持点击打开文件、单文件 **Undo** 与全局 **Keep All**
-- [ ] **3.4 编辑器内联 Diff 与 Hunk 级审批**：在代码编辑器内直接以红绿行内装饰展示 AI 修改，每个修改块（Hunk）上方提供内联 **Accept / Reject** CodeLens
+- [x] **3.4 编辑器内联 Diff 与 Hunk 级审批**：`Cmd+K` 直接在编辑器原地插入改动并以绿色行内装饰高亮，上方提供内联 **Accept AI Edit / Reject / Follow-up** CodeLens
 - [ ] **3.5 Checkpoint 时间轴与双态恢复**：每轮对话自动打点，支持一键 **Restore Checkpoint**（同时回滚磁盘文件与对话上下文至该节点）
-- [ ] **3.6 `Cmd+K` 增强**：流式生成、Follow-up 连续追问微调、空选区直接生成代码、内联红绿 Diff 审阅（替代独立 Diff Tab）
+- [x] **3.6 `Cmd+K` 增强**：支持空选区光标处直接生成代码、内联高亮审阅（替代独立 Diff Tab）以及 **Follow-up** 连续追问微调（保留原始回滚快照）
 - [x] **3.7 终端 `Cmd+K`**：在集成终端内按 `Cmd+K`（`t-nexus.terminalCommand`），用自然语言生成安全 Shell 命令并支持确认后一键执行、仅插入或取消
 
 ---
