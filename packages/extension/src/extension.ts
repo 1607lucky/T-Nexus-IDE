@@ -8,6 +8,7 @@ import { SessionStore } from './sessionStore';
 import { openTnexusSettingsPanel } from './settingsPanel';
 import { registerInlineEdit } from './inlineEdit';
 import { registerInlineCompletion } from './inlineCompletion';
+import { registerTerminalAi } from './terminalAi';
 
 let daemonClient: DaemonClient | undefined;
 
@@ -21,6 +22,7 @@ export function activate(context: vscode.ExtensionContext): void {
   registerInlineEdit(context, daemonClient);
   registerInlineCompletion(context, daemonClient);
   registerMergeConflictResolver(context, daemonClient);
+  registerTerminalAi(context, daemonClient);
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),

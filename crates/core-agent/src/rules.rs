@@ -7,7 +7,7 @@ const MAX_RULES_BYTES: usize = 12_000;
 /// and `.cursor/rules/*.mdc` in deterministic order, bounded to `MAX_RULES_BYTES`.
 pub fn load_workspace_rules(workspace_root: &Path) -> String {
     let mut files: Vec<PathBuf> = Vec::new();
-    for root_file in ["AGENTS.md", "CLAUDE.md"] {
+    for root_file in ["AGENTS.md", "CLAUDE.md", ".t-nexus/memories.md"] {
         let p = workspace_root.join(root_file);
         if p.is_file() {
             files.push(p);
@@ -99,12 +99,15 @@ mod tests {
             "Keep functions small.",
         )
         .expect("write tnexus rule");
+        fs::write(dir.join(".t-nexus/memories.md"), "Prefer pnpm over yarn.")
+            .expect("write memories");
         fs::write(dir.join(".cursor/rules/rust.mdc"), "No unwrap in prod.")
             .expect("write cursor rule");
 
         let rules = load_workspace_rules(&dir);
         assert!(rules.contains("Always run verify."));
         assert!(rules.contains("Keep functions small."));
+        assert!(rules.contains("Prefer pnpm over yarn."));
         assert!(rules.contains("No unwrap in prod."));
 
         let _ = fs::remove_dir_all(&dir);

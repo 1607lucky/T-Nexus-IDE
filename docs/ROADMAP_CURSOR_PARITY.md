@@ -50,7 +50,7 @@
 - [ ] **3.4 编辑器内联 Diff 与 Hunk 级审批**：在代码编辑器内直接以红绿行内装饰展示 AI 修改，每个修改块（Hunk）上方提供内联 **Accept / Reject** CodeLens
 - [ ] **3.5 Checkpoint 时间轴与双态恢复**：每轮对话自动打点，支持一键 **Restore Checkpoint**（同时回滚磁盘文件与对话上下文至该节点）
 - [ ] **3.6 `Cmd+K` 增强**：流式生成、Follow-up 连续追问微调、空选区直接生成代码、内联红绿 Diff 审阅（替代独立 Diff Tab）
-- [ ] **3.7 终端 `Cmd+K`**：在集成终端内按 `Cmd+K`，用自然语言生成 Shell 命令并支持 `Enter` 直接执行或 `Esc` 取消
+- [x] **3.7 终端 `Cmd+K`**：在集成终端内按 `Cmd+K`（`t-nexus.terminalCommand`），用自然语言生成安全 Shell 命令并支持确认后一键执行、仅插入或取消
 
 ---
 
@@ -86,7 +86,7 @@
 ## 7. 规则、长期记忆、自定义指令与 MCP 完整生态
 
 - [x] **7.1 Rules 系统**：自动加载 `AGENTS.md`、`CLAUDE.md`、`.t-nexus/rules/*.md` 与 `.cursor/rules/*.mdc` 并注入 Agent System Prompt（上限 12KB 安全截断）
-- [ ] **7.2 Memories（长期记忆）**：跨会话自动/手动记录用户习惯、项目架构决策与历史纠偏，支持在设置页查看/编辑/删除
+- [x] **7.2 Memories（长期记忆）**：支持在 `.t-nexus/memories.md` 持久化记录用户习惯与项目决策，自动注入 Agent System Prompt 并在 T-Nexus Settings 提供一键编辑入口
 - [x] **7.3 Slash Commands（自定义斜杠命令）**：内置 `/review`、`/test`、`/fix`、`/explain`，并自动加载工作区 `.t-nexus/commands/*.md` 自定义斜杠命令
 - [ ] **7.4 Notepads**：内置可编辑的上下文备忘录，支持在多个会话间复用需求文档与设计片段
 - [ ] **7.5 MCP 完整协议支持**：在现有 Stdio Tools 基础上补齐 **Streamable HTTP / SSE 远程 MCP Server**、**Resources**、**Prompts**、自定义 Headers / OAuth 鉴权、长连接复用与断线重连

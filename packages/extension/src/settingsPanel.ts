@@ -88,6 +88,11 @@ async function handleSettingsAction(
       '.t-nexus/rules/project.md',
       '# Project Rules\n\n- Follow repository coding conventions.\n'
     );
+  } else if (msg.type === 'openMemories') {
+    await openOrCreateWorkspaceFile(
+      '.t-nexus/memories.md',
+      '# Workspace Memories\n\n- Record persistent architecture decisions, conventions, and preferences here.\n'
+    );
   } else if (msg.type === 'openVscode') {
     await vscode.commands.executeCommand('workbench.action.openSettings');
   }
@@ -153,6 +158,7 @@ function renderSettingsHtml(): string {
     <div class="row">
       <button class="sec" id="openMcp">Configure MCP (.t-nexus/mcp.json)</button>
       <button class="sec" id="openRule">Edit Workspace Rules (.t-nexus/rules/)</button>
+      <button class="sec" id="openMemories">Edit Memories (.t-nexus/memories.md)</button>
       <button class="sec" id="openVscode">Open VS Code Settings</button>
     </div>
   </section>
@@ -199,5 +205,6 @@ function renderSettingsScript(): string {
   }});
   $('openMcp').onclick = () => vscode.postMessage({ type: 'openMcp' });
   $('openRule').onclick = () => vscode.postMessage({ type: 'openRule' });
+  $('openMemories').onclick = () => vscode.postMessage({ type: 'openMemories' });
   $('openVscode').onclick = () => vscode.postMessage({ type: 'openVscode' });`;
 }

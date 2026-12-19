@@ -57,6 +57,10 @@
         "title": "T-Nexus IDE: Inline Edit (Cmd+K)"
       },
       {
+        "command": "t-nexus.terminalCommand",
+        "title": "T-Nexus IDE: Terminal AI Command (Cmd+K)"
+      },
+      {
         "command": "t-nexus.generateCommitMessage",
         "title": "T-Nexus IDE: Generate Commit Message",
         "icon": "$(sparkle)"
@@ -120,6 +124,12 @@
         "key": "ctrl+k",
         "mac": "cmd+k",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "t-nexus.terminalCommand",
+        "key": "ctrl+k",
+        "mac": "cmd+k",
+        "when": "terminalFocus"
       }
     ],
     "configuration": {
