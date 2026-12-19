@@ -85,8 +85,58 @@ fn hash_bucket(bytes: &[u8]) -> usize {
     (h as usize) % EMBED_DIM
 }
 
+pub fn rerank_with_embeddings(
+    query_vec: &[f32],
+    doc_vecs: &[Vec<f32>],
+    bm25_hits: Vec<SearchHit>,
+    top_k: usize,
+) -> Vec<SearchHit> {
+    if bm25_hits.len() <= 1 || doc_vecs.len() != bm25_hits.len() || top_k == 0 {
+        return bm25_hits.into_iter().take(top_k).collect();
+    }
+    let mut scored: Vec<(usize, f32)> = doc_vecs
+        .iter()
+        .enumerate()
+        .map(|(i, dv)| (i, cosine_slice(query_vec, dv)))
+        .collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    let mut ranks = vec![(bm25_hits.len(), 0.0f32); bm25_hits.len()];
+    for (rank, (orig_idx, sim)) in scored.iter().enumerate() {
+        ranks[*orig_idx] = (rank + 1, *sim);
+    }
+
+    let mut fused: Vec<(f32, SearchHit)> = bm25_hits
+        .into_iter()
+        .enumerate()
+        .map(|(idx, mut hit)| {
+            let bm25_rank = (idx + 1) as f32;
+            let (vec_rank, sim) = ranks[idx];
+            let rrf = (1.0 / (RRF_K + bm25_rank)) + (1.0 / (RRF_K + vec_rank as f32)) + 0.02 * sim;
+            hit.score = rrf;
+            (rrf, hit)
+        })
+        .collect();
+    fused.sort_by(|a, b| b.0.total_cmp(&a.0));
+    fused.into_iter().take(top_k).map(|(_, h)| h).collect()
+}
+
 fn cosine(a: &[f32; EMBED_DIM], b: &[f32; EMBED_DIM]) -> f32 {
     a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
+}
+
+fn cosine_slice(a: &[f32], b: &[f32]) -> f32 {
+    if a.is_empty() || a.len() != b.len() {
+        return 0.0;
+    }
+    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    let na: f32 = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let nb: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if na > 0.0 && nb > 0.0 {
+        dot / (na * nb)
+    } else {
+        0.0
+    }
 }
 
 #[cfg(test)]

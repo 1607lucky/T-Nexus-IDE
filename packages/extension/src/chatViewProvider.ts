@@ -38,6 +38,7 @@ interface IncomingWebviewMessage {
     attachments?: SelectionSnippet[];
     useCodebaseContext?: boolean;
     planOnly?: boolean;
+    debugMode?: boolean;
     autoRun?: boolean;
     approvalId?: string;
     approved?: boolean;
@@ -182,8 +183,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     workspaceRoot: string | null,
     payload: IncomingWebviewMessage['payload']
   ): Promise<void> {
-    const sessionId = payload?.sessionId ?? '';
-    const requestId = payload?.requestId ?? '';
+    const p = payload ?? {};
+    const sessionId = p.sessionId ?? '';
+    const requestId = p.requestId ?? '';
     if (!workspaceRoot) {
       this.emitAgentError(
         webview,
@@ -196,8 +198,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     try {
       const messages = await prependAttachments(
         workspaceRoot,
-        payload?.messages ?? [],
-        payload?.attachments ?? []
+        p.messages ?? [],
+        p.attachments ?? []
       );
       const defaultAutoRun = vscode.workspace
         .getConfiguration('tnexus')
@@ -210,8 +212,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         messages,
         config: getLlmConfig(),
         max_steps: 12,
-        plan_only: Boolean(payload?.planOnly),
-        auto_run: payload?.autoRun ?? defaultAutoRun,
+        plan_only: Boolean(p.planOnly),
+        debug_mode: Boolean(p.debugMode),
+        auto_run: p.autoRun ?? defaultAutoRun,
       };
       await this.daemon.request<AcceptedRequestResult>('agent/run', params);
     } catch (err) {

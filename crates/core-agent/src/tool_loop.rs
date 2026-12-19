@@ -11,6 +11,7 @@ use crate::diagnostics::DiagnosticsRegistry;
 use crate::mcp::McpToolManager;
 use crate::tools::execute_tool;
 use crate::tools::subagent::run_research_subagent;
+use crate::tools::system::search_codebase_semantic;
 
 pub struct ToolContext<'a> {
     pub workspace_roots: &'a [PathBuf],
@@ -54,6 +55,15 @@ where
         {
             anyhow::bail!(reason);
         }
+    }
+    if tool_name == "search_codebase" {
+        return search_codebase_semantic(
+            ctx.workspace_roots,
+            parsed_args,
+            Some(ctx.llm),
+            Some(ctx.config),
+        )
+        .await;
     }
     if tool_name == "delegate_subagent" {
         return run_research_subagent(

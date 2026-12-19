@@ -219,13 +219,14 @@ function dispatchPrompt(
   const serialized = history
     .filter((m) => !(m.role === 'assistant' && !m.content.trim() && m.error))
     .map((m) => ({ role: m.role, content: m.content, ...(m.images ? { images: m.images } : {}) }));
-  if (mode === 'agent' || mode === 'plan') {
+  if (mode === 'agent' || mode === 'plan' || mode === 'debug') {
     postToExtension('agent/run', {
       sessionId,
       requestId,
       messages: serialized,
       attachments,
       planOnly: mode === 'plan',
+      debugMode: mode === 'debug',
       autoRun,
     });
   } else {

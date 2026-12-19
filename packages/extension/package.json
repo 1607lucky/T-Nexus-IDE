@@ -201,6 +201,11 @@
           "default": "",
           "description": "Optional backup model used automatically when the primary model fails or is rate-limited."
         },
+        "tnexus.index.embeddingModel": {
+          "type": "string",
+          "default": "",
+          "description": "Optional OpenAI/Ollama-compatible embedding model (e.g. text-embedding-3-small, nomic-embed-text) for API dense semantic reranking. Leave blank for zero-dependency offline hybrid search."
+        },
         "tnexus.llm.models": {
           "type": "array",
           "items": {

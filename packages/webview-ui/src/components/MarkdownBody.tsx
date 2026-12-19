@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { postToExtension } from '../services/vscode';
+import { HighlightedCode } from './codeHighlight';
 
 interface MarkdownBodyProps {
   content: string;
@@ -61,7 +62,7 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
         </div>
       </div>
       <pre className="tnexus-code-pre">
-        <code>{code}</code>
+        <HighlightedCode language={language} code={code} />
       </pre>
     </div>
   );

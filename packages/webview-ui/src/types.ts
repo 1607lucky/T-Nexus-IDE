@@ -54,7 +54,7 @@ export interface ChatMessage {
   images?: string[];
 }
 
-export type SessionMode = 'agent' | 'plan' | 'chat';
+export type SessionMode = 'agent' | 'plan' | 'debug' | 'chat';
 
 export interface SavedSessionSummary {
   id: string;

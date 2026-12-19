@@ -1,14 +1,27 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use tnexus_agent::AgentRunner;
+use tnexus_agent::{mcp::status::probe_workspace_mcp, AgentRunner};
 use tnexus_checkpoint::CheckpointManager;
 use tnexus_protocol::{
     AcceptedRequestResult, AgentEvent, AgentRunParams, CheckpointListParams,
-    CheckpointRestoreParams, CheckpointRestoreResult, RpcRequest,
+    CheckpointRestoreParams, CheckpointRestoreResult, McpStatusParams, McpStatusResult, RpcRequest,
 };
 
 use crate::cancel::CancellationRegistry;
 use crate::rpc::{send_err, send_notification, send_ok, Outbox};
+
+pub async fn handle_mcp_status(req: RpcRequest, tx: Outbox) {
+    let params: McpStatusParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+    let root = PathBuf::from(params.workspace_root);
+    let servers = probe_workspace_mcp(&root).await;
+    send_ok(&tx, req.id, &McpStatusResult { servers });
+}
 
 pub fn handle_checkpoint_list(req: RpcRequest, tx: Outbox) {
     let params: CheckpointListParams = match serde_json::from_value(req.params) {

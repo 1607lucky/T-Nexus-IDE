@@ -109,6 +109,7 @@ const ComposerBar: React.FC<ComposerBarProps> = (p) => (
       >
         <option value="agent">Agent</option>
         <option value="plan">Plan</option>
+        <option value="debug">Debug</option>
         <option value="chat">Chat</option>
       </select>
       {p.models.length > 0 && (
@@ -126,7 +127,7 @@ const ComposerBar: React.FC<ComposerBarProps> = (p) => (
           ))}
         </select>
       )}
-      {p.mode === 'agent' && (
+      {(p.mode === 'agent' || p.mode === 'debug') && (
         <label className="tnexus-toggle" title="Auto-run safe shell commands without confirmation">
           <input
             type="checkbox"

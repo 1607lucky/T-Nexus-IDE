@@ -770,3 +770,29 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.tnexus-tok-keyword {
+  color: var(--vscode-debugTokenExpression-name, #c586c0);
+  font-weight: 500;
+}
+
+.tnexus-tok-string {
+  color: var(--vscode-debugTokenExpression-string, #ce9178);
+}
+
+.tnexus-tok-number {
+  color: var(--vscode-debugTokenExpression-number, #b5cea8);
+}
+
+.tnexus-tok-comment {
+  color: var(--vscode-descriptionForeground, #6a9955);
+  font-style: italic;
+}
+
+.tnexus-tok-type {
+  color: var(--vscode-symbolIcon-classForeground, #4ec9b0);
+}
+
+.tnexus-tok-fn {
+  color: var(--vscode-symbolIcon-functionForeground, #dcdcaa);
+}

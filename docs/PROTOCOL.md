@@ -15,9 +15,10 @@ Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
 | `index/build` | `IndexBuildParams` | `IndexStats` | Incremental `blake3` + Tantivy index update |
 | `index/search` | `IndexSearchParams` | `IndexSearchResult` | BM25 search across symbol, path, content |
 | `chat/send` | `ChatSendParams` | `{ accepted, request_id }` | Streams deltas via `chat/chunk` notifications |
-| `agent/run` | `AgentRunParams` | `{ accepted, request_id }` | Streams lifecycle via `agent/event` notifications |
+| `agent/run` | `AgentRunParams` | `{ accepted, request_id }` | Streams lifecycle via `agent/event` notifications (`plan_only`, `debug_mode`, `auto_run`) |
 | `agent/approve` | `AgentApprovalParams` | `AgentApprovalResult` | Resolves a pending command approval request by `approval_id` |
 | `agent/diagnostics` | `AgentDiagnosticsParams` | `AgentDiagnosticsResult` | Returns post-edit LSP diagnostics for a pending `diagnostics_requested` event |
+| `mcp/status` | `McpStatusParams` | `McpStatusResult` | Probes configured stdio & HTTP/SSE MCP servers and reports live connectivity + tool counts |
 | `request/cancel` | `RequestCancelParams` | `RequestCancelResult` | Cancels an active `chat/send` or `agent/run` request by `request_id` |
 | `checkpoint/list` | `CheckpointListParams` | `CheckpointSummary[]` | Lists shadow snapshots newest-first |
 | `checkpoint/restore` | `CheckpointRestoreParams` | `{ checkpoint_id, restored_files }` | Restores files to pre-edit state |

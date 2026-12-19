@@ -175,6 +175,7 @@ fn write_tool_definitions() -> Vec<Value> {
                     "type": "object",
                     "properties": {
                         "command": { "type": "string", "description": "Shell command to execute" },
+                        "stdin_input": { "type": "string", "description": "Optional text to pipe into stdin for interactive prompts (e.g. 'y\\n')" },
                         "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 60)" }
                     },
                     "required": ["command"]

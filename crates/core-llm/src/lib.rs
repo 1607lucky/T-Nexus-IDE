@@ -1,5 +1,6 @@
 mod anthropic;
 mod anthropic_sse;
+mod embeddings;
 mod openai_payload;
 mod redact;
 mod retry;
@@ -46,6 +47,10 @@ impl LlmClient {
         Self {
             http: Client::new(),
         }
+    }
+
+    pub async fn embed_texts(&self, config: &LlmConfig, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        embeddings::fetch_embeddings(&self.http, config, texts).await
     }
 
     pub async fn stream_chat<F>(

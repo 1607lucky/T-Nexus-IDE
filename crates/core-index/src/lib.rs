@@ -4,6 +4,8 @@ mod hybrid;
 mod manifest;
 mod schema;
 
+pub use hybrid::rerank_with_embeddings;
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};

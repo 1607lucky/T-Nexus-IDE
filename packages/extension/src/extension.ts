@@ -9,6 +9,7 @@ import { SessionStore } from './sessionStore';
 import { openTnexusSettingsPanel } from './settingsPanel';
 import { registerInlineEdit } from './inlineEdit';
 import { registerInlineCompletion } from './inlineCompletion';
+import { initSettingsPanel } from './settingsPanel';
 import { registerTerminalAi } from './terminalAi';
 import { getLastFailedTerminalCommand, registerTerminalHistoryTracker } from './terminalHistory';
 import { registerWelcomeAndUpdates } from './welcomePanel';
@@ -20,6 +21,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('T-Nexus IDE');
   daemonClient = new DaemonClient(context.extensionPath, output);
   daemonClient.start();
+  initSettingsPanel(daemonClient);
 
   const sessions = new SessionStore(context.workspaceState);
   const chatProvider = new ChatViewProvider(context.extensionUri, daemonClient, sessions);

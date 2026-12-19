@@ -17,7 +17,7 @@
 
 ## 1. 对话模式与 Agent 编排（Chat / Agent / Plan / Debug）
 
-- [x] **1.1 多模式切换**：支持 **Agent**（自主读写执行）、**Plan**（只读规划模式，仅暴露 `search_codebase`/`read_file`）、**Chat**（只读问答）；Debug 模式待补
+- [x] **1.1 多模式切换**：完整支持 **Agent**（自主读写执行）、**Plan**（只读架构规划）、**Debug**（科学假设验证与日志插桩定位根因模式）与 **Chat**（只读问答）四模式切换
 - [x] **1.2 Agent 实时流式推理**：`core-llm` 支持带 `tools` 的 SSE 流式解析，边生成边流式输出文本与工具参数（消除整轮等待）
 - [x] **1.3 Reasoning / Thinking 折叠展示**：兼容 DeepSeek-R1 / Claude / OpenAI 推理模型的 `reasoning_content` / thinking 区块折叠渲染
 - [x] **1.4 上下文窗口监控与压缩**：Composer 底部实时显示估算 Token 占用（`~N tok`），Rust `core-agent` 自动对历史冗长工具输出做本地上下文预算裁剪，Header 提供一键 **Compact** 摘要压缩
@@ -44,7 +44,7 @@
 
 ## 3. 代码渲染、Diff 审阅、Checkpoint 与 `Cmd+K`
 
-- [x] **3.1 Markdown 完整渲染与语法高亮**：支持标题、列表、加粗、行内代码、GFM 表格与围栏代码块渲染（后续可增强多语言 Token 高亮）
+- [x] **3.1 Markdown 完整渲染与语法高亮**：支持标题、列表、加粗、行内代码、GFM 表格、围栏代码块与多语言词法 Token 语法高亮（`codeHighlight.tsx`，原生适配 VS Code 主题变量）
 - [x] **3.2 代码块操作栏（Copy / Apply / Run）**：代码块右上角一键 **Copy**、一键 **Apply** 到当前编辑器，Shell/Bash/Zsh 代码块支持一键 **Run** 直发集成终端执行
 - [x] **3.3 变更文件审阅条（Composer Review Bar）**：Composer 上方汇总本轮 Agent 修改的文件列表，支持点击打开文件、单文件 **Undo** 与全局 **Keep All**
 - [x] **3.4 编辑器内联 Diff 与 Hunk 级审批**：`Cmd+K` 直接在编辑器原地插入改动并以绿色行内装饰高亮，上方提供内联 **Accept AI Edit / Reject / Follow-up** CodeLens
@@ -65,7 +65,7 @@
 
 ## 5. 终端执行、LSP 自愈与安全审批
 
-- [x] **5.1 交互式 PTY 与终端输出净化**：`core-pty` 支持 ANSI 彩色控制码自动剥离、本地监听端口检测（`localhost`/`127.0.0.1`/`0.0.0.0`）、可取消超时管理与有界输出截断
+- [x] **5.1 交互式 PTY 与终端输出净化**：`core-pty` 支持交互式 `stdin_input` 管道输入（应对交互提示）、ANSI 彩色控制码自动剥离、本地监听端口检测（`localhost`/`127.0.0.1`/`0.0.0.0`）、可取消超时管理与有界输出截断
 - [x] **5.2 高危操作人工审批（Human-in-the-Loop）**：执行 `run_command` 前弹出确认卡片（**Run / Reject**）并通过 `agent/approve` RPC 恢复执行
 - [x] **5.3 Auto-run（Yolo）与命令黑白名单**：Composer 提供 `Auto` 自动执行开关，且内置高危命令黑名单（`rm -rf`、`sudo`、`git push --force`、`git reset --hard` 等）强制拦截审批
 - [x] **5.4 LSP 诊断自动闭环**：Agent 每次 `edit_file` / `write_file` 后自动发出 `diagnostics_requested`，扩展层采集 `vscode.languages.getDiagnostics()` 并通过 `agent/diagnostics` RPC 回传，注入工具输出驱动 Agent 自愈修复
@@ -78,7 +78,7 @@
 
 - [x] **6.1 实时文件监听自动增量索引**：保存文件时防抖（1.5s）自动触发后台 `blake3` + Tantivy 增量索引并实时刷新状态栏统计
 - [x] **6.2 AST 语义结构分块**：新增 `ast_chunker.rs` 支持 Rust / TS / JS / Go / Python / Java / C / C++ 平衡括号与缩进作用域级精准函数/类/结构体分块
-- [x] **6.3 向量语义索引与混合检索（Hybrid Search）**：新增 `hybrid.rs` 内嵌 256 维字符三元组 + 标识符词干余弦向量与 Tantivy BM25 通过 RRF（Reciprocal Rank Fusion）融合重排（零外部向量库）
+- [x] **6.3 向量语义索引与混合检索（Hybrid Search）**：内置零依赖 256 维三元组/词干向量 + Tantivy BM25 RRF 混合重排，并支持可选 OpenAI/Ollama 兼容 `/embeddings` API 稠密语义向量重排（`tnexus.index.embeddingModel`）
 - [x] **6.4 多根工作区（Multi-root Workspace）支持**：自动感知并索引所有打开的工作区文件夹，`list_dir` / `grep_search` / `search_codebase` / `read_file` / `edit_file` / `write_file` 与 `<ide_state>` 均完整支持多根工作区路由与文件夹前缀标识
 
 ---
@@ -130,6 +130,6 @@
 - [x] **11.3 配置一键迁移**：提供 `t-nexus.migrateFromCursor` 命令与设置页一键按钮，从 `~/.cursor/` 导入 `mcp.json` 与 `rules/` 到 `~/.t-nexus/`（零污染项目仓库）
 - [x] **11.4 独立壳层固化与品牌化**：
   - [x] 将 `t-nexus-vscode` 的 `viewsExtensionPoint.ts`（`auxiliarybar` 右侧栏支持）补丁固化进 `scripts/setup-vscode-fork.sh`（`scripts/patch-vscode-auxiliarybar.mjs`）
-  - [x] 专属 `T-Nexus IDE` 品牌图标（`branding/icon.svg`）与 Welcome 引导页（`t-nexus.openWelcome`）
+  - [x] 专属 `T-Nexus IDE` 品牌图标（`branding/icon.svg` + `branding/icon.icns` macOS Dock 图标）与 Welcome 引导页（`t-nexus.openWelcome`）
   - [x] 支持「Install `t-nexus` command in PATH」命令行启动器（命令面板 `t-nexus.installCli`）
 - [x] **11.5 多平台安装包与自动更新**：新增 `.github/workflows/release.yml` 多平台发布流水线、`scripts/package-dmg.sh` macOS `.dmg` 打包脚本与 `t-nexus.checkUpdates` 版本更新检查

@@ -17,6 +17,8 @@ pub struct AgentRunParams {
     pub max_steps: usize,
     #[serde(default)]
     pub plan_only: bool,
+    #[serde(default)]
+    pub debug_mode: bool,
     #[serde(default = "default_auto_run")]
     pub auto_run: bool,
 }
@@ -134,4 +136,30 @@ pub struct CheckpointSummary {
     pub files: Vec<String>,
     #[ts(type = "number")]
     pub created_at_ms: u64,
+}
+
+/// Params for `mcp/status`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct McpStatusParams {
+    pub workspace_root: String,
+}
+
+/// Live status of a configured MCP server
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct McpServerStatus {
+    pub name: String,
+    pub transport: String,
+    pub disabled: bool,
+    pub connected: bool,
+    pub tool_count: usize,
+    pub tools: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<String>,
+}
+
+/// Result for `mcp/status`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct McpStatusResult {
+    pub servers: Vec<McpServerStatus>,
 }

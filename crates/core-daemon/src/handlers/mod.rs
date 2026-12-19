@@ -42,6 +42,7 @@ pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
         "index/search" => index::handle_search(req, tx).await,
         "checkpoint/list" => agent::handle_checkpoint_list(req, tx),
         "checkpoint/restore" => agent::handle_checkpoint_restore(req, tx),
+        "mcp/status" => agent::handle_mcp_status(req, tx).await,
         "agent/run" => {
             agent::handle_run(
                 req,

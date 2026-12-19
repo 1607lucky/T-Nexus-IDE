@@ -17,7 +17,7 @@ export type RequestCancelParams = { request_id: string, };
 
 export type RequestCancelResult = { request_id: string, cancelled: boolean, };
 
-export type LlmConfig = { base_url: string, api_key: string, model: string, proxy_url?: string, extra_headers?: { [key in string]?: string }, fallback_model?: string, };
+export type LlmConfig = { base_url: string, api_key: string, model: string, proxy_url?: string, extra_headers?: { [key in string]?: string }, fallback_model?: string, embedding_model?: string, };
 
 export type ChatRole = "system" | "user" | "assistant" | "tool";
 
@@ -31,7 +31,7 @@ export type ChatSendParams = { session_id: string, request_id: string, messages:
 
 export type ChatChunkEvent = { session_id: string, request_id: string, delta: string, done: boolean, error?: string, };
 
-export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, workspace_roots: Array<string>, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, plan_only: boolean, auto_run: boolean, };
+export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, workspace_roots: Array<string>, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, plan_only: boolean, debug_mode: boolean, auto_run: boolean, };
 
 export type AgentApprovalParams = { approval_id: string, approved: boolean, };
 
@@ -72,4 +72,10 @@ export type InlineEditResult = { replacement: string, };
 export type InlineCompletionParams = { file_path: string, language_id: string, prefix: string, suffix: string, config: LlmConfig, };
 
 export type InlineCompletionResult = { completion: string, };
+
+export type McpStatusParams = { workspace_root: string, };
+
+export type McpServerStatus = { name: string, transport: string, disabled: boolean, connected: boolean, tool_count: number, tools: Array<string>, error?: string, };
+
+export type McpStatusResult = { servers: Array<McpServerStatus>, };
 

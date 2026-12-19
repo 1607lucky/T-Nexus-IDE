@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -46,14 +46,32 @@ pub async fn run_workspace_command_cancellable(
     timeout_secs: u64,
     cancel: CancellationToken,
 ) -> Result<CommandResult> {
+    run_workspace_command_with_input(workspace_root, command, None, timeout_secs, cancel).await
+}
+
+pub async fn run_workspace_command_with_input(
+    workspace_root: &Path,
+    command: &str,
+    stdin_input: Option<&str>,
+    timeout_secs: u64,
+    cancel: CancellationToken,
+) -> Result<CommandResult> {
     if cancel.is_cancelled() {
         return Ok(cancelled_result());
     }
 
-    let mut cmd = build_shell_command(workspace_root, command);
+    let mut cmd = build_shell_command(workspace_root, command, stdin_input.is_some());
     let mut child = cmd
         .spawn()
         .with_context(|| format!("Failed to execute command: {command}"))?;
+
+    if let (Some(input), Some(mut stdin)) = (stdin_input, child.stdin.take()) {
+        let data = input.as_bytes().to_vec();
+        tokio::spawn(async move {
+            let _ = stdin.write_all(&data).await;
+            let _ = stdin.shutdown().await;
+        });
+    }
 
     let stdout_task = child.stdout.take().map(spawn_pipe_reader);
     let stderr_task = child.stderr.take().map(spawn_pipe_reader);
@@ -92,7 +110,7 @@ pub async fn run_workspace_command_cancellable(
     }
 }
 
-fn build_shell_command(workspace_root: &Path, command: &str) -> Command {
+fn build_shell_command(workspace_root: &Path, command: &str, with_stdin: bool) -> Command {
     let mut cmd = if cfg!(target_os = "windows") {
         let mut c = Command::new("cmd");
         c.args(["/C", command]);
@@ -104,6 +122,11 @@ fn build_shell_command(workspace_root: &Path, command: &str) -> Command {
     };
 
     cmd.current_dir(workspace_root)
+        .stdin(if with_stdin {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -217,5 +240,24 @@ mod tests {
         assert!(res.cancelled);
         assert!(!res.timed_out);
         assert!(start.elapsed() < Duration::from_secs(3));
+    }
+
+    #[tokio::test]
+    async fn pipes_interactive_stdin_to_child_process() {
+        if cfg!(target_os = "windows") {
+            return;
+        }
+        let dir = std::env::temp_dir();
+        let res = run_workspace_command_with_input(
+            &dir,
+            "read answer; echo \"reply:$answer\"",
+            Some("yes-tnexus\n"),
+            10,
+            CancellationToken::new(),
+        )
+        .await
+        .expect("interactive command should run");
+        assert_eq!(res.exit_code, 0);
+        assert!(res.output.contains("reply:yes-tnexus"));
     }
 }

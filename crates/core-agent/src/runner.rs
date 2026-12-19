@@ -12,7 +12,7 @@ use crate::context_budget::prune_history_for_budget;
 use crate::diagnostics::DiagnosticsRegistry;
 use crate::mcp::McpToolManager;
 use crate::mock::run_mock_agent;
-use crate::prompts::{AGENT_SYSTEM_PROMPT, PLAN_MODE_SYSTEM_PROMPT};
+use crate::prompts::{AGENT_SYSTEM_PROMPT, DEBUG_MODE_SYSTEM_PROMPT, PLAN_MODE_SYSTEM_PROMPT};
 use crate::rules::{format_multi_root_note, load_workspace_rules};
 use crate::tool_loop::{run_tool_calls, ToolContext};
 use crate::tools::{read_only_tool_definitions, tool_definitions};
@@ -223,6 +223,8 @@ fn resolve_workspace_roots(params: &AgentRunParams) -> Vec<PathBuf> {
 fn build_initial_history(roots: &[PathBuf], params: &AgentRunParams) -> Vec<ChatMessage> {
     let base = if params.plan_only {
         PLAN_MODE_SYSTEM_PROMPT
+    } else if params.debug_mode {
+        DEBUG_MODE_SYSTEM_PROMPT
     } else {
         AGENT_SYSTEM_PROMPT
     };
@@ -277,9 +279,11 @@ mod tests {
                 proxy_url: None,
                 extra_headers: None,
                 fallback_model: None,
+                embedding_model: None,
             },
             max_steps: 4,
             plan_only: false,
+            debug_mode: false,
             auto_run: true,
         };
 
