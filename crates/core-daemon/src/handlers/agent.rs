@@ -4,7 +4,8 @@ use tnexus_agent::{mcp::status::probe_workspace_mcp, AgentRunner};
 use tnexus_checkpoint::CheckpointManager;
 use tnexus_protocol::{
     AcceptedRequestResult, AgentEvent, AgentRunParams, CheckpointListParams,
-    CheckpointRestoreParams, CheckpointRestoreResult, McpStatusParams, McpStatusResult, RpcRequest,
+    CheckpointOriginalParams, CheckpointOriginalResult, CheckpointRestoreParams,
+    CheckpointRestoreResult, McpStatusParams, McpStatusResult, RpcRequest,
 };
 
 use crate::cancel::CancellationRegistry;
@@ -40,6 +41,28 @@ pub fn handle_checkpoint_list(req: RpcRequest, tx: Outbox) {
             req.id,
             -32000,
             format!("Checkpoint list failed: {err:#}"),
+        ),
+    }
+}
+
+pub fn handle_checkpoint_original(req: RpcRequest, tx: Outbox) {
+    let params: CheckpointOriginalParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+    let root = PathBuf::from(params.workspace_root);
+    match CheckpointManager::read_original(&root, &params.checkpoint_id, &params.file_path) {
+        Ok((existed, content)) => {
+            send_ok(&tx, req.id, &CheckpointOriginalResult { existed, content })
+        }
+        Err(err) => send_err(
+            &tx,
+            req.id,
+            -32000,
+            format!("Checkpoint read failed: {err:#}"),
         ),
     }
 }

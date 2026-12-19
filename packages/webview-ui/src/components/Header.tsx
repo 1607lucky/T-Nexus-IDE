@@ -37,7 +37,10 @@ const TabStrip: React.FC<{
             title={displayTitle}
             onClick={() => onSelect(tab.id)}
           >
-            <span className="tnexus-tab-label">{displayTitle}</span>
+            <span className="tnexus-tab-label">
+              {tab.busy && <span className="tnexus-tab-dot" aria-label="Running" />}
+              {displayTitle}
+            </span>
             {tabs.length > 1 && (
               <button
                 type="button"

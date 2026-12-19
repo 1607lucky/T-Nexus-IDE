@@ -5,50 +5,146 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional release tag (e.g. v0.1.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
 
 jobs:
-  build-daemon:
-    strategy:
-      matrix:
-        include:
-          - os: macos-14
-            target: aarch64-apple-darwin
-            artifact: tnexus-daemon-darwin-arm64
-          - os: macos-13
-            target: x86_64-apple-darwin
-            artifact: tnexus-daemon-darwin-x64
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            artifact: tnexus-daemon-linux-x64
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact: tnexus-daemon-win32-x64.exe
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build release daemon
-        run: cargo build --release -p tnexus-daemon
-      - name: Upload daemon artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: target/release/tnexus-daemon*
-
-  verify-and-bundle:
+  verify:
+    name: Quality Gates (9/9)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - run: npm ci
       - run: ./scripts/verify.sh
-      - name: Upload extension & webview bundles
+      - name: Upload Webview & Extension dist
         uses: actions/upload-artifact@v4
         with:
-          name: tnexus-extension-bundle
+          name: ui-extension-dist
           path: |
+            packages/extension/package.json
             packages/extension/dist/
             packages/webview-ui/dist/
+
+  build-bundle:
+    name: Build ${{ matrix.platform }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            platform: darwin-arm64
+            bin: tnexus-daemon
+            ext: tar.gz
+          - os: macos-13
+            platform: darwin-x64
+            bin: tnexus-daemon
+            ext: tar.gz
+          - os: ubuntu-latest
+            platform: linux-x64
+            bin: tnexus-daemon
+            ext: tar.gz
+          - os: windows-latest
+            platform: win32-x64
+            bin: tnexus-daemon.exe
+            ext: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-extension-dist
+      - name: Build release tnexus-daemon
+        run: cargo build --release -p tnexus-daemon
+      - name: Package portable bundle (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          STAGE="release-stage/t-nexus-ide-${{ matrix.platform }}"
+          mkdir -p "$STAGE/bin" "$STAGE/dist" "$STAGE/webview-dist"
+          cp packages/extension/package.json "$STAGE/"
+          cp -R packages/extension/dist/* "$STAGE/dist/"
+          cp -R packages/webview-ui/dist/* "$STAGE/webview-dist/"
+          cp "target/release/${{ matrix.bin }}" "$STAGE/bin/"
+          chmod +x "$STAGE/bin/${{ matrix.bin }}"
+          mkdir -p dist-release
+          tar -czf "dist-release/t-nexus-ide-${{ matrix.platform }}.tar.gz" -C release-stage "t-nexus-ide-${{ matrix.platform }}"
+          shasum -a 256 "dist-release/t-nexus-ide-${{ matrix.platform }}.tar.gz" > "dist-release/t-nexus-ide-${{ matrix.platform }}.tar.gz.sha256"
+      - name: Package portable bundle (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = "release-stage/t-nexus-ide-${{ matrix.platform }}"
+          New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/dist", "$stage/webview-dist", "dist-release" | Out-Null
+          Copy-Item packages/extension/package.json "$stage/"
+          Copy-Item -Recurse packages/extension/dist/* "$stage/dist/"
+          Copy-Item -Recurse packages/webview-ui/dist/* "$stage/webview-dist/"
+          Copy-Item "target/release/${{ matrix.bin }}" "$stage/bin/"
+          Compress-Archive -Path "$stage" -DestinationPath "dist-release/t-nexus-ide-${{ matrix.platform }}.zip" -Force
+          (Get-FileHash "dist-release/t-nexus-ide-${{ matrix.platform }}.zip" -Algorithm SHA256).Hash | Out-File "dist-release/t-nexus-ide-${{ matrix.platform }}.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist-release/*
+
+  build-macos-dmg:
+    name: Package macOS ARM64 DMG
+    needs: verify
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-extension-dist
+      - name: Build release tnexus-daemon
+        run: cargo build --release -p tnexus-daemon
+      - name: Fetch VSCodium Darwin ARM64 base shell
+        env:
+          VSCODIUM_VERSION: 1.96.4.25017
+        run: |
+          mkdir -p .base-shell
+          curl -fSL "https://github.com/VSCodium/vscodium/releases/download/${VSCODIUM_VERSION}/VSCodium-darwin-arm64-${VSCODIUM_VERSION}.zip" -o .base-shell/vscodium.zip
+          unzip -q .base-shell/vscodium.zip -d .base-shell/
+          mv ".base-shell/VSCodium.app" ".base-shell/T-Nexus IDE.app"
+      - name: Assemble & Package DMG
+        run: |
+          chmod +x scripts/build-app.sh scripts/package-dmg.sh
+          ./scripts/build-app.sh ".base-shell/T-Nexus IDE.app"
+          ./scripts/package-dmg.sh ".base-shell/T-Nexus IDE.app" "dist-dmg/T-Nexus-IDE-darwin-arm64.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-dmg
+          path: dist-dmg/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-bundle, build-macos-dmg]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+          merge-multiple: true
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: all-artifacts/*

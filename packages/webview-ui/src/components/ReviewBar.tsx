@@ -33,10 +33,13 @@ export const ReviewBar: React.FC<ReviewBarProps> = ({ items, onUndo, onKeepAll }
               <button
                 type="button"
                 className="tnexus-review-file"
-                title={`Open ${label}`}
+                title={`Diff ${label}`}
                 onClick={() => {
                   if (item.filePath) {
-                    postToExtension('editor/openFile', { filePath: item.filePath });
+                    postToExtension('checkpoint/diff', {
+                      checkpointId: item.checkpointId,
+                      filePath: item.filePath,
+                    });
                   }
                 }}
               >

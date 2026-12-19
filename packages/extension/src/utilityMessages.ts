@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { openCheckpointDiff } from './checkpointDiff';
 import { getModelPresets, getUiLanguage, getWorkspaceRoot, setActiveModel } from './config';
 import { applyCodeToActiveEditor, findWorkspaceFiles, openWorkspaceFile } from './contextBridge';
 import { openTnexusSettingsPanel } from './settingsPanel';
@@ -8,6 +9,7 @@ export interface UtilityPayload {
   query?: string;
   code?: string;
   filePath?: string;
+  checkpointId?: string;
   model?: string;
 }
 
@@ -33,6 +35,8 @@ export async function handleUtilityWebviewMessage(
     },
     'editor/applyCode': () => applyCodeToActiveEditor(payload?.code ?? ''),
     'editor/openFile': () => openWorkspaceFile(getWorkspaceRoot(), payload?.filePath ?? ''),
+    'checkpoint/diff': () =>
+      openCheckpointDiff(getWorkspaceRoot(), payload?.checkpointId, payload?.filePath),
     'terminal/runCode': async () => {
       const code = payload?.code?.trim();
       if (!code) {

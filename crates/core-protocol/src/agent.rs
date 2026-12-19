@@ -127,6 +127,21 @@ pub struct CheckpointRestoreResult {
     pub restored_files: Vec<String>,
 }
 
+/// Params for `checkpoint/original`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct CheckpointOriginalParams {
+    pub workspace_root: String,
+    pub checkpoint_id: String,
+    pub file_path: String,
+}
+
+/// Result for `checkpoint/original`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct CheckpointOriginalResult {
+    pub existed: bool,
+    pub content: String,
+}
+
 /// Checkpoint metadata returned to the client
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct CheckpointSummary {

@@ -9,6 +9,7 @@ import { UiLanguage } from '../i18n';
 import {
   ChatMessage,
   ContextAttachment,
+  OpenChatTab,
   SavedSession,
   SavedSessionSummary,
   SessionMode,
@@ -31,6 +32,7 @@ export interface RouterSetters {
   setModels: React.Dispatch<React.SetStateAction<string[]>>;
   setLanguage: React.Dispatch<React.SetStateAction<UiLanguage>>;
   setSlashCommands: React.Dispatch<React.SetStateAction<SlashCommandItem[]>>;
+  setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>;
 }
 
 type MessageHandler = (payload: Record<string, unknown>, s: RouterSetters) => void;
@@ -44,10 +46,10 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     s.setMessages((prev) => markCheckpointRestored(prev, p.checkpointId as string));
   },
   'chat/chunk': (p, s) => {
-    applyChatChunk(p as never, s.activeReqIdRef, s.setMessages, s.setBusy);
+    applyChatChunk(p as never, s.activeReqIdRef, s.setMessages, s.setBusy, s.setTabs);
   },
   'agent/event': (p, s) => {
-    applyAgentPayload(p as never, s.activeReqIdRef, s.setMessages, s.setBusy);
+    applyAgentPayload(p as never, s.activeReqIdRef, s.setMessages, s.setBusy, s.setTabs);
   },
   'context/addSnippet': (p, s) => {
     s.setAttachments((prev) => [...prev, p as unknown as ContextAttachment]);
@@ -152,49 +154,80 @@ export function markCheckpointRestored(messages: ChatMessage[], restoredId: stri
   }));
 }
 
+function applyChatChunkToList(messages: ChatMessage[], payload: ChatChunkEvent): ChatMessage[] {
+  return messages.map((m) =>
+    m.id === payload.request_id
+      ? {
+          ...m,
+          content: m.content + (payload.delta || ''),
+          streaming: !payload.done,
+          error: payload.error || m.error,
+        }
+      : m
+  );
+}
+
 export function applyChatChunk(
   payload: ChatChunkEvent,
   activeReqIdRef: React.MutableRefObject<string | null>,
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
-  setBusy: React.Dispatch<React.SetStateAction<boolean>>
+  setBusy: React.Dispatch<React.SetStateAction<boolean>>,
+  setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>
 ): void {
-  if (payload.request_id !== activeReqIdRef.current) {
+  if (payload.request_id === activeReqIdRef.current) {
+    setMessages((prev) => applyChatChunkToList(prev, payload));
+    if (payload.done) {
+      setBusy(false);
+      activeReqIdRef.current = null;
+    }
     return;
   }
-  setMessages((prev) =>
-    prev.map((m) =>
-      m.id === payload.request_id
+  setTabs((prev) =>
+    prev.map((tab) =>
+      tab.activeRequestId === payload.request_id
         ? {
-            ...m,
-            content: m.content + (payload.delta || ''),
-            streaming: !payload.done,
-            error: payload.error || m.error,
+            ...tab,
+            messages: applyChatChunkToList(tab.messages, payload),
+            busy: !payload.done,
+            activeRequestId: payload.done ? null : tab.activeRequestId,
           }
-        : m
+        : tab
     )
   );
-  if (payload.done) {
-    setBusy(false);
-    activeReqIdRef.current = null;
-  }
 }
 
 export function applyAgentPayload(
   payload: AgentEvent,
   activeReqIdRef: React.MutableRefObject<string | null>,
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
-  setBusy: React.Dispatch<React.SetStateAction<boolean>>
+  setBusy: React.Dispatch<React.SetStateAction<boolean>>,
+  setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>
 ): void {
-  if (payload.request_id !== activeReqIdRef.current) {
+  const isDone = payload.event.kind === 'done';
+  if (payload.request_id === activeReqIdRef.current) {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m))
+    );
+    if (isDone) {
+      setBusy(false);
+      activeReqIdRef.current = null;
+    }
     return;
   }
-  setMessages((prev) =>
-    prev.map((m) => (m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m))
+  setTabs((prev) =>
+    prev.map((tab) =>
+      tab.activeRequestId === payload.request_id
+        ? {
+            ...tab,
+            messages: tab.messages.map((m) =>
+              m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m
+            ),
+            busy: !isDone,
+            activeRequestId: isDone ? null : tab.activeRequestId,
+          }
+        : tab
+    )
   );
-  if (payload.event.kind === 'done') {
-    setBusy(false);
-    activeReqIdRef.current = null;
-  }
 }
 
 function applyToolResult(msg: ChatMessage, output: string, success: boolean): ChatMessage {

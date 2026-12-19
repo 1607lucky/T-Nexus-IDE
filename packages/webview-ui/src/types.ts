@@ -84,4 +84,6 @@ export interface OpenChatTab {
   mode: SessionMode;
   messages: ChatMessage[];
   attachments: ContextAttachment[];
+  busy?: boolean;
+  activeRequestId?: string | null;
 }

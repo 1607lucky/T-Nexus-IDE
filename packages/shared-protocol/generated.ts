@@ -51,6 +51,10 @@ export type CheckpointRestoreParams = { workspace_root: string, checkpoint_id: s
 
 export type CheckpointRestoreResult = { checkpoint_id: string, restored_files: Array<string>, };
 
+export type CheckpointOriginalParams = { workspace_root: string, checkpoint_id: string, file_path: string, };
+
+export type CheckpointOriginalResult = { existed: boolean, content: string, };
+
 export type CheckpointSummary = { id: string, session_id: string, summary: string, files: Array<string>, created_at_ms: number, };
 
 export type IndexBuildParams = { workspace_root: string, };

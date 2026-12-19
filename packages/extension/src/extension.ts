@@ -1,5 +1,6 @@
 import type { HealthStatus, IndexBuildParams, IndexStats } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
+import { registerCheckpointDiffProvider } from './checkpointDiff';
 import { DaemonClient } from './daemonClient';
 import { ChatViewProvider } from './chatViewProvider';
 import { generateCommitMessage, reviewWorkspaceChanges } from './gitBridge';
@@ -22,6 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
   daemonClient = new DaemonClient(context.extensionPath, output);
   daemonClient.start();
   initSettingsPanel(daemonClient);
+  registerCheckpointDiffProvider(context, daemonClient);
 
   const sessions = new SessionStore(context.workspaceState);
   const chatProvider = new ChatViewProvider(context.extensionUri, daemonClient, sessions);

@@ -1,44 +1,63 @@
 # T-Nexus IDE
 
-**T-Nexus IDE** is an open-source, AI-native IDE built on a **VS Code shell + Rust Core Engine** architecture (Apache-2.0 / MIT).
+> **Open-source, 100% local AI-native IDE** — Thin VS Code Shell + Thick Rust Core Engine (`tnexus-daemon`), zero cloud backend, zero repository pollution.
+
+## Key Capabilities
+
+- **Thick Rust Core Engine (`crates/`)**:
+  - Multi-step autonomous **Agent / Plan / Debug / Chat** modes with streaming tool calls, reasoning/thinking blocks, context budget pruning, and `delegate_subagent` research subagent.
+  - **AST-aware Hybrid Codebase Search** (`core-index`): `blake3` incremental indexing + Tantivy BM25 + embedded 256-dim cosine RRF reranker + optional OpenAI/Ollama `/embeddings` API dense semantic vectors.
+  - **3-tier Fast Apply & Shadow Checkpoints** (`core-edit`, `core-checkpoint`): Atomic pre-edit snapshots stored cleanly under `~/.t-nexus/` (never polluting user Git repos), native VS Code Side-by-Side Diff review, and one-click dual-state (disk + chat) rollback.
+  - **Direct Multi-Provider BYOK** (`core-llm`): Native Anthropic Messages API + OpenAI / Gemini / DeepSeek / Ollama / OpenRouter, multimodal image input, HTTP/SOCKS5 proxy, custom headers, secret redaction, and automatic `fallback_model` failover on `429`/`5xx`.
+  - **MCP Client & Safe Execution** (`core-agent`, `core-pty`): Stdio + Streamable HTTP/SSE MCP servers, live MCP status probing, interactive `stdin_input` piping, ANSI stripping, listening port detection, and Human-in-the-Loop approval for high-risk commands.
+- **Cursor-Aligned IDE Experience (`packages/`)**:
+  - Right-side docked AI sidebar (`Cmd+L` / `Cmd+Shift+L`), **multi-tab concurrent Agents**, floating Past Chats search popover, `@Files` / `@Folders` / `@Symbols` / `@Git` / `@Terminal` / `@Diagnostics` / `@Docs` / `@Rules` / `@Notepads` mentions, and **简体中文 / English** UI switching.
+  - Inline `Cmd+K` generation/rewrite with Accept/Reject/Follow-up CodeLens, Terminal `Cmd+K` AI shell generator, Next Edit Prediction + Tab ghost-text completion + LSP auto-import, AI Commit Message, AI Code Review, Merge Conflict CodeLens, and Git Worktree parallel workspaces.
 
 ## Architecture
 
-- **`crates/` (Rust Core Engine)**
-  - `core-daemon`: Async NDJSON-RPC 2.0 daemon (`tnexus-daemon`) over stdio
-  - `core-protocol`: Shared JSON-RPC 2.0 request/response/notification schemas
-  - `core-llm`: OpenAI-compatible streaming client (OpenAI, DeepSeek, Ollama, vLLM)
-  - `core-index`: Local codebase indexing & hybrid search (Stage 2)
-  - `core-agent`: Agent loop, tool calling & MCP client (Stage 3)
-  - `core-edit`: Fast Apply & edit history tracking (Stage 3-4)
-  - `core-checkpoint`: Shadow workspace snapshot & rollback (Stage 3)
-  - `core-pty`: Cross-platform PTY command execution (Stage 3)
-- **`packages/extension`**: Built-in VS Code bridge extension (spawns & communicates with `tnexus-daemon`)
-- **`packages/webview-ui`**: React + Vite sidebar Agent UI
-- **`branding/product.json`**: Product configuration template for the `t-nexus-vscode` fork (Open VSX + isolated `.t-nexus` data directory)
-
-## Quick Start (Local Development)
-
-### 1. Prerequisites
-- **Rust stable**: `rustup default stable`
-- **Node.js 20+**: already installed (`npm`)
-
-### 2. Install & Build
-```bash
-# Install Node workspace dependencies
-npm install
-
-# Build Webview UI + VS Code Extension
-npm run build:webview
-npm run build:ext
-
-# Build Rust Core Daemon
-cargo build -p tnexus-daemon
+```text
+VS Code Shell + React Webview UI (thin presentation & editor bridge)
+        │  NDJSON-RPC 2.0 over stdin / stdout (ts-rs auto-synced types)
+        ▼
+tnexus-daemon (Rust)
+ ├── core-agent      (Agent / Plan / Debug loop, MCP stdio+HTTP, subagent, LSP self-heal)
+ ├── core-llm        (OpenAI / Anthropic streaming, vision, embeddings, redaction, failover)
+ ├── core-index      (AST chunker, Tantivy BM25 + vector RRF hybrid search)
+ ├── core-edit       (3-tier Fast Apply engine)
+ ├── core-checkpoint (Shadow snapshots & diff/rollback under ~/.t-nexus/)
+ └── core-pty        (Cancellable command runner, stdin piping, ANSI & port parser)
 ```
 
-### 3. Debug in VS Code (Zero VS Code Recompile Needed!)
-1. Open this repository in VS Code.
-2. Press **F5** (`Run T-Nexus IDE Extension`).
-3. In the Extension Development Host window, open the **T-Nexus IDE** icon in the Activity Bar.
-4. Send a message (works out of the box in built-in `mock` mode, or configure `tnexus.llm.baseUrl`, `tnexus.llm.apiKey`, and `tnexus.llm.model` in Settings for OpenAI / DeepSeek / Ollama).
-5. Run Command Palette -> `T-Nexus IDE: Check Rust Core Daemon Health` to verify the Rust Core IPC link.
+## Quick Start (Development)
+
+```bash
+# 1. Install dependencies & verify all 9 quality gates
+npm install
+npm run fmt
+npm run verify
+
+# 2. Build release Rust daemon
+cargo build --release -p tnexus-daemon
+
+# 3. Assemble / update standalone macOS T-Nexus IDE.app
+./scripts/build-app.sh "/path/to/T-Nexus IDE.app"
+
+# 4. Package macOS DMG installer
+./scripts/package-dmg.sh "/path/to/T-Nexus IDE.app" "dist/T-Nexus-IDE-darwin-arm64.dmg"
+```
+
+## Automated GitHub Actions Release
+
+Push any semver tag (`v*`) to trigger `.github/workflows/release.yml`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The pipeline runs all 9 quality gates, cross-compiles `tnexus-daemon` for macOS (ARM64/x64), Linux (x64), and Windows (x64), builds the standalone macOS ARM64 `.dmg`, generates SHA-256 checksums, and publishes a GitHub Release automatically.
+
+## Storage & Zero Repo Pollution
+
+All runtime state (indexes, checkpoints, worktrees, docs cache, notepads, global rules/memories/MCP config) lives under `~/.t-nexus/` — **T-Nexus IDE never creates `.t-nexus/` inside your Git repositories**.

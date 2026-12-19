@@ -22,6 +22,7 @@ Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
 | `request/cancel` | `RequestCancelParams` | `RequestCancelResult` | Cancels an active `chat/send` or `agent/run` request by `request_id` |
 | `checkpoint/list` | `CheckpointListParams` | `CheckpointSummary[]` | Lists shadow snapshots newest-first |
 | `checkpoint/restore` | `CheckpointRestoreParams` | `{ checkpoint_id, restored_files }` | Restores files to pre-edit state |
+| `checkpoint/original` | `CheckpointOriginalParams` | `CheckpointOriginalResult` | Returns pre-edit snapshot content for native Diff review |
 | `edit/inline` | `InlineEditParams` | `InlineEditResult` | Cmd+K selection rewrite |
 | `completion/inline` | `InlineCompletionParams` | `InlineCompletionResult` | Tab ghost-text FIM completion |
 

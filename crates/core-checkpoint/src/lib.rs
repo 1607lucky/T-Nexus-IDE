@@ -154,6 +154,34 @@ impl CheckpointManager {
 
         Ok(restored)
     }
+
+    /// Reads the pre-edit original file content stored inside `checkpoint_id`.
+    pub fn read_original(
+        workspace_root: &Path,
+        checkpoint_id: &str,
+        file_path: &str,
+    ) -> Result<(bool, String)> {
+        let cp_dir = Self::base_dir(workspace_root).join(checkpoint_id);
+        let raw = fs::read_to_string(cp_dir.join("meta.json"))
+            .with_context(|| format!("Checkpoint not found: {checkpoint_id}"))?;
+        let record: CheckpointRecord = serde_json::from_str(&raw)?;
+        let entry = record
+            .files
+            .iter()
+            .find(|f| f.rel_path == file_path)
+            .or_else(|| record.files.first())
+            .with_context(|| format!("File `{file_path}` not found in checkpoint"))?;
+        if !entry.existed {
+            return Ok((false, String::new()));
+        }
+        let blob = entry
+            .backup_blob
+            .as_deref()
+            .context("Checkpoint blob missing")?;
+        let content = fs::read_to_string(cp_dir.join("blobs").join(blob))
+            .context("Failed to read checkpoint backup blob")?;
+        Ok((true, content))
+    }
 }
 
 fn global_tnexus_dir() -> PathBuf {

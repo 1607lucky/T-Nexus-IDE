@@ -4,6 +4,7 @@ import { postToExtension } from '../services/vscode';
 import {
   ChatMessage,
   ContextAttachment,
+  OpenChatTab,
   SavedSession,
   SavedSessionSummary,
   SessionMode,
@@ -30,6 +31,9 @@ function useSessionState() {
   const [activeModel, setActiveModel] = useState('mock');
   const [models, setModels] = useState<string[]>([]);
   const [language, setLanguage] = useState<UiLanguage>('zh-CN');
+  const [tabs, setTabs] = useState<OpenChatTab[]>(() => [
+    { id: sessionId, title: 'New Chat', mode: 'agent', messages: [], attachments: [] },
+  ]);
   const activeReqIdRef = useRef<string | null>(null);
 
   const setters: RouterSetters = {
@@ -48,6 +52,7 @@ function useSessionState() {
     setModels,
     setLanguage,
     setSlashCommands,
+    setTabs,
   };
   return {
     state: {
@@ -71,6 +76,7 @@ function useSessionState() {
       activeModel,
       models,
       language,
+      tabs,
     },
     setters,
   };
@@ -95,6 +101,7 @@ export function useNexusSession() {
   const queue = usePromptQueue(state.busy, actions.sendPrompt);
   const tabMgr = useChatTabs({
     ...setters,
+    tabs: state.tabs,
     sessionId: state.sessionId,
     mode: state.mode,
     messages: state.messages,
