@@ -185,6 +185,8 @@ function applyAgentEvent(msg: ChatMessage, ev: AgentEventKind): ChatMessage {
           },
         ],
       };
+    case 'diagnostics_requested':
+      return msg;
     case 'reasoning_delta':
       return { ...msg, reasoning: (msg.reasoning || '') + ev.delta };
     case 'text_delta':

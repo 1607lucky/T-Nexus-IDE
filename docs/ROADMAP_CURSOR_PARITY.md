@@ -68,9 +68,9 @@
 - [ ] **5.1 交互式真 PTY（`portable-pty`）**：支持实时流式输出、彩色 ANSI 剥离、交互输入、长驻后台进程（如 `npm run dev`）管理与端口检测
 - [x] **5.2 高危操作人工审批（Human-in-the-Loop）**：执行 `run_command` 前弹出确认卡片（**Run / Reject**）并通过 `agent/approve` RPC 恢复执行
 - [x] **5.3 Auto-run（Yolo）与命令黑白名单**：Composer 提供 `Auto` 自动执行开关，且内置高危命令黑名单（`rm -rf`、`sudo`、`git push --force`、`git reset --hard` 等）强制拦截审批
-- [ ] **5.4 LSP 诊断自动闭环**：扩展层采集 `vscode.languages.getDiagnostics()`，Agent 在每次 `edit_file` / `write_file` 后自动获取新增红线报错并持续迭代修复直至清零
+- [x] **5.4 LSP 诊断自动闭环**：Agent 每次 `edit_file` / `write_file` 后自动发出 `diagnostics_requested`，扩展层采集 `vscode.languages.getDiagnostics()` 并通过 `agent/diagnostics` RPC 回传，注入工具输出驱动 Agent 自愈修复
 - [ ] **5.5 终端报错一键修复**：终端输出报错旁提供 **Add to Chat / Fix with AI** 快捷入口
-- [ ] **5.6 工作区忽略与敏感文件保护**：支持 `.t-nexusignore`（同时约束索引、Agent 读取与编辑，默认保护 `.git/`、密钥与凭证文件）
+- [x] **5.6 工作区忽略与敏感文件保护**：支持 `.t-nexusignore`（同时约束 `core-index` 索引与 `core-agent` 读写沙箱），默认阻断 `.git/`、`.env*`（允许 `.env.example`）、`*.pem`/`*.key`、`id_rsa`/`credentials.json` 等敏感文件
 
 ---
 

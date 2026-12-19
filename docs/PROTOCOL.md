@@ -17,6 +17,7 @@ Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
 | `chat/send` | `ChatSendParams` | `{ accepted, request_id }` | Streams deltas via `chat/chunk` notifications |
 | `agent/run` | `AgentRunParams` | `{ accepted, request_id }` | Streams lifecycle via `agent/event` notifications |
 | `agent/approve` | `AgentApprovalParams` | `AgentApprovalResult` | Resolves a pending command approval request by `approval_id` |
+| `agent/diagnostics` | `AgentDiagnosticsParams` | `AgentDiagnosticsResult` | Returns post-edit LSP diagnostics for a pending `diagnostics_requested` event |
 | `request/cancel` | `RequestCancelParams` | `RequestCancelResult` | Cancels an active `chat/send` or `agent/run` request by `request_id` |
 | `checkpoint/list` | `CheckpointListParams` | `CheckpointSummary[]` | Lists shadow snapshots newest-first |
 | `checkpoint/restore` | `CheckpointRestoreParams` | `{ checkpoint_id, restored_files }` | Restores files to pre-edit state |
@@ -30,4 +31,4 @@ Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
 | Method | Payload | Description |
 | :--- | :--- | :--- |
 | `chat/chunk` | `ChatChunkEvent` | Streaming text delta (`done: true` marks completion; `error` on failure) |
-| `agent/event` | `AgentEvent` | Tagged `kind`: `tool_call`, `tool_result`, `checkpoint_created`, `command_approval_required`, `reasoning_delta`, `text_delta`, `done`, `error` |
+| `agent/event` | `AgentEvent` | Tagged `kind`: `tool_call`, `tool_result`, `checkpoint_created`, `command_approval_required`, `diagnostics_requested`, `reasoning_delta`, `text_delta`, `done`, `error` |

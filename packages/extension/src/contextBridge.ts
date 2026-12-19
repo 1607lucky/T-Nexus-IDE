@@ -1,5 +1,12 @@
 import * as path from 'path';
+import type {
+  AgentDiagnosticsParams,
+  AgentDiagnosticsResult,
+  AgentEvent,
+} from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
+import { getWorkspaceRoot } from './config';
+import { DaemonClient } from './daemonClient';
 import { collectGitContext } from './gitBridge';
 
 const MAX_SNIPPET_CHARS = 16_000;
@@ -146,6 +153,50 @@ export async function applyCodeToActiveEditor(code: string): Promise<void> {
       `Applied snippet to ${vscode.workspace.asRelativePath(editor.document.uri)} (Cmd+Z to undo).`
     );
   }
+}
+
+export function replyDiagnosticsIfRequested(
+  daemon: DaemonClient,
+  method: string,
+  params: unknown
+): boolean {
+  if (method !== 'agent/event') {
+    return false;
+  }
+  const ev = (params as AgentEvent)?.event;
+  if (ev?.kind !== 'diagnostics_requested') {
+    return false;
+  }
+  setTimeout(() => {
+    const req: AgentDiagnosticsParams = {
+      diag_id: ev.diag_id,
+      diagnostics: collectFileDiagnostics(getWorkspaceRoot(), ev.file_path),
+    };
+    void daemon
+      .request<AgentDiagnosticsResult>('agent/diagnostics', req)
+      .catch((err) => console.debug('[T-Nexus] Diagnostics reply skipped:', err));
+  }, 350);
+  return true;
+}
+
+export function collectFileDiagnostics(workspaceRoot: string | null, relPath: string): string {
+  if (!workspaceRoot || !relPath) {
+    return '';
+  }
+  const uri = vscode.Uri.file(path.resolve(workspaceRoot, relPath));
+  const list = vscode.languages.getDiagnostics(uri);
+  const entries: string[] = [];
+  for (const d of list) {
+    if (d.severity > vscode.DiagnosticSeverity.Warning) {
+      continue;
+    }
+    const level = d.severity === vscode.DiagnosticSeverity.Error ? 'Error' : 'Warning';
+    entries.push(`${relPath}:${d.range.start.line + 1}: [${level}] ${d.message}`);
+    if (entries.length >= 15) {
+      break;
+    }
+  }
+  return entries.join('\n');
 }
 
 export function collectWorkspaceDiagnostics(): string {

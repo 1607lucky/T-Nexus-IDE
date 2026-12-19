@@ -149,12 +149,10 @@ fn scan_and_index(
         .git_ignore(true)
         .git_global(true)
         .git_exclude(true)
+        .add_custom_ignore_filename(".t-nexusignore")
         .filter_entry(|entry| {
             let name = entry.file_name().to_string_lossy();
-            !matches!(
-                name.as_ref(),
-                ".git" | ".t-nexus" | "node_modules" | "target" | "dist" | ".next" | "build"
-            )
+            !is_excluded_entry(&name)
         })
         .build();
 
@@ -214,6 +212,39 @@ fn scan_and_index(
     }
 
     Ok((total_files, indexed_files, skipped_files, seen_paths))
+}
+
+fn is_excluded_entry(name: &str) -> bool {
+    if matches!(
+        name,
+        ".git"
+            | ".t-nexus"
+            | "node_modules"
+            | "target"
+            | "dist"
+            | ".next"
+            | "build"
+            | "id_rsa"
+            | "id_ed25519"
+            | "credentials.json"
+            | ".npmrc"
+            | ".netrc"
+    ) {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    if (lower == ".env" || lower.starts_with(".env."))
+        && !matches!(
+            lower.as_str(),
+            ".env.example" | ".env.sample" | ".env.template"
+        )
+    {
+        return true;
+    }
+    lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower.ends_with(".p12")
+        || lower.ends_with(".pfx")
 }
 
 fn prune_deleted(

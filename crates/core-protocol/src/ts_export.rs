@@ -3,10 +3,11 @@ use std::path::PathBuf;
 use ts_rs::TS;
 
 use crate::{
-    AcceptedRequestResult, AgentApprovalParams, AgentApprovalResult, AgentEvent, AgentEventKind,
-    AgentRunParams, ChatChunkEvent, ChatMessage, ChatRole, ChatSendParams, CheckpointListParams,
-    CheckpointRestoreParams, CheckpointRestoreResult, CheckpointSummary, CodeChunk, HealthStatus,
-    IndexBuildParams, IndexSearchParams, IndexSearchResult, IndexStats, InlineCompletionParams,
+    AcceptedRequestResult, AgentApprovalParams, AgentApprovalResult, AgentDiagnosticsParams,
+    AgentDiagnosticsResult, AgentEvent, AgentEventKind, AgentRunParams, ChatChunkEvent,
+    ChatMessage, ChatRole, ChatSendParams, CheckpointListParams, CheckpointRestoreParams,
+    CheckpointRestoreResult, CheckpointSummary, CodeChunk, HealthStatus, IndexBuildParams,
+    IndexSearchParams, IndexSearchResult, IndexStats, InlineCompletionParams,
     InlineCompletionResult, InlineEditParams, InlineEditResult, LlmConfig, RequestCancelParams,
     RequestCancelResult, RpcError, RpcNotification, RpcRequest, RpcResponse, SearchHit, ToolCall,
     ToolCallFunction,
@@ -34,6 +35,8 @@ fn render_all_types() -> String {
         AgentRunParams::decl(),
         AgentApprovalParams::decl(),
         AgentApprovalResult::decl(),
+        AgentDiagnosticsParams::decl(),
+        AgentDiagnosticsResult::decl(),
         AgentEventKind::decl(),
         AgentEvent::decl(),
         CheckpointListParams::decl(),

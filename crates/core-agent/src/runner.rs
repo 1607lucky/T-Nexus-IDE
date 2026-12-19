@@ -8,6 +8,7 @@ use tnexus_llm::LlmClient;
 use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage, ChatRole};
 
 use crate::approval::ApprovalRegistry;
+use crate::diagnostics::DiagnosticsRegistry;
 use crate::mcp::McpToolManager;
 use crate::mock::run_mock_agent;
 use crate::prompts::{AGENT_SYSTEM_PROMPT, PLAN_MODE_SYSTEM_PROMPT};
@@ -18,15 +19,32 @@ use crate::tools::{read_only_tool_definitions, tool_definitions};
 pub struct AgentRunner {
     llm: Arc<LlmClient>,
     approvals: Arc<ApprovalRegistry>,
+    diagnostics: Arc<DiagnosticsRegistry>,
 }
 
 impl AgentRunner {
     pub fn new(llm: Arc<LlmClient>) -> Self {
-        Self::with_approvals(llm, Arc::new(ApprovalRegistry::new()))
+        Self::with_registries(
+            llm,
+            Arc::new(ApprovalRegistry::new()),
+            Arc::new(DiagnosticsRegistry::new()),
+        )
     }
 
     pub fn with_approvals(llm: Arc<LlmClient>, approvals: Arc<ApprovalRegistry>) -> Self {
-        Self { llm, approvals }
+        Self::with_registries(llm, approvals, Arc::new(DiagnosticsRegistry::new()))
+    }
+
+    pub fn with_registries(
+        llm: Arc<LlmClient>,
+        approvals: Arc<ApprovalRegistry>,
+        diagnostics: Arc<DiagnosticsRegistry>,
+    ) -> Self {
+        Self {
+            llm,
+            approvals,
+            diagnostics,
+        }
     }
 
     pub async fn run<F>(&self, params: AgentRunParams, emit: F)
@@ -110,6 +128,7 @@ impl AgentRunner {
                 plan_only: params.plan_only,
                 auto_run: params.auto_run,
                 approvals: &self.approvals,
+                diagnostics: &self.diagnostics,
                 mcp: &mut mcp,
                 cancel: &cancel,
             };

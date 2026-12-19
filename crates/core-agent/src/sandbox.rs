@@ -1,7 +1,20 @@
 use anyhow::{bail, Result};
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-/// Resolves a relative path inside `workspace_root`, rejecting absolute paths and `..` traversal.
+const BLOCKED_EXACT_NAMES: &[&str] = &[
+    "id_rsa",
+    "id_ed25519",
+    "credentials.json",
+    ".npmrc",
+    ".netrc",
+];
+
+const ALLOWED_ENV_TEMPLATES: &[&str] = &[".env.example", ".env.sample", ".env.template"];
+const BLOCKED_EXTENSIONS: &[&str] = &[".pem", ".key", ".p12", ".pfx"];
+
+/// Resolves a relative path inside `workspace_root`, rejecting absolute paths, `..` traversal,
+/// built-in sensitive/protected paths (`.git/`, `.env*`, private keys), and `.t-nexusignore` rules.
 pub fn resolve_safe_path(workspace_root: &Path, rel: &str) -> Result<PathBuf> {
     let rel_path = Path::new(rel);
     if rel_path.is_absolute() {
@@ -12,7 +25,70 @@ pub fn resolve_safe_path(workspace_root: &Path, rel: &str) -> Result<PathBuf> {
             bail!("Path traversal (`..`) is not allowed: {rel}");
         }
     }
+
+    let normalized = rel.replace('\\', "/");
+    let trimmed = normalized.trim_start_matches("./");
+    if is_sensitive_path(trimmed) {
+        bail!("Access to protected or sensitive file is blocked: {rel}");
+    }
+    if is_ignored_by_workspace(workspace_root, trimmed) {
+        bail!("Access blocked by workspace .t-nexusignore: {rel}");
+    }
+
     Ok(workspace_root.join(rel_path))
+}
+
+fn is_sensitive_path(rel: &str) -> bool {
+    let segments: Vec<&str> = rel.split('/').filter(|s| !s.is_empty()).collect();
+    if segments.first().is_some_and(|s| *s == ".git") {
+        return true;
+    }
+    let Some(file_name) = segments.last().copied() else {
+        return false;
+    };
+    let lower = file_name.to_ascii_lowercase();
+    if BLOCKED_EXACT_NAMES.contains(&lower.as_str()) {
+        return true;
+    }
+    if (lower == ".env" || lower.starts_with(".env."))
+        && !ALLOWED_ENV_TEMPLATES.contains(&lower.as_str())
+    {
+        return true;
+    }
+    BLOCKED_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
+}
+
+fn is_ignored_by_workspace(workspace_root: &Path, rel: &str) -> bool {
+    let ignore_file = workspace_root.join(".t-nexusignore");
+    let Ok(content) = fs::read_to_string(ignore_file) else {
+        return false;
+    };
+    for raw_line in content.lines() {
+        let pattern = raw_line.trim();
+        if pattern.is_empty() || pattern.starts_with('#') || pattern.starts_with('!') {
+            continue;
+        }
+        if matches_ignore_pattern(rel, pattern) {
+            return true;
+        }
+    }
+    false
+}
+
+fn matches_ignore_pattern(rel: &str, pattern: &str) -> bool {
+    let pat = pattern.trim_start_matches('/');
+    if let Some(dir) = pat.strip_suffix('/') {
+        return rel == dir
+            || rel.starts_with(&format!("{dir}/"))
+            || rel.contains(&format!("/{dir}/"));
+    }
+    if let Some(suffix) = pat.strip_prefix("*.") {
+        return rel.ends_with(&format!(".{suffix}"));
+    }
+    if !pat.contains('/') {
+        return rel == pat || rel.split('/').any(|seg| seg == pat);
+    }
+    rel == pat || rel.starts_with(&format!("{pat}/"))
 }
 
 #[cfg(test)]
@@ -37,5 +113,34 @@ mod tests {
     fn rejects_absolute_paths() {
         let root = Path::new("/tmp/project");
         assert!(resolve_safe_path(root, "/etc/passwd").is_err());
+    }
+
+    #[test]
+    fn blocks_sensitive_files_but_allows_env_example() {
+        let root = Path::new("/tmp/project");
+        assert!(resolve_safe_path(root, ".git/config").is_err());
+        assert!(resolve_safe_path(root, ".env").is_err());
+        assert!(resolve_safe_path(root, "config/.env.production").is_err());
+        assert!(resolve_safe_path(root, "certs/server.pem").is_err());
+        assert!(resolve_safe_path(root, "keys/private.key").is_err());
+        assert!(resolve_safe_path(root, ".env.example").is_ok());
+    }
+
+    #[test]
+    fn respects_workspace_tnexusignore() {
+        let dir = std::env::temp_dir().join(format!("tnexus-ignore-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        fs::write(
+            dir.join(".t-nexusignore"),
+            "# comment\nsecrets/\n*.secret\nprivate.txt\n",
+        )
+        .unwrap();
+
+        assert!(resolve_safe_path(&dir, "secrets/token.txt").is_err());
+        assert!(resolve_safe_path(&dir, "app/foo.secret").is_err());
+        assert!(resolve_safe_path(&dir, "nested/private.txt").is_err());
+        assert!(resolve_safe_path(&dir, "src/lib.rs").is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

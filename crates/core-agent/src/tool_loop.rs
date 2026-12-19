@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, ToolCall};
 
 use crate::approval::ApprovalRegistry;
+use crate::diagnostics::DiagnosticsRegistry;
 use crate::mcp::McpToolManager;
 use crate::tools::execute_tool;
 
@@ -15,6 +16,7 @@ pub struct ToolContext<'a> {
     pub plan_only: bool,
     pub auto_run: bool,
     pub approvals: &'a ApprovalRegistry,
+    pub diagnostics: &'a DiagnosticsRegistry,
     pub mcp: &'a mut McpToolManager,
     pub cancel: &'a CancellationToken,
 }
@@ -86,10 +88,24 @@ where
             return false;
         }
 
-        let (success, output) = match exec_result {
+        let (success, mut output) = match exec_result {
             Ok(out) => (true, out),
             Err(err) => (false, format!("Tool error: {err:#}")),
         };
+
+        if success && matches!(tool_name.as_str(), "edit_file" | "write_file") {
+            if let Some(file_path) = parsed_args.get("path").and_then(Value::as_str) {
+                if let Some(diag) = ctx
+                    .diagnostics
+                    .request_file_diagnostics(file_path, ctx.cancel, emit)
+                    .await
+                {
+                    output.push_str("\n\n[LSP Diagnostics after edit]\n");
+                    output.push_str(&diag);
+                    output.push_str("\nPlease fix these diagnostics before finishing.");
+                }
+            }
+        }
 
         emit(AgentEventKind::ToolResult {
             tool_name,

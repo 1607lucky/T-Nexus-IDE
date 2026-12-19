@@ -17,7 +17,12 @@ import type {
 } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig, getWorkspaceRoot } from './config';
-import { captureActiveSelection, prependAttachments, SelectionSnippet } from './contextBridge';
+import {
+  captureActiveSelection,
+  prependAttachments,
+  replyDiagnosticsIfRequested,
+  SelectionSnippet,
+} from './contextBridge';
 import { DaemonClient } from './daemonClient';
 import { SavedSession, SessionStore } from './sessionStore';
 import { handleUtilityWebviewMessage } from './utilityMessages';
@@ -54,6 +59,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     private readonly sessions: SessionStore
   ) {
     this.daemon.on('notification', (method: string, params: unknown) => {
+      if (replyDiagnosticsIfRequested(this.daemon, method, params)) {
+        return;
+      }
       if (method !== 'chat/chunk' && method !== 'agent/event') {
         return;
       }

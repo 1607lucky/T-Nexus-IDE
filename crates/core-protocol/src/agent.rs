@@ -52,6 +52,10 @@ pub enum AgentEventKind {
         command: String,
         dangerous: bool,
     },
+    DiagnosticsRequested {
+        diag_id: String,
+        file_path: String,
+    },
     ReasoningDelta {
         delta: String,
     },
@@ -82,6 +86,20 @@ pub struct AgentApprovalParams {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct AgentApprovalResult {
     pub approval_id: String,
+    pub resolved: bool,
+}
+
+/// Params for `agent/diagnostics`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentDiagnosticsParams {
+    pub diag_id: String,
+    pub diagnostics: String,
+}
+
+/// Result for `agent/diagnostics`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentDiagnosticsResult {
+    pub diag_id: String,
     pub resolved: bool,
 }
 

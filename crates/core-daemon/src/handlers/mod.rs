@@ -4,11 +4,11 @@ pub mod index;
 pub mod inline;
 
 use std::sync::Arc;
-use tnexus_agent::{AgentRunner, ApprovalRegistry};
+use tnexus_agent::{AgentRunner, ApprovalRegistry, DiagnosticsRegistry};
 use tnexus_llm::LlmClient;
 use tnexus_protocol::{
-    AgentApprovalParams, AgentApprovalResult, HealthStatus, RequestCancelParams,
-    RequestCancelResult, RpcRequest,
+    AgentApprovalParams, AgentApprovalResult, AgentDiagnosticsParams, AgentDiagnosticsResult,
+    HealthStatus, RequestCancelParams, RequestCancelResult, RpcRequest,
 };
 
 use crate::cancel::CancellationRegistry;
@@ -22,6 +22,7 @@ pub struct AppState {
     pub agent: Arc<AgentRunner>,
     pub cancellations: Arc<CancellationRegistry>,
     pub approvals: Arc<ApprovalRegistry>,
+    pub diagnostics: Arc<DiagnosticsRegistry>,
 }
 
 pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
@@ -36,6 +37,7 @@ pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
         }
         "request/cancel" => handle_cancel(req, tx, &state.cancellations),
         "agent/approve" => handle_approve(req, tx, &state.approvals),
+        "agent/diagnostics" => handle_diagnostics(req, tx, &state.diagnostics),
         "index/build" => index::handle_build(req, tx).await,
         "index/search" => index::handle_search(req, tx).await,
         "checkpoint/list" => agent::handle_checkpoint_list(req, tx),
@@ -101,6 +103,26 @@ fn handle_approve(req: RpcRequest, tx: Outbox, approvals: &ApprovalRegistry) {
         req.id,
         &AgentApprovalResult {
             approval_id: params.approval_id,
+            resolved,
+        },
+    );
+}
+
+fn handle_diagnostics(req: RpcRequest, tx: Outbox, diagnostics: &DiagnosticsRegistry) {
+    let params: AgentDiagnosticsParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+
+    let resolved = diagnostics.resolve(&params.diag_id, params.diagnostics);
+    send_ok(
+        &tx,
+        req.id,
+        &AgentDiagnosticsResult {
+            diag_id: params.diag_id,
             resolved,
         },
     );

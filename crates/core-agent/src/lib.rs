@@ -2,6 +2,7 @@
 //! automatic shadow checkpoints, and safe workspace command execution.
 
 pub mod approval;
+pub mod diagnostics;
 pub mod mcp;
 mod mock;
 mod prompts;
@@ -12,4 +13,5 @@ mod tool_loop;
 mod tools;
 
 pub use approval::ApprovalRegistry;
+pub use diagnostics::DiagnosticsRegistry;
 pub use runner::AgentRunner;

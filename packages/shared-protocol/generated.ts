@@ -37,7 +37,11 @@ export type AgentApprovalParams = { approval_id: string, approved: boolean, };
 
 export type AgentApprovalResult = { approval_id: string, resolved: boolean, };
 
-export type AgentEventKind = { "kind": "tool_call", tool_name: string, arguments: string, } | { "kind": "tool_result", tool_name: string, success: boolean, output: string, } | { "kind": "checkpoint_created", checkpoint_id: string, summary: string, file_path?: string, } | { "kind": "command_approval_required", approval_id: string, command: string, dangerous: boolean, } | { "kind": "reasoning_delta", delta: string, } | { "kind": "text_delta", delta: string, } | { "kind": "done" } | { "kind": "error", message: string, };
+export type AgentDiagnosticsParams = { diag_id: string, diagnostics: string, };
+
+export type AgentDiagnosticsResult = { diag_id: string, resolved: boolean, };
+
+export type AgentEventKind = { "kind": "tool_call", tool_name: string, arguments: string, } | { "kind": "tool_result", tool_name: string, success: boolean, output: string, } | { "kind": "checkpoint_created", checkpoint_id: string, summary: string, file_path?: string, } | { "kind": "command_approval_required", approval_id: string, command: string, dangerous: boolean, } | { "kind": "diagnostics_requested", diag_id: string, file_path: string, } | { "kind": "reasoning_delta", delta: string, } | { "kind": "text_delta", delta: string, } | { "kind": "done" } | { "kind": "error", message: string, };
 
 export type AgentEvent = { session_id: string, request_id: string, event: AgentEventKind, };
 
