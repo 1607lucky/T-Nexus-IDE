@@ -1793,6 +1793,7 @@ name = "tnexus-agent"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "reqwest",
  "serde",
  "serde_json",
  "tnexus-checkpoint",

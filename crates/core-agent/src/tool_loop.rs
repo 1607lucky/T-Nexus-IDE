@@ -33,7 +33,7 @@ where
     if ctx.plan_only
         && !matches!(
             tool_name,
-            "search_codebase" | "read_file" | "list_dir" | "grep_search"
+            "search_codebase" | "read_file" | "list_dir" | "grep_search" | "web_search"
         )
     {
         anyhow::bail!("Tool `{tool_name}` is disabled in read-only Plan Mode");

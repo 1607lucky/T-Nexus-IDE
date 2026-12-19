@@ -1,6 +1,7 @@
 pub mod explore;
 pub mod fs;
 pub mod system;
+pub mod web;
 
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
@@ -23,6 +24,7 @@ where
         "search_codebase" => system::search_codebase(roots, args).await,
         "list_dir" => explore::list_dir(roots, args),
         "grep_search" => explore::grep_search(roots, args).await,
+        "web_search" => web::web_search(args, cancel).await,
         "read_file" => fs::read_file(roots, args),
         "edit_file" => fs::edit_file(roots, session_id, args, emit),
         "write_file" => fs::write_file(roots, session_id, args, emit),
@@ -78,6 +80,20 @@ pub fn read_only_tool_definitions() -> Vec<Value> {
                         "query": { "type": "string", "description": "Text to search for" },
                         "path": { "type": "string", "description": "Optional relative subdirectory to scope search" },
                         "case_sensitive": { "type": "boolean", "description": "Case-sensitive match (default false)" }
+                    },
+                    "required": ["query"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "web_search",
+                "description": "Search the live web for up-to-date documentation, APIs, or error solutions.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Web search query" }
                     },
                     "required": ["query"]
                 }
