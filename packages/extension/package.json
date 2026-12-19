@@ -89,6 +89,14 @@
         "title": "T-Nexus IDE: Next Edit Prediction (Multi-line Rewrite)"
       },
       {
+        "command": "t-nexus.openWelcome",
+        "title": "T-Nexus IDE: Welcome & Quick Start"
+      },
+      {
+        "command": "t-nexus.checkUpdates",
+        "title": "T-Nexus IDE: Check for Updates"
+      },
+      {
         "command": "t-nexus.generateCommitMessage",
         "title": "T-Nexus IDE: Generate Commit Message",
         "icon": "$(sparkle)"

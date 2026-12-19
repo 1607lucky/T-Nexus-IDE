@@ -1,7 +1,35 @@
 use anyhow::{Context, Result};
 use reqwest::Client;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tnexus_protocol::{ChatMessage, LlmConfig};
+use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
+
+#[derive(Debug, Serialize)]
+pub struct OpenAiChatRequest<'a> {
+    pub model: &'a str,
+    pub messages: Vec<Value>,
+    pub stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<&'a [Value]>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OpenAiFullResponse {
+    pub choices: Vec<OpenAiFullChoice>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OpenAiFullChoice {
+    pub message: OpenAiFullMessage,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OpenAiFullMessage {
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub tool_calls: Option<Vec<ToolCall>>,
+}
 
 /// Builds a proxied `reqwest::Client` when `config.proxy_url` is configured, else clones `default`.
 pub fn client_for_config(default: &Client, config: &LlmConfig) -> Result<Client> {

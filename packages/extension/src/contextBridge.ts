@@ -16,6 +16,7 @@ import {
   listGlobalNotepads,
   readFolderSummary,
   readNotepadContent,
+  readWorkspaceFileSafe,
 } from './symbolContext';
 
 const MAX_SNIPPET_CHARS = 16_000;
@@ -215,26 +216,6 @@ function collectActiveIdeState(): string {
     lines.push(`Open tabs: ${uniqueTabs.join(', ')}`);
   }
   return lines.length > 0 ? `<ide_state>\n${lines.join('\n')}\n</ide_state>\n\n` : '';
-}
-
-async function readWorkspaceFileSafe(
-  workspaceRoot: string,
-  relPath: string
-): Promise<string | null> {
-  try {
-    const abs = path.resolve(workspaceRoot, relPath);
-    if (!abs.startsWith(path.resolve(workspaceRoot))) {
-      return null;
-    }
-    const bytes = await vscode.workspace.fs.readFile(vscode.Uri.file(abs));
-    const text = Buffer.from(bytes).toString('utf8');
-    return text.length > MAX_SNIPPET_CHARS
-      ? `${text.slice(0, MAX_SNIPPET_CHARS)}\n... [truncated]`
-      : text;
-  } catch (err) {
-    console.debug('[T-Nexus IDE] Failed to read attached file:', relPath, err);
-    return null;
-  }
 }
 
 export { applyCodeToActiveEditor, openWorkspaceFile } from './symbolContext';

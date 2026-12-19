@@ -128,6 +128,25 @@ export async function openWorkspaceFile(
   }
 }
 
+export async function readWorkspaceFileSafe(
+  workspaceRoot: string,
+  relPath: string,
+  maxChars = 16_000
+): Promise<string | null> {
+  try {
+    const abs = path.resolve(workspaceRoot, relPath);
+    if (!abs.startsWith(path.resolve(workspaceRoot))) {
+      return null;
+    }
+    const bytes = await vscode.workspace.fs.readFile(vscode.Uri.file(abs));
+    const text = Buffer.from(bytes).toString('utf8');
+    return text.length > maxChars ? `${text.slice(0, maxChars)}\n... [truncated]` : text;
+  } catch (err) {
+    console.debug('[T-Nexus IDE] Failed to read attached file:', relPath, err);
+    return null;
+  }
+}
+
 export function readFolderSummary(workspaceRoot: string, relFolder: string): string | null {
   const clean = relFolder.replace(/\/+$/, '');
   const abs = path.resolve(workspaceRoot, clean);

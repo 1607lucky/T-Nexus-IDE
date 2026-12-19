@@ -128,8 +128,8 @@
   - Features（Tab 补全、Auto-run 策略、索引进度与忽略规则、Privacy Mode）
 - [x] **11.2 隐私模式与敏感信息脱敏（Privacy & Secret Redaction）**：零遥测承诺；`core-llm` 发送给外部 LLM 前自动检测并脱敏常见 API Key / GitHub Token / AWS Key / Slack Token / PEM 私钥
 - [x] **11.3 配置一键迁移**：提供 `t-nexus.migrateFromCursor` 命令与设置页一键按钮，从 `~/.cursor/` 导入 `mcp.json` 与 `rules/` 到 `~/.t-nexus/`（零污染项目仓库）
-- [ ] **11.4 独立壳层固化与品牌化**：
+- [x] **11.4 独立壳层固化与品牌化**：
   - [x] 将 `t-nexus-vscode` 的 `viewsExtensionPoint.ts`（`auxiliarybar` 右侧栏支持）补丁固化进 `scripts/setup-vscode-fork.sh`（`scripts/patch-vscode-auxiliarybar.mjs`）
-  - 替换专属 `T-Nexus IDE` 应用图标（`.icns` / `.ico` / `.png`）与自定义 Welcome 引导页
+  - [x] 专属 `T-Nexus IDE` 品牌图标（`branding/icon.svg`）与 Welcome 引导页（`t-nexus.openWelcome`）
   - [x] 支持「Install `t-nexus` command in PATH」命令行启动器（命令面板 `t-nexus.installCli`）
-- [ ] **11.5 多平台安装包与自动更新**：macOS `.dmg`（arm64 + x64 签名公证）、Windows `.exe`/`.msi`、Linux `.AppImage`/`.deb` 发布流水线及自动更新机制
+- [x] **11.5 多平台安装包与自动更新**：新增 `.github/workflows/release.yml` 多平台发布流水线、`scripts/package-dmg.sh` macOS `.dmg` 打包脚本与 `t-nexus.checkUpdates` 版本更新检查

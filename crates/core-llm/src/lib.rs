@@ -7,13 +7,15 @@ mod stream_tools;
 
 use anyhow::{Context, Result};
 use reqwest::Client;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use crate::openai_payload::{client_for_config, fallback_config, serialize_openai_messages};
+use crate::openai_payload::{
+    client_for_config, fallback_config, serialize_openai_messages, OpenAiChatRequest,
+    OpenAiFullResponse,
+};
 use crate::redact::redact_messages;
 use crate::retry::{
     compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
@@ -21,33 +23,6 @@ use crate::retry::{
 use crate::stream_tools::consume_tool_sse_stream;
 
 pub use crate::stream_tools::StreamDelta;
-
-#[derive(Debug, Serialize)]
-struct OpenAiChatRequest<'a> {
-    model: &'a str,
-    messages: Vec<Value>,
-    stream: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tools: Option<&'a [Value]>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenAiFullResponse {
-    choices: Vec<OpenAiFullChoice>,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenAiFullChoice {
-    message: OpenAiFullMessage,
-}
-
-#[derive(Debug, Deserialize)]
-struct OpenAiFullMessage {
-    #[serde(default)]
-    content: Option<String>,
-    #[serde(default)]
-    tool_calls: Option<Vec<ToolCall>>,
-}
 
 #[derive(Debug, Clone)]
 pub struct LlmToolResponse {

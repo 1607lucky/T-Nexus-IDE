@@ -1,41 +1,54 @@
-name: Release T-Nexus Core Binaries
+name: Release T-Nexus IDE
 
 on:
   push:
     tags:
       - 'v*'
-
-permissions:
-  contents: write
+  workflow_dispatch:
 
 jobs:
   build-daemon:
     strategy:
-      fail-fast: false
       matrix:
         include:
           - os: macos-14
             target: aarch64-apple-darwin
-            artifact: tnexus-daemon-macos-arm64
-            ext: ''
+            artifact: tnexus-daemon-darwin-arm64
+          - os: macos-13
+            target: x86_64-apple-darwin
+            artifact: tnexus-daemon-darwin-x64
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: tnexus-daemon-linux-x64
-            ext: ''
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: tnexus-daemon-windows-x64.exe
-            ext: '.exe'
-
+            artifact: tnexus-daemon-win32-x64.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Build release daemon
+        run: cargo build --release -p tnexus-daemon
+      - name: Upload daemon artifact
+        uses: actions/upload-artifact@v4
         with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p tnexus-daemon --target ${{ matrix.target }}
-      - name: Upload Release Asset
-        uses: softprops/action-gh-release@v2
+          name: ${{ matrix.artifact }}
+          path: target/release/tnexus-daemon*
+
+  verify-and-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          files: target/${{ matrix.target }}/release/tnexus-daemon${{ matrix.ext }}
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: ./scripts/verify.sh
+      - name: Upload extension & webview bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: tnexus-extension-bundle
+          path: |
+            packages/extension/dist/
+            packages/webview-ui/dist/

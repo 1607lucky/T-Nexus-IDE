@@ -11,6 +11,7 @@ import { registerInlineEdit } from './inlineEdit';
 import { registerInlineCompletion } from './inlineCompletion';
 import { registerTerminalAi } from './terminalAi';
 import { getLastFailedTerminalCommand, registerTerminalHistoryTracker } from './terminalHistory';
+import { registerWelcomeAndUpdates } from './welcomePanel';
 import { registerWorktreeCommands } from './worktreeManager';
 
 let daemonClient: DaemonClient | undefined;
@@ -29,6 +30,7 @@ export function activate(context: vscode.ExtensionContext): void {
   registerTerminalAi(context, daemonClient);
   registerTerminalHistoryTracker(context);
   registerWorktreeCommands(context);
+  registerWelcomeAndUpdates(context);
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),
