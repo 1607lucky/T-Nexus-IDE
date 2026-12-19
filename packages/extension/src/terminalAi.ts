@@ -4,6 +4,7 @@ import * as path from 'path';
 import type { InlineEditParams, InlineEditResult } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig } from './config';
+import { addDocUrlCommand } from './docsStore';
 import { DaemonClient } from './daemonClient';
 
 async function runTerminalAiCommand(daemon: DaemonClient): Promise<void> {
@@ -143,6 +144,14 @@ export function registerTerminalAi(context: vscode.ExtensionContext, daemon: Dae
     }),
     vscode.commands.registerCommand('t-nexus.installCli', async () => {
       await installCliCommand();
+    }),
+    vscode.commands.registerCommand('t-nexus.addDocUrl', async () => {
+      try {
+        await addDocUrlCommand();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        vscode.window.showErrorMessage(`Failed to index doc URL: ${message}`);
+      }
     }),
     vscode.commands.registerCommand('t-nexus.migrateFromCursor', async () => {
       try {

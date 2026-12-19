@@ -190,6 +190,9 @@ function resolveAttachmentKind(filePath: string): ContextAttachment['kind'] {
   if (filePath === 'rules' || filePath === 'terminal') {
     return filePath;
   }
+  if (filePath.startsWith('doc:')) {
+    return 'doc';
+  }
   return filePath.startsWith('notepad:') ? 'notepad' : 'file';
 }
 

@@ -22,6 +22,7 @@ export interface ContextAttachment {
     | 'symbols'
     | 'rules'
     | 'notepad'
+    | 'doc'
     | 'terminal'
     | 'image';
   filePath: string;

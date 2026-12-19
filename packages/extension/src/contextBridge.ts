@@ -7,6 +7,7 @@ import type {
 import * as vscode from 'vscode';
 import { getWorkspaceFolders, getWorkspaceRoot } from './config';
 import { DaemonClient } from './daemonClient';
+import { listIndexedDocs, readIndexedDoc } from './docsStore';
 import { collectGitContext } from './gitBridge';
 import { collectTerminalHistory } from './terminalHistory';
 import {
@@ -31,6 +32,7 @@ export interface SelectionSnippet {
     | 'symbols'
     | 'rules'
     | 'notepad'
+    | 'doc'
     | 'terminal'
     | 'image';
   filePath: string;
@@ -84,7 +86,12 @@ export async function findWorkspaceFiles(query: string): Promise<string[]> {
       folderSet.add(`${p.slice(0, slash)}/`);
     }
   }
-  const combined = [...listGlobalNotepads(), ...Array.from(folderSet), ...relPaths];
+  const combined = [
+    ...listIndexedDocs(),
+    ...listGlobalNotepads(),
+    ...Array.from(folderSet),
+    ...relPaths,
+  ];
   const filtered = needle ? combined.filter((p) => p.toLowerCase().includes(needle)) : combined;
   filtered.sort((a, b) => a.length - b.length || a.localeCompare(b));
   const builtins = BUILTIN_MENTIONS.filter(
@@ -130,6 +137,8 @@ async function formatSingleAttachment(
       return `Active Rules & Memories:\n${collectRulesSummary(workspaceRoot)}`;
     case 'notepad':
       return readNotepadContent(item.filePath);
+    case 'doc':
+      return readIndexedDoc(item.filePath);
     case 'terminal':
       return `Recent Terminal History:\n${collectTerminalHistory()}`;
     case 'file':

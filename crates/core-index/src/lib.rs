@@ -1,4 +1,6 @@
+mod ast_chunker;
 mod chunker;
+mod hybrid;
 mod manifest;
 mod schema;
 
@@ -124,14 +126,15 @@ impl CodebaseIndex {
         parser.set_field_boost(fields.content, 1.0);
 
         let (query, _errors) = parser.parse_query_lenient(query_str);
-        let top_docs = searcher.search(&query, &TopDocs::with_limit(top_k))?;
+        let candidate_k = (top_k * 4).max(top_k);
+        let top_docs = searcher.search(&query, &TopDocs::with_limit(candidate_k))?;
 
         let mut hits = Vec::with_capacity(top_docs.len());
         for (score, doc_addr) in top_docs {
             let retrieved: TantivyDocument = searcher.doc(doc_addr)?;
             hits.push(doc_to_hit(&retrieved, &fields, score));
         }
-        Ok(hits)
+        Ok(hybrid::rerank_hybrid_rrf(query_str, hits, top_k))
     }
 
     /// Formats retrieved code chunks into a concise system context block for LLM prompts.

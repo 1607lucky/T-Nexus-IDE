@@ -70,9 +70,12 @@ pub fn is_likely_binary(bytes: &[u8]) -> bool {
     bytes[..probe_len].contains(&0)
 }
 
-/// Structure-aware line chunker that prefers splitting on symbol definitions
-/// (functions, structs, classes, impl blocks, etc.) while keeping bounded chunk sizes.
+/// Structure-aware chunker: uses AST-aligned symbol block extraction for code files
+/// and falls back to overlapping line windows for configs/docs.
 pub fn chunk_source(rel_path: &str, content: &str) -> Vec<CodeChunk> {
+    if let Some(ast_chunks) = crate::ast_chunker::chunk_ast_blocks(rel_path, content) {
+        return ast_chunks;
+    }
     let lines: Vec<&str> = content.lines().collect();
     if lines.is_empty() {
         return Vec::new();

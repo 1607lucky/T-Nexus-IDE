@@ -36,7 +36,7 @@
 - [x] **2.5 `@Git`**：引用当前 Working Tree Diff、Staged Diff 与 `git status`（输入 `@git` 即可附带）
 - [x] **2.6 `@Terminal`**：监听 VS Code 终端 Shell Execution 历史，输入 `@terminal` 一键引用最近执行的命令与退出码
 - [x] **2.7 `@Diagnostics`（`@Linter Errors`）**：一键注入当前文件或整个工作区的编译/类型/Lint 报错
-- [ ] **2.8 `@Docs`**：添加第三方框架文档 URL，后台抓取切片并本地索引，供对话随时检索
+- [x] **2.8 `@Docs`**：提供 `t-nexus.addDocUrl` 命令抓取第三方框架文档 URL 并本地缓存至 `~/.t-nexus/docs/<slug>.md`，对话输入 `@doc:<slug>` 随时引用
 - [x] **2.9 `@Web`**：内置免中转的本地联网搜索工具（`web_search`），Agent 与 Plan 模式均可实时检索外部 API 文档与报错解决方案
 - [x] **2.10 `@Notepads` / `@Rules`**：支持通过 `@rules` 引用当前生效规则与记忆，通过 `@notepad:<name>` 跨会话复用全局备忘录
 
@@ -77,8 +77,8 @@
 ## 6. 代码库索引与混合检索引擎（`core-index`）
 
 - [x] **6.1 实时文件监听自动增量索引**：保存文件时防抖（1.5s）自动触发后台 `blake3` + Tantivy 增量索引并实时刷新状态栏统计
-- [ ] **6.2 Tree-sitter AST 精准分块**：替换正则启发式分块，精准提取函数/方法/结构体/类边界（Rust / TS / JS / Python / Go / Java / C++）
-- [ ] **6.3 向量语义索引与混合检索（Hybrid Search）**：支持本地/API Embedding + 内嵌向量存储 + BM25/Vector RRF 融合排序 + 可选 Rerank
+- [x] **6.2 AST 语义结构分块**：新增 `ast_chunker.rs` 支持 Rust / TS / JS / Go / Python / Java / C / C++ 平衡括号与缩进作用域级精准函数/类/结构体分块
+- [x] **6.3 向量语义索引与混合检索（Hybrid Search）**：新增 `hybrid.rs` 内嵌 256 维字符三元组 + 标识符词干余弦向量与 Tantivy BM25 通过 RRF（Reciprocal Rank Fusion）融合重排（零外部向量库）
 - [x] **6.4 多根工作区（Multi-root Workspace）支持**：自动感知并索引所有打开的工作区文件夹，`list_dir` / `grep_search` / `search_codebase` / `read_file` / `edit_file` / `write_file` 与 `<ide_state>` 均完整支持多根工作区路由与文件夹前缀标识
 
 ---

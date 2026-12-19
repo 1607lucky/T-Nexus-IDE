@@ -73,6 +73,10 @@
         "title": "T-Nexus IDE: Import MCP & Rules from Cursor"
       },
       {
+        "command": "t-nexus.addDocUrl",
+        "title": "T-Nexus IDE: Add @Docs URL"
+      },
+      {
         "command": "t-nexus.generateCommitMessage",
         "title": "T-Nexus IDE: Generate Commit Message",
         "icon": "$(sparkle)"
