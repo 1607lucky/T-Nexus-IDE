@@ -64,15 +64,46 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
 
-  // Trigger initial background incremental index if a workspace is open
+  setupAutoIndexing(context, daemonClient, chatProvider, output);
+}
+
+function setupAutoIndexing(
+  context: vscode.ExtensionContext,
+  client: DaemonClient,
+  chatProvider: ChatViewProvider,
+  output: vscode.OutputChannel
+): void {
   const initialRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   if (initialRoot) {
     const initParams: IndexBuildParams = { workspace_root: initialRoot };
-    daemonClient
+    client
       .request<IndexStats>('index/build', initParams)
-      .then(() => output.appendLine(`[T-Nexus] Background index ready for ${initialRoot}`))
+      .then((stats) => {
+        chatProvider.postIndexStats(stats);
+        output.appendLine(`[T-Nexus] Background index ready for ${initialRoot}`);
+      })
       .catch((err) => output.appendLine(`[T-Nexus] Background index skipped: ${err}`));
   }
+
+  let saveTimer: NodeJS.Timeout | undefined;
+  context.subscriptions.push(
+    vscode.workspace.onDidSaveTextDocument(() => {
+      const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (!root) {
+        return;
+      }
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+      }
+      saveTimer = setTimeout(() => {
+        const params: IndexBuildParams = { workspace_root: root };
+        client
+          .request<IndexStats>('index/build', params)
+          .then((stats) => chatProvider.postIndexStats(stats))
+          .catch((err) => output.appendLine(`[T-Nexus] Auto-index skipped: ${err}`));
+      }, 1500);
+    })
+  );
 }
 
 export function deactivate(): void {

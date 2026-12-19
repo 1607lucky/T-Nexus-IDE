@@ -59,3 +59,9 @@ export interface SavedSession {
   updatedAt: number;
   messages: ChatMessage[];
 }
+
+export interface SlashCommandItem {
+  name: string;
+  description: string;
+  template: string;
+}

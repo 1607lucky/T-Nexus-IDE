@@ -640,3 +640,29 @@ body,
   gap: 6px;
   margin-top: 6px;
 }
+
+.tnexus-composer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tnexus-token-badge {
+  font-size: 11px;
+  opacity: 0.65;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.tnexus-slash-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tnexus-slash-desc {
+  opacity: 0.7;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { postToExtension } from '../services/vscode';
-import { ContextAttachment, SessionMode } from '../types';
+import { ContextAttachment, SessionMode, SlashCommandItem } from '../types';
 import { ContextChips } from './ContextChips';
 
 interface ComposerProps {
@@ -10,8 +10,10 @@ interface ComposerProps {
   models: string[];
   useCodebase: boolean;
   autoRun: boolean;
+  estimatedTokens: number;
   attachments: ContextAttachment[];
   fileSuggestions: string[];
+  slashCommands: SlashCommandItem[];
   onModeChange: (mode: SessionMode) => void;
   onModelChange: (model: string) => void;
   onUseCodebaseChange: (val: boolean) => void;
@@ -39,6 +41,30 @@ function extractMentionQuery(text: string): string | null {
   return match ? match[1] : null;
 }
 
+function extractSlashQuery(text: string): string | null {
+  const match = /^\/([^\s/]*)$/.exec(text);
+  return match ? match[1] : null;
+}
+
+const SlashMenu: React.FC<{
+  commands: SlashCommandItem[];
+  onPick: (cmd: SlashCommandItem) => void;
+}> = ({ commands, onPick }) => (
+  <div className="tnexus-mention-menu" role="listbox">
+    {commands.map((cmd) => (
+      <button
+        key={cmd.name}
+        type="button"
+        className="tnexus-mention-item tnexus-slash-item"
+        onClick={() => onPick(cmd)}
+      >
+        <strong>/{cmd.name}</strong>
+        <span className="tnexus-slash-desc">{cmd.description}</span>
+      </button>
+    ))}
+  </div>
+);
+
 const MentionMenu: React.FC<{ files: string[]; onPick: (file: string) => void }> = ({
   files,
   onPick,
@@ -59,6 +85,7 @@ interface ComposerBarProps {
   models: string[];
   useCodebase: boolean;
   autoRun: boolean;
+  estimatedTokens: number;
   canSend: boolean;
   onModeChange: (mode: SessionMode) => void;
   onModelChange: (model: string) => void;
@@ -68,89 +95,90 @@ interface ComposerBarProps {
   onStop: () => void;
 }
 
-const ComposerBar: React.FC<ComposerBarProps> = ({
-  busy,
-  mode,
-  activeModel,
-  models,
-  useCodebase,
-  autoRun,
-  canSend,
-  onModeChange,
-  onModelChange,
-  onUseCodebaseChange,
-  onAutoRunChange,
-  onSubmit,
-  onStop,
-}) => (
+const ComposerBar: React.FC<ComposerBarProps> = (p) => (
   <div className="tnexus-composer-bar">
     <div className="tnexus-mode-group">
       <select
         className="tnexus-select"
-        value={mode}
-        disabled={busy}
-        onChange={(e) => onModeChange(e.target.value as SessionMode)}
+        value={p.mode}
+        disabled={p.busy}
+        onChange={(e) => p.onModeChange(e.target.value as SessionMode)}
       >
         <option value="agent">Agent</option>
         <option value="plan">Plan</option>
         <option value="chat">Chat</option>
       </select>
-      {models.length > 0 && (
+      {p.models.length > 0 && (
         <select
           className="tnexus-select tnexus-model-select"
-          value={activeModel}
-          disabled={busy}
+          value={p.activeModel}
+          disabled={p.busy}
           title="Switch LLM model"
-          onChange={(e) => onModelChange(e.target.value)}
+          onChange={(e) => p.onModelChange(e.target.value)}
         >
-          {models.map((m) => (
+          {p.models.map((m) => (
             <option key={m} value={m}>
               {m}
             </option>
           ))}
         </select>
       )}
-      {mode === 'agent' && (
+      {p.mode === 'agent' && (
         <label className="tnexus-toggle" title="Auto-run safe shell commands without confirmation">
           <input
             type="checkbox"
-            checked={autoRun}
-            onChange={(e) => onAutoRunChange(e.target.checked)}
+            checked={p.autoRun}
+            onChange={(e) => p.onAutoRunChange(e.target.checked)}
           />
           <span>Auto</span>
         </label>
       )}
-      {mode === 'chat' && (
+      {p.mode === 'chat' && (
         <label className="tnexus-toggle">
           <input
             type="checkbox"
-            checked={useCodebase}
-            onChange={(e) => onUseCodebaseChange(e.target.checked)}
+            checked={p.useCodebase}
+            onChange={(e) => p.onUseCodebaseChange(e.target.checked)}
           />
           <span>@Codebase</span>
         </label>
       )}
     </div>
-    {busy ? (
-      <button type="button" className="tnexus-stop" onClick={onStop}>
-        Stop
-      </button>
-    ) : (
-      <button type="button" className="tnexus-send" disabled={!canSend} onClick={onSubmit}>
-        Send
-      </button>
-    )}
+    <div className="tnexus-composer-right">
+      {p.estimatedTokens > 0 && (
+        <span className="tnexus-token-badge" title="Approximate context tokens">
+          ~{p.estimatedTokens} tok
+        </span>
+      )}
+      {p.busy ? (
+        <button type="button" className="tnexus-stop" onClick={p.onStop}>
+          Stop
+        </button>
+      ) : (
+        <button type="button" className="tnexus-send" disabled={!p.canSend} onClick={p.onSubmit}>
+          Send
+        </button>
+      )}
+    </div>
   </div>
 );
 
 export const Composer: React.FC<ComposerProps> = (props) => {
   const [input, setInput] = useState('');
   const [mentionOpen, setMentionOpen] = useState(false);
+  const [slashOpen, setSlashOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useFocusOnMessage(textareaRef);
 
   const handleChange = (next: string) => {
     setInput(next);
+    const slashQ = extractSlashQuery(next);
+    setSlashOpen(slashQ !== null);
+    if (slashQ !== null) {
+      setMentionOpen(false);
+      postToExtension('commands/list', { query: slashQ });
+      return;
+    }
     const query = extractMentionQuery(next);
     setMentionOpen(query !== null);
     if (query !== null) {
@@ -165,19 +193,39 @@ export const Composer: React.FC<ComposerProps> = (props) => {
     textareaRef.current?.focus();
   };
 
+  const handlePickSlash = (cmd: SlashCommandItem) => {
+    setInput(cmd.template);
+    setSlashOpen(false);
+    textareaRef.current?.focus();
+  };
+
   const handleSubmit = () => {
     const trimmed = input.trim();
     if (!trimmed || props.busy) {
       return;
     }
     setMentionOpen(false);
+    setSlashOpen(false);
     props.onSend(trimmed);
     setInput('');
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape' && (mentionOpen || slashOpen)) {
+      setMentionOpen(false);
+      setSlashOpen(false);
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit();
+    }
   };
 
   return (
     <footer className="tnexus-composer">
       <ContextChips attachments={props.attachments} onRemove={props.onRemoveAttachment} />
+      {slashOpen && props.slashCommands.length > 0 && (
+        <SlashMenu commands={props.slashCommands} onPick={handlePickSlash} />
+      )}
       {mentionOpen && props.fileSuggestions.length > 0 && (
         <MentionMenu files={props.fileSuggestions} onPick={handlePickFile} />
       )}
@@ -185,33 +233,17 @@ export const Composer: React.FC<ComposerProps> = (props) => {
         ref={textareaRef}
         className="tnexus-input"
         rows={3}
-        placeholder="Ask T-Nexus IDE... (@ to attach file, Enter to send)"
+        placeholder="Ask T-Nexus IDE... (@ file/git/diagnostics, / command)"
         value={input}
         disabled={props.busy}
         onChange={(e) => handleChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && mentionOpen) {
-            setMentionOpen(false);
-          } else if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            handleSubmit();
-          }
-        }}
+        onKeyDown={onKeyDown}
       />
       <ComposerBar
-        busy={props.busy}
-        mode={props.mode}
-        activeModel={props.activeModel}
-        models={props.models}
-        useCodebase={props.useCodebase}
-        autoRun={props.autoRun}
+        {...props}
+        estimatedTokens={props.estimatedTokens + Math.ceil(input.length / 4)}
         canSend={Boolean(input.trim())}
-        onModeChange={props.onModeChange}
-        onModelChange={props.onModelChange}
-        onUseCodebaseChange={props.onUseCodebaseChange}
-        onAutoRunChange={props.onAutoRunChange}
         onSubmit={handleSubmit}
-        onStop={props.onStop}
       />
     </footer>
   );

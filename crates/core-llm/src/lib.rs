@@ -1,3 +1,4 @@
+mod redact;
 mod retry;
 mod stream_tools;
 
@@ -9,6 +10,7 @@ use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+use crate::redact::redact_messages;
 use crate::retry::{
     compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
 };
@@ -197,9 +199,10 @@ impl LlmClient {
         cancel: &CancellationToken,
     ) -> Result<Option<reqwest::Response>> {
         let endpoint = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
+        let sanitized = redact_messages(messages);
         let payload = OpenAiChatRequest {
             model: &config.model,
-            messages,
+            messages: &sanitized,
             stream,
             tools,
         };

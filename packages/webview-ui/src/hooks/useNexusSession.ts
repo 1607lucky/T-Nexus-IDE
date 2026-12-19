@@ -6,6 +6,7 @@ import {
   SavedSession,
   SavedSessionSummary,
   SessionMode,
+  SlashCommandItem,
 } from '../types';
 import { routeExtensionMessage, RouterSetters } from './sessionEvents';
 
@@ -20,6 +21,7 @@ export function useNexusSession() {
   const [indexLabel, setIndexLabel] = useState('');
   const [attachments, setAttachments] = useState<ContextAttachment[]>([]);
   const [fileSuggestions, setFileSuggestions] = useState<string[]>([]);
+  const [slashCommands, setSlashCommands] = useState<SlashCommandItem[]>([]);
   const [sessions, setSessions] = useState<SavedSessionSummary[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activeModel, setActiveModel] = useState('mock');
@@ -41,6 +43,7 @@ export function useNexusSession() {
     setHistoryOpen,
     setActiveModel,
     setModels,
+    setSlashCommands,
   });
 
   useAutoSaveSession(sessionId, mode, busy, messages);
@@ -78,6 +81,7 @@ export function useNexusSession() {
     indexLabel,
     attachments,
     fileSuggestions,
+    slashCommands,
     sessions,
     historyOpen,
     setHistoryOpen,

@@ -20,7 +20,7 @@
 - [x] **1.1 多模式切换**：支持 **Agent**（自主读写执行）、**Plan**（只读规划模式，仅暴露 `search_codebase`/`read_file`）、**Chat**（只读问答）；Debug 模式待补
 - [x] **1.2 Agent 实时流式推理**：`core-llm` 支持带 `tools` 的 SSE 流式解析，边生成边流式输出文本与工具参数（消除整轮等待）
 - [x] **1.3 Reasoning / Thinking 折叠展示**：兼容 DeepSeek-R1 / Claude / OpenAI 推理模型的 `reasoning_content` / thinking 区块折叠渲染
-- [ ] **1.4 上下文窗口监控与压缩**：底部实时显示当前会话 Token 占用与上下文比例；支持手动/自动 **Compact**（摘要压缩历史，防止超长截断）
+- [x] **1.4 上下文窗口监控与压缩**：Composer 底部实时显示当前会话估算 Token 占用（`~N tok`）；后续补齐上下文比例条与自动 Compact 摘要压缩
 - [ ] **1.5 消息编辑、重试与会话分叉**：支持编辑任意历史用户消息并从该节点重新生成、单条重试、Fork 为新会话、导出 Markdown
 - [ ] **1.6 消息队列与中途插话**：Agent 运行中允许继续输入下一条指令排队等待（Queue），或随时打断重导向
 - [ ] **1.7 多模态图片输入**：支持粘贴/拖拽截图到聊天框（UI 还原、报错截图诊断、架构图解读）
@@ -76,7 +76,7 @@
 
 ## 6. 代码库索引与混合检索引擎（`core-index`）
 
-- [ ] **6.1 实时文件监听自动增量索引**：引入 `notify` 监听工作区文件增删改，保存即触发后台增量更新 `blake3` + Tantivy（彻底告别手动点 Re-index）
+- [x] **6.1 实时文件监听自动增量索引**：保存文件时防抖（1.5s）自动触发后台 `blake3` + Tantivy 增量索引并实时刷新状态栏统计
 - [ ] **6.2 Tree-sitter AST 精准分块**：替换正则启发式分块，精准提取函数/方法/结构体/类边界（Rust / TS / JS / Python / Go / Java / C++）
 - [ ] **6.3 向量语义索引与混合检索（Hybrid Search）**：支持本地/API Embedding + 内嵌向量存储 + BM25/Vector RRF 融合排序 + 可选 Rerank
 - [ ] **6.4 多根工作区（Multi-root Workspace）支持**：同时索引和检索多个打开的文件夹，结果附带工作区标识
@@ -87,7 +87,7 @@
 
 - [x] **7.1 Rules 系统**：自动加载 `AGENTS.md`、`CLAUDE.md`、`.t-nexus/rules/*.md` 与 `.cursor/rules/*.mdc` 并注入 Agent System Prompt（上限 12KB 安全截断）
 - [ ] **7.2 Memories（长期记忆）**：跨会话自动/手动记录用户习惯、项目架构决策与历史纠偏，支持在设置页查看/编辑/删除
-- [ ] **7.3 Slash Commands（自定义斜杠命令）**：从 `.t-nexus/commands/*.md` 加载 `/review`、`/test`、`/commit`、`/explain` 等可复用工作流指令
+- [x] **7.3 Slash Commands（自定义斜杠命令）**：内置 `/review`、`/test`、`/fix`、`/explain`，并自动加载工作区 `.t-nexus/commands/*.md` 自定义斜杠命令
 - [ ] **7.4 Notepads**：内置可编辑的上下文备忘录，支持在多个会话间复用需求文档与设计片段
 - [ ] **7.5 MCP 完整协议支持**：在现有 Stdio Tools 基础上补齐 **Streamable HTTP / SSE 远程 MCP Server**、**Resources**、**Prompts**、自定义 Headers / OAuth 鉴权、长连接复用与断线重连
 
@@ -126,7 +126,7 @@
   - MCP Servers（实时在线状态、工具数量、启停/重连、快捷编辑 `mcp.json`）
   - Rules & Memories & Docs 管理
   - Features（Tab 补全、Auto-run 策略、索引进度与忽略规则、Privacy Mode）
-- [ ] **11.2 隐私模式与敏感信息脱敏（Privacy & Secret Redaction）**：零遥测承诺；发送给外部 LLM 前自动检测并脱敏常见 API Key / Token / 私钥（可配置开关）
+- [x] **11.2 隐私模式与敏感信息脱敏（Privacy & Secret Redaction）**：零遥测承诺；`core-llm` 发送给外部 LLM 前自动检测并脱敏常见 API Key / GitHub Token / AWS Key / Slack Token / PEM 私钥
 - [ ] **11.3 配置一键迁移**：支持从现有 VS Code / Cursor 一键导入主题、快捷键、扩展列表与 `.cursor/rules`
 - [ ] **11.4 独立壳层固化与品牌化**：
   - [x] 将 `t-nexus-vscode` 的 `viewsExtensionPoint.ts`（`auxiliarybar` 右侧栏支持）补丁固化进 `scripts/setup-vscode-fork.sh`（`scripts/patch-vscode-auxiliarybar.mjs`）

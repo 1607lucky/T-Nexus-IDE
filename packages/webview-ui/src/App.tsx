@@ -5,6 +5,12 @@ import { MessageItem } from './components/MessageItem';
 import { ReviewBar } from './components/ReviewBar';
 import { SessionDrawer } from './components/SessionDrawer';
 import { useNexusSession } from './hooks/useNexusSession';
+import { ChatMessage } from './types';
+
+function estimateTokens(messages: ChatMessage[]): number {
+  const chars = messages.reduce((sum, m) => sum + m.content.length + (m.reasoning?.length || 0), 0);
+  return Math.ceil(chars / 4);
+}
 
 export const App: React.FC = () => {
   const session = useNexusSession();
@@ -23,14 +29,10 @@ export const App: React.FC = () => {
     [session.messages, keptIds]
   );
 
+  const estimatedTokens = useMemo(() => estimateTokens(session.messages), [session.messages]);
+
   const handleKeepAll = () => {
-    setKeptIds((prev) => {
-      const next = new Set(prev);
-      for (const item of reviewItems) {
-        next.add(item.checkpointId);
-      }
-      return next;
-    });
+    setKeptIds((prev) => new Set([...prev, ...reviewItems.map((i) => i.checkpointId)]));
   };
 
   return (
@@ -82,6 +84,8 @@ export const App: React.FC = () => {
         autoRun={session.autoRun}
         attachments={session.attachments}
         fileSuggestions={session.fileSuggestions}
+        slashCommands={session.slashCommands}
+        estimatedTokens={estimatedTokens}
         onModeChange={session.setMode}
         onModelChange={session.selectModel}
         onUseCodebaseChange={session.setUseCodebase}

@@ -61,6 +61,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     });
   }
 
+  public postIndexStats(stats: IndexStats): void {
+    void this.view?.webview.postMessage({ type: 'index/status', payload: stats });
+  }
+
   public async focusChatView(): Promise<void> {
     const snippet = captureActiveSelection();
     await vscode.commands.executeCommand('t-nexus.chatView.focus');

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { getModelPresets, getWorkspaceRoot, setActiveModel } from './config';
 import { applyCodeToActiveEditor, findWorkspaceFiles, openWorkspaceFile } from './contextBridge';
 import { openTnexusSettingsPanel } from './settingsPanel';
+import { listSlashCommands } from './slashCommands';
 
 export interface UtilityPayload {
   query?: string;
@@ -25,6 +26,10 @@ export async function handleUtilityWebviewMessage(
     'context/listFiles': async () => {
       const files = await findWorkspaceFiles(payload?.query ?? '');
       webview.postMessage({ type: 'context/filesResult', payload: { files } });
+    },
+    'commands/list': async () => {
+      const commands = listSlashCommands(getWorkspaceRoot(), payload?.query ?? '');
+      webview.postMessage({ type: 'commands/listResult', payload: { commands } });
     },
     'editor/applyCode': () => applyCodeToActiveEditor(payload?.code ?? ''),
     'editor/openFile': () => openWorkspaceFile(getWorkspaceRoot(), payload?.filePath ?? ''),
