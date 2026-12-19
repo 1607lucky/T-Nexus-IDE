@@ -1,0 +1,28 @@
+{
+  "name": "t-nexus-ide",
+  "version": "0.1.0",
+  "private": true,
+  "description": "T-Nexus IDE: Open-source AI-native IDE powered by VS Code shell and Rust Core Engine",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build:daemon": "cargo build --release -p tnexus-daemon",
+    "dev:daemon": "cargo run -p tnexus-daemon",
+    "build:webview": "npm --workspace=@t-nexus/webview-ui run build",
+    "dev:webview": "npm --workspace=@t-nexus/webview-ui run dev",
+    "build:ext": "npm --workspace=@t-nexus/extension run build",
+    "watch:ext": "npm --workspace=@t-nexus/extension run watch",
+    "build:all": "npm run build:webview && npm run build:ext && npm run build:daemon",
+    "fmt": "cargo fmt --all && npx prettier --write \"packages/**/*.{ts,tsx,css,json}\" \"branding/*.json\"",
+    "lint:ts": "eslint packages",
+    "check:limits": "node ./scripts/check-code-limits.mjs",
+    "verify": "bash ./scripts/verify.sh",
+    "prepare": "git config core.hooksPath .githooks || true"
+  },
+  "devDependencies": {
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2",
+    "typescript-eslint": "^8.19.0"
+  }
+}

@@ -1,0 +1,179 @@
+//! Shadow workspace snapshot & one-click rollback manager.
+//! Snapshots are stored under `<workspace>/.t-nexus/checkpoints/` and never touch `.git`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use tnexus_protocol::CheckpointSummary;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SavedFileState {
+    rel_path: String,
+    existed: bool,
+    #[serde(default)]
+    backup_blob: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CheckpointRecord {
+    id: String,
+    session_id: String,
+    summary: String,
+    created_at_ms: u64,
+    files: Vec<SavedFileState>,
+}
+
+pub struct CheckpointManager;
+
+impl CheckpointManager {
+    fn base_dir(workspace_root: &Path) -> PathBuf {
+        workspace_root.join(".t-nexus").join("checkpoints")
+    }
+
+    /// Saves pre-edit snapshots of the given relative file paths before the Agent modifies them.
+    pub fn create_snapshot(
+        workspace_root: &Path,
+        session_id: &str,
+        summary: &str,
+        rel_paths: &[String],
+    ) -> Result<CheckpointSummary> {
+        let id = format!("cp-{}", &Uuid::new_v4().to_string()[..8]);
+        let cp_dir = Self::base_dir(workspace_root).join(&id);
+        let blobs_dir = cp_dir.join("blobs");
+        fs::create_dir_all(&blobs_dir)?;
+
+        let mut saved_files = Vec::new();
+        for (idx, rel) in rel_paths.iter().enumerate() {
+            let full_path = workspace_root.join(rel);
+            if full_path.exists() && full_path.is_file() {
+                let blob_name = format!("file_{idx}.bak");
+                fs::copy(&full_path, blobs_dir.join(&blob_name))?;
+                saved_files.push(SavedFileState {
+                    rel_path: rel.clone(),
+                    existed: true,
+                    backup_blob: Some(blob_name),
+                });
+            } else {
+                saved_files.push(SavedFileState {
+                    rel_path: rel.clone(),
+                    existed: false,
+                    backup_blob: None,
+                });
+            }
+        }
+
+        let created_at_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+
+        let record = CheckpointRecord {
+            id: id.clone(),
+            session_id: session_id.to_string(),
+            summary: summary.to_string(),
+            created_at_ms,
+            files: saved_files,
+        };
+
+        fs::write(
+            cp_dir.join("meta.json"),
+            serde_json::to_string_pretty(&record)?,
+        )?;
+
+        Ok(CheckpointSummary {
+            id,
+            session_id: record.session_id,
+            summary: record.summary,
+            files: rel_paths.to_vec(),
+            created_at_ms,
+        })
+    }
+
+    /// Lists all checkpoints sorted newest-first.
+    pub fn list(workspace_root: &Path) -> Result<Vec<CheckpointSummary>> {
+        let base = Self::base_dir(workspace_root);
+        if !base.exists() {
+            return Ok(Vec::new());
+        }
+
+        let mut out = Vec::new();
+        for entry in fs::read_dir(base)?.flatten() {
+            let meta_path = entry.path().join("meta.json");
+            if let Ok(raw) = fs::read_to_string(meta_path) {
+                if let Ok(rec) = serde_json::from_str::<CheckpointRecord>(&raw) {
+                    out.push(CheckpointSummary {
+                        id: rec.id,
+                        session_id: rec.session_id,
+                        summary: rec.summary,
+                        files: rec.files.into_iter().map(|f| f.rel_path).collect(),
+                        created_at_ms: rec.created_at_ms,
+                    });
+                }
+            }
+        }
+
+        out.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
+        Ok(out)
+    }
+
+    /// Restores every file recorded in `checkpoint_id` back to its pre-edit state.
+    pub fn restore(workspace_root: &Path, checkpoint_id: &str) -> Result<Vec<String>> {
+        let cp_dir = Self::base_dir(workspace_root).join(checkpoint_id);
+        let raw = fs::read_to_string(cp_dir.join("meta.json"))
+            .with_context(|| format!("Checkpoint not found: {checkpoint_id}"))?;
+        let record: CheckpointRecord = serde_json::from_str(&raw)?;
+
+        let mut restored = Vec::new();
+        for file in record.files {
+            let target = workspace_root.join(&file.rel_path);
+            if file.existed {
+                if let Some(blob) = file.backup_blob {
+                    if let Some(parent) = target.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::copy(cp_dir.join("blobs").join(blob), &target)?;
+                    restored.push(file.rel_path);
+                }
+            } else if target.exists() {
+                let _ = fs::remove_file(&target);
+                restored.push(format!("{} (removed)", file.rel_path));
+            }
+        }
+
+        Ok(restored)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_and_restore_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("tnexus-cp-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("hello.txt");
+        fs::write(&file, "v1").unwrap();
+
+        let cp = CheckpointManager::create_snapshot(
+            &dir,
+            "s1",
+            "Modify hello.txt",
+            &["hello.txt".to_string()],
+        )
+        .unwrap();
+
+        fs::write(&file, "v2-broken").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "v2-broken");
+
+        let restored = CheckpointManager::restore(&dir, &cp.id).unwrap();
+        assert_eq!(restored, vec!["hello.txt"]);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "v1");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

@@ -1,0 +1,89 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use tnexus_agent::AgentRunner;
+use tnexus_checkpoint::CheckpointManager;
+use tnexus_protocol::{
+    AgentEvent, AgentRunParams, CheckpointListParams, CheckpointRestoreParams, RpcRequest,
+};
+
+use crate::rpc::{send_err, send_notification, send_ok, Outbox};
+
+pub fn handle_checkpoint_list(req: RpcRequest, tx: Outbox) {
+    let params: CheckpointListParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+
+    let root = PathBuf::from(params.workspace_root);
+    match CheckpointManager::list(&root) {
+        Ok(list) => send_ok(&tx, req.id, &list),
+        Err(err) => send_err(
+            &tx,
+            req.id,
+            -32000,
+            format!("Checkpoint list failed: {err:#}"),
+        ),
+    }
+}
+
+pub fn handle_checkpoint_restore(req: RpcRequest, tx: Outbox) {
+    let params: CheckpointRestoreParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+
+    let root = PathBuf::from(params.workspace_root);
+    match CheckpointManager::restore(&root, &params.checkpoint_id) {
+        Ok(restored_files) => send_ok(
+            &tx,
+            req.id,
+            &serde_json::json!({
+                "checkpoint_id": params.checkpoint_id,
+                "restored_files": restored_files
+            }),
+        ),
+        Err(err) => send_err(
+            &tx,
+            req.id,
+            -32000,
+            format!("Checkpoint restore failed: {err:#}"),
+        ),
+    }
+}
+
+pub async fn handle_run(req: RpcRequest, tx: Outbox, agent_runner: Arc<AgentRunner>) {
+    let params: AgentRunParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+
+    send_ok(
+        &tx,
+        req.id,
+        &serde_json::json!({ "accepted": true, "request_id": params.request_id }),
+    );
+
+    let session_id = params.session_id.clone();
+    let request_id = params.request_id.clone();
+    let tx_ev = tx.clone();
+
+    agent_runner
+        .run(params, move |kind| {
+            let payload = AgentEvent {
+                session_id: session_id.clone(),
+                request_id: request_id.clone(),
+                event: kind,
+            };
+            send_notification(&tx_ev, "agent/event", &payload);
+        })
+        .await;
+}

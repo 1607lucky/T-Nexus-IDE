@@ -1,0 +1,217 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { getLlmConfig, getWorkspaceRoot } from './config';
+import { DaemonClient } from './daemonClient';
+
+interface IncomingWebviewMessage {
+  type: string;
+  payload?: {
+    checkpointId?: string;
+    sessionId?: string;
+    requestId?: string;
+    messages?: unknown[];
+    useCodebaseContext?: boolean;
+  };
+}
+
+export class ChatViewProvider implements vscode.WebviewViewProvider {
+  public static readonly viewType = 't-nexus.chatView';
+  private view?: vscode.WebviewView;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly daemon: DaemonClient
+  ) {
+    this.daemon.on('notification', (method: string, params: unknown) => {
+      if ((method === 'chat/chunk' || method === 'agent/event') && this.view) {
+        this.view.webview.postMessage({ type: method, payload: params });
+      }
+    });
+  }
+
+  public resolveWebviewView(webviewView: vscode.WebviewView): void {
+    this.view = webviewView;
+    const bundledDist = vscode.Uri.joinPath(this.extensionUri, 'webview-dist');
+    const devDist = vscode.Uri.joinPath(this.extensionUri, '..', 'webview-ui', 'dist');
+    const webviewDist = fs.existsSync(bundledDist.fsPath) ? bundledDist : devDist;
+
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [this.extensionUri, webviewDist],
+    };
+
+    webviewView.webview.html = this.getHtml(webviewView.webview, webviewDist);
+    webviewView.webview.onDidReceiveMessage((msg: IncomingWebviewMessage) => {
+      void this.handleMessage(webviewView.webview, msg);
+    });
+  }
+
+  private async handleMessage(webview: vscode.Webview, msg: IncomingWebviewMessage): Promise<void> {
+    const workspaceRoot = getWorkspaceRoot();
+    if (msg.type === 'index/build') {
+      await this.handleIndexBuild(webview, workspaceRoot);
+    } else if (msg.type === 'checkpoint/restore') {
+      await this.handleCheckpointRestore(webview, workspaceRoot, msg.payload?.checkpointId);
+    } else if (msg.type === 'agent/run') {
+      await this.handleAgentRun(webview, workspaceRoot, msg.payload);
+    } else if (msg.type === 'chat/send') {
+      await this.handleChatSend(webview, workspaceRoot, msg.payload);
+    }
+  }
+
+  private async handleIndexBuild(
+    webview: vscode.Webview,
+    workspaceRoot: string | null
+  ): Promise<void> {
+    if (!workspaceRoot) {
+      webview.postMessage({ type: 'index/status', payload: { error: 'No workspace folder open' } });
+      return;
+    }
+    try {
+      const stats = await this.daemon.request('index/build', { workspace_root: workspaceRoot });
+      webview.postMessage({ type: 'index/status', payload: stats });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      webview.postMessage({ type: 'index/status', payload: { error: message } });
+    }
+  }
+
+  private async handleCheckpointRestore(
+    webview: vscode.Webview,
+    workspaceRoot: string | null,
+    checkpointId?: string
+  ): Promise<void> {
+    if (!workspaceRoot || !checkpointId) {
+      return;
+    }
+    try {
+      const res = await this.daemon.request<{ restored_files: string[] }>('checkpoint/restore', {
+        workspace_root: workspaceRoot,
+        checkpoint_id: checkpointId,
+      });
+      vscode.window.showInformationMessage(
+        `T-Nexus IDE rolled back: ${res.restored_files.join(', ')}`
+      );
+      webview.postMessage({
+        type: 'checkpoint/restored',
+        payload: { checkpointId, files: res.restored_files },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      vscode.window.showErrorMessage(`Rollback failed: ${message}`);
+    }
+  }
+
+  private async handleAgentRun(
+    webview: vscode.Webview,
+    workspaceRoot: string | null,
+    payload: IncomingWebviewMessage['payload']
+  ): Promise<void> {
+    const sessionId = payload?.sessionId ?? '';
+    const requestId = payload?.requestId ?? '';
+    if (!workspaceRoot) {
+      this.emitAgentError(
+        webview,
+        sessionId,
+        requestId,
+        'Open a workspace folder to run Agent mode.'
+      );
+      return;
+    }
+    try {
+      await this.daemon.request('agent/run', {
+        session_id: sessionId,
+        request_id: requestId,
+        workspace_root: workspaceRoot,
+        messages: payload?.messages ?? [],
+        config: getLlmConfig(),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.emitAgentError(webview, sessionId, requestId, message);
+    }
+  }
+
+  private emitAgentError(
+    webview: vscode.Webview,
+    sessionId: string,
+    requestId: string,
+    message: string
+  ): void {
+    webview.postMessage({
+      type: 'agent/event',
+      payload: { session_id: sessionId, request_id: requestId, event: { kind: 'error', message } },
+    });
+    webview.postMessage({
+      type: 'agent/event',
+      payload: { session_id: sessionId, request_id: requestId, event: { kind: 'done' } },
+    });
+  }
+
+  private async handleChatSend(
+    webview: vscode.Webview,
+    workspaceRoot: string | null,
+    payload: IncomingWebviewMessage['payload']
+  ): Promise<void> {
+    const sessionId = payload?.sessionId ?? '';
+    const requestId = payload?.requestId ?? '';
+    try {
+      await this.daemon.request('chat/send', {
+        session_id: sessionId,
+        request_id: requestId,
+        messages: payload?.messages ?? [],
+        config: getLlmConfig(),
+        workspace_root: workspaceRoot,
+        use_codebase_context: Boolean(payload?.useCodebaseContext),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      webview.postMessage({
+        type: 'chat/chunk',
+        payload: {
+          session_id: sessionId,
+          request_id: requestId,
+          delta: '',
+          done: true,
+          error: message,
+        },
+      });
+    }
+  }
+
+  private getHtml(webview: vscode.Webview, webviewDist: vscode.Uri): string {
+    const scriptDiskPath = path.join(webviewDist.fsPath, 'assets', 'index.js');
+    const styleDiskPath = path.join(webviewDist.fsPath, 'assets', 'index.css');
+
+    if (!fs.existsSync(scriptDiskPath)) {
+      return `<!DOCTYPE html>
+      <html>
+        <body style="font-family: sans-serif; padding: 16px; color: var(--vscode-foreground);">
+          <h3>T-Nexus IDE</h3>
+          <p>Webview UI is not built yet. Run <code>npm run build:webview</code> and reload the window.</p>
+        </body>
+      </html>`;
+    }
+
+    const scriptUri = webview.asWebviewUri(vscode.Uri.file(scriptDiskPath));
+    const styleUri = fs.existsSync(styleDiskPath)
+      ? `<link rel="stylesheet" href="${webview.asWebviewUri(vscode.Uri.file(styleDiskPath))}">`
+      : '';
+
+    return `<!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource};">
+        <title>T-Nexus IDE</title>
+        ${styleUri}
+      </head>
+      <body>
+        <div id="root"></div>
+        <script type="module" src="${scriptUri}"></script>
+      </body>
+    </html>`;
+  }
+}

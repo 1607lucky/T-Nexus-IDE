@@ -1,0 +1,43 @@
+pub mod agent;
+pub mod chat;
+pub mod index;
+pub mod inline;
+
+use std::sync::Arc;
+use tnexus_agent::AgentRunner;
+use tnexus_llm::LlmClient;
+use tnexus_protocol::{HealthStatus, RpcRequest};
+
+use crate::rpc::{send_err, send_ok, Outbox};
+
+pub const DAEMON_NAME: &str = "T-Nexus IDE Core Daemon";
+pub const DAEMON_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct AppState {
+    pub llm: Arc<LlmClient>,
+    pub agent: Arc<AgentRunner>,
+}
+
+pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
+    match req.method.as_str() {
+        "system/health" => {
+            let status = HealthStatus {
+                name: DAEMON_NAME.to_string(),
+                version: DAEMON_VERSION.to_string(),
+                status: "ok".to_string(),
+            };
+            send_ok(&tx, req.id, &status);
+        }
+        "index/build" => index::handle_build(req, tx).await,
+        "index/search" => index::handle_search(req, tx).await,
+        "checkpoint/list" => agent::handle_checkpoint_list(req, tx),
+        "checkpoint/restore" => agent::handle_checkpoint_restore(req, tx),
+        "agent/run" => agent::handle_run(req, tx, Arc::clone(&state.agent)).await,
+        "edit/inline" => inline::handle_inline_edit(req, tx, Arc::clone(&state.llm)).await,
+        "completion/inline" => {
+            inline::handle_inline_completion(req, tx, Arc::clone(&state.llm)).await
+        }
+        "chat/send" => chat::handle_send(req, tx, Arc::clone(&state.llm)).await,
+        other => send_err(&tx, req.id, -32601, format!("Method not found: {other}")),
+    }
+}

@@ -1,0 +1,12 @@
+---
+description: T-Nexus IDE core engineering rules (mirrors AGENTS.md)
+globs: ["**/*"]
+alwaysApply: true
+---
+
+Follow all rules in `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/PROTOCOL.md` as the single source of truth.
+Key invariants:
+- Keep business/AI/indexing logic in Rust (`crates/`); keep `packages/extension` and `packages/webview-ui` thin.
+- Never print to `stdout` in Rust crates (`stdout` is strictly JSON-RPC frames); log via `tracing` to `stderr`.
+- Update `docs/PROTOCOL.md` whenever changing JSON-RPC contracts in `crates/core-protocol`.
+- Run `./scripts/verify.sh` before finishing any change.

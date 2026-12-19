@@ -1,0 +1,100 @@
+{
+  "name": "@t-nexus/extension",
+  "displayName": "T-Nexus IDE",
+  "description": "Built-in AI bridge extension for T-Nexus IDE",
+  "version": "0.1.0",
+  "publisher": "t-nexus",
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "t-nexus-sidebar",
+          "title": "T-Nexus IDE",
+          "icon": "$(sparkle)"
+        }
+      ]
+    },
+    "views": {
+      "t-nexus-sidebar": [
+        {
+          "type": "webview",
+          "id": "t-nexus.chatView",
+          "name": "T-Nexus IDE"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "t-nexus.checkHealth",
+        "title": "T-Nexus IDE: Check Rust Core Daemon Health"
+      },
+      {
+        "command": "t-nexus.indexWorkspace",
+        "title": "T-Nexus IDE: Index Current Workspace"
+      },
+      {
+        "command": "t-nexus.inlineEdit",
+        "title": "T-Nexus IDE: Inline Edit (Cmd+K)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "t-nexus.inlineEdit",
+        "key": "ctrl+k",
+        "mac": "cmd+k",
+        "when": "editorTextFocus"
+      }
+    ],
+    "configuration": {
+      "title": "T-Nexus IDE",
+      "properties": {
+        "tnexus.llm.baseUrl": {
+          "type": "string",
+          "default": "",
+          "description": "OpenAI-compatible API base URL (e.g. https://api.openai.com/v1 or http://localhost:11434/v1). Leave empty for built-in mock mode."
+        },
+        "tnexus.llm.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "API Key for the configured LLM provider (BYOK)."
+        },
+        "tnexus.llm.model": {
+          "type": "string",
+          "default": "mock",
+          "description": "Model identifier (e.g. gpt-4o, deepseek-chat, qwen2.5-coder, or mock)."
+        },
+        "tnexus.daemon.binaryPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional override path to the tnexus-daemon Rust binary."
+        },
+        "tnexus.completion.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable Tab ghost-text inline code completion via Rust Core."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
+    "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.93.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,109 @@
+pub mod fs;
+pub mod system;
+
+use anyhow::{bail, Result};
+use serde_json::{json, Value};
+use std::path::Path;
+use tnexus_protocol::AgentEventKind;
+
+pub async fn execute_tool<F>(
+    workspace_root: &Path,
+    session_id: &str,
+    tool_name: &str,
+    args: &Value,
+    emit: &mut F,
+) -> Result<String>
+where
+    F: FnMut(AgentEventKind),
+{
+    match tool_name {
+        "search_codebase" => system::search_codebase(workspace_root, args).await,
+        "read_file" => fs::read_file(workspace_root, args),
+        "edit_file" => fs::edit_file(workspace_root, session_id, args, emit),
+        "write_file" => fs::write_file(workspace_root, session_id, args, emit),
+        "run_command" => system::run_command(workspace_root, args).await,
+        other => bail!("Unknown tool: {other}"),
+    }
+}
+
+pub fn tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "type": "function",
+            "function": {
+                "name": "search_codebase",
+                "description": "Search indexed code chunks in the local workspace using BM25.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Search query (symbols, filenames, or keywords)" },
+                        "top_k": { "type": "integer", "description": "Max results (default 6)" }
+                    },
+                    "required": ["query"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "read_file",
+                "description": "Read a file relative to the workspace root with line numbers.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Relative file path" },
+                        "start_line": { "type": "integer", "description": "1-based start line" },
+                        "end_line": { "type": "integer", "description": "1-based inclusive end line" }
+                    },
+                    "required": ["path"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "edit_file",
+                "description": "Edit an existing file using Fast Apply search/replace. Automatically creates a rollback checkpoint.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Relative file path" },
+                        "search": { "type": "string", "description": "Exact existing snippet to locate" },
+                        "replace": { "type": "string", "description": "Replacement snippet" }
+                    },
+                    "required": ["path", "search", "replace"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "write_file",
+                "description": "Create or overwrite a file relative to the workspace root. Automatically creates a rollback checkpoint.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Relative file path" },
+                        "content": { "type": "string", "description": "Full file content" }
+                    },
+                    "required": ["path", "content"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "run_command",
+                "description": "Run a shell command in the workspace root (e.g. cargo check, npm test).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "command": { "type": "string", "description": "Shell command to execute" },
+                        "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 60)" }
+                    },
+                    "required": ["command"]
+                }
+            }
+        }),
+    ]
+}

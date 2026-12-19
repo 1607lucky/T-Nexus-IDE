@@ -1,0 +1,235 @@
+mod chunker;
+mod manifest;
+mod schema;
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use anyhow::{Context, Result};
+use ignore::WalkBuilder;
+use tantivy::collector::TopDocs;
+use tantivy::query::QueryParser;
+use tantivy::{doc, Index, IndexWriter, ReloadPolicy, TantivyDocument, Term};
+use tracing::info;
+
+use tnexus_protocol::{IndexStats, SearchHit};
+
+use crate::chunker::{chunk_source, is_indexable_path, is_likely_binary};
+use crate::manifest::{FileEntry, IndexManifest};
+use crate::schema::{build_schema, doc_to_hit, IndexFields};
+
+pub struct CodebaseIndex;
+
+impl CodebaseIndex {
+    fn index_dir(workspace_root: &Path) -> PathBuf {
+        workspace_root.join(".t-nexus").join("index")
+    }
+
+    fn tantivy_dir(workspace_root: &Path) -> PathBuf {
+        Self::index_dir(workspace_root).join("tantivy")
+    }
+
+    fn manifest_path(workspace_root: &Path) -> PathBuf {
+        Self::index_dir(workspace_root).join("manifest.json")
+    }
+
+    fn open_or_create(workspace_root: &Path) -> Result<(Index, IndexFields)> {
+        let dir = Self::tantivy_dir(workspace_root);
+        fs::create_dir_all(&dir)?;
+        let (schema, fields) = build_schema();
+
+        let index = match Index::open_in_dir(&dir) {
+            Ok(existing) => existing,
+            Err(_) => Index::create_in_dir(&dir, schema)?,
+        };
+        Ok((index, fields))
+    }
+
+    /// Incrementally builds or updates the local Tantivy index for `workspace_root`.
+    pub fn build_or_update(workspace_root: &Path) -> Result<IndexStats> {
+        let started = Instant::now();
+        let root = workspace_root
+            .canonicalize()
+            .with_context(|| format!("Invalid workspace path: {}", workspace_root.display()))?;
+
+        let (index, fields) = Self::open_or_create(&root)?;
+        let manifest_file = Self::manifest_path(&root);
+        let mut manifest = IndexManifest::load(&manifest_file);
+        let mut writer = index.writer(32_000_000)?;
+
+        let (total_files, indexed_files, skipped_files, seen_paths) =
+            scan_and_index(&root, &fields, &mut writer, &mut manifest)?;
+
+        prune_deleted(&fields, &mut writer, &mut manifest, &seen_paths);
+        writer.commit()?;
+        manifest.save(&manifest_file)?;
+
+        let stats = IndexStats {
+            workspace_root: root.to_string_lossy().to_string(),
+            total_files,
+            indexed_files,
+            skipped_files,
+            total_chunks: manifest.total_chunks(),
+            elapsed_ms: started.elapsed().as_millis(),
+        };
+
+        info!(
+            "Indexed {}: {} total, {} updated, {} skipped, {} chunks in {}ms",
+            stats.workspace_root,
+            stats.total_files,
+            stats.indexed_files,
+            stats.skipped_files,
+            stats.total_chunks,
+            stats.elapsed_ms
+        );
+        Ok(stats)
+    }
+
+    /// Searches indexed code chunks using Tantivy BM25 across file path, symbol name, and content.
+    pub fn search(workspace_root: &Path, query_str: &str, top_k: usize) -> Result<Vec<SearchHit>> {
+        if query_str.trim().is_empty() || top_k == 0 {
+            return Ok(Vec::new());
+        }
+
+        let root = workspace_root
+            .canonicalize()
+            .with_context(|| format!("Invalid workspace path: {}", workspace_root.display()))?;
+
+        if !Self::tantivy_dir(&root).exists() {
+            Self::build_or_update(&root)?;
+        }
+
+        let (index, fields) = Self::open_or_create(&root)?;
+        let reader = index
+            .reader_builder()
+            .reload_policy(ReloadPolicy::Manual)
+            .try_into()?;
+        let searcher = reader.searcher();
+
+        let mut parser = QueryParser::for_index(
+            &index,
+            vec![fields.file_path_text, fields.symbol_name, fields.content],
+        );
+        parser.set_field_boost(fields.file_path_text, 2.0);
+        parser.set_field_boost(fields.symbol_name, 3.0);
+        parser.set_field_boost(fields.content, 1.0);
+
+        let (query, _errors) = parser.parse_query_lenient(query_str);
+        let top_docs = searcher.search(&query, &TopDocs::with_limit(top_k))?;
+
+        let mut hits = Vec::with_capacity(top_docs.len());
+        for (score, doc_addr) in top_docs {
+            let retrieved: TantivyDocument = searcher.doc(doc_addr)?;
+            hits.push(doc_to_hit(&retrieved, &fields, score));
+        }
+        Ok(hits)
+    }
+
+    /// Formats retrieved code chunks into a concise system context block for LLM prompts.
+    pub fn format_context_prompt(hits: &[SearchHit]) -> String {
+        schema::format_context_prompt(hits)
+    }
+}
+
+fn scan_and_index(
+    root: &Path,
+    fields: &IndexFields,
+    writer: &mut IndexWriter,
+    manifest: &mut IndexManifest,
+) -> Result<(usize, usize, usize, HashSet<String>)> {
+    let mut seen_paths = HashSet::new();
+    let mut total_files = 0usize;
+    let mut indexed_files = 0usize;
+    let mut skipped_files = 0usize;
+
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(true)
+        .git_global(true)
+        .git_exclude(true)
+        .filter_entry(|entry| {
+            let name = entry.file_name().to_string_lossy();
+            !matches!(
+                name.as_ref(),
+                ".git" | ".t-nexus" | "node_modules" | "target" | "dist" | ".next" | "build"
+            )
+        })
+        .build();
+
+    for entry in walker.flatten() {
+        if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let path = entry.path();
+        if !is_indexable_path(path) {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        let rel_path = rel.to_string_lossy().replace('\\', "/");
+
+        let Ok(bytes) = fs::read(path) else {
+            continue;
+        };
+        if is_likely_binary(&bytes) {
+            continue;
+        }
+
+        total_files += 1;
+        seen_paths.insert(rel_path.clone());
+
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        if manifest
+            .files
+            .get(&rel_path)
+            .is_some_and(|p| p.hash == hash)
+        {
+            skipped_files += 1;
+            continue;
+        }
+
+        writer.delete_term(Term::from_field_text(fields.file_path_exact, &rel_path));
+        let content = String::from_utf8_lossy(&bytes);
+        let chunks = chunk_source(&rel_path, &content);
+        let chunk_count = chunks.len();
+
+        for chunk in chunks {
+            writer.add_document(doc!(
+                fields.file_path_exact => chunk.file_path.as_str(),
+                fields.file_path_text => chunk.file_path.as_str(),
+                fields.symbol_name => chunk.symbol_name.as_deref().unwrap_or(""),
+                fields.start_line => chunk.start_line as u64,
+                fields.end_line => chunk.end_line as u64,
+                fields.content => chunk.content.as_str(),
+            ))?;
+        }
+
+        manifest
+            .files
+            .insert(rel_path, FileEntry { hash, chunk_count });
+        indexed_files += 1;
+    }
+
+    Ok((total_files, indexed_files, skipped_files, seen_paths))
+}
+
+fn prune_deleted(
+    fields: &IndexFields,
+    writer: &mut IndexWriter,
+    manifest: &mut IndexManifest,
+    seen_paths: &HashSet<String>,
+) {
+    let deleted: Vec<String> = manifest
+        .files
+        .keys()
+        .filter(|k| !seen_paths.contains(*k))
+        .cloned()
+        .collect();
+    for removed in deleted {
+        writer.delete_term(Term::from_field_text(fields.file_path_exact, &removed));
+        manifest.files.remove(&removed);
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "tnexus-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tnexus-protocol = { path = "../core-protocol" }
+tnexus-llm = { path = "../core-llm" }
+tnexus-index = { path = "../core-index" }
+tnexus-edit = { path = "../core-edit" }
+tnexus-checkpoint = { path = "../core-checkpoint" }
+tnexus-pty = { path = "../core-pty" }
+tokio.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

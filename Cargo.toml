@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core-protocol",
+    "crates/core-llm",
+    "crates/core-index",
+    "crates/core-agent",
+    "crates/core-edit",
+    "crates/core-checkpoint",
+    "crates/core-pty",
+    "crates/core-daemon",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+tokio = { version = "1.42", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1.11", features = ["v4", "serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+futures-util = "0.3"
+ignore = "0.4"
+blake3 = "1.5"
+tantivy = "0.22"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+print_stdout = "deny"
+dbg_macro = "deny"
+todo = "warn"
+too_many_lines = "warn"
+cognitive_complexity = "warn"

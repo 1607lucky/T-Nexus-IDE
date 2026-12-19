@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust-core:
+    name: Rust Core (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  extension-and-ui:
+    name: Extension & Webview UI (typecheck, build, fmt)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm install
+      - run: npm run check:limits
+      - run: npm run lint:ts
+      - run: npm --workspace=@t-nexus/extension run typecheck
+      - run: npx --workspace=@t-nexus/webview-ui tsc --noEmit
+      - run: npm run build:webview
+      - run: npm run build:ext
+      - run: npx prettier --check "packages/**/*.{ts,tsx,css,json}" "branding/*.json"

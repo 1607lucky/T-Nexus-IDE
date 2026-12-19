@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Fast local pre-commit gate (auto-configured via `npm install` -> `prepare`).
+# Runs file-size modularity check, Rust formatting check, and TS ESLint.
+
+echo "[pre-commit] Checking file-size limits..."
+node ./scripts/check-code-limits.mjs
+
+if command -v cargo >/dev/null 2>&1; then
+  echo "[pre-commit] Checking Rust formatting..."
+  cargo fmt --all -- --check
+fi
+
+if npx --no-install eslint --version >/dev/null 2>&1; then
+  echo "[pre-commit] Running ESLint..."
+  npm run lint:ts
+fi

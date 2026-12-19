@@ -1,0 +1,20 @@
+# Rust
+/target
+**/*.rs.bk
+
+# Node / Web
+node_modules/
+dist/
+out/
+*.vsix
+.vite/
+
+# IDE & OS
+.DS_Store
+.vscode-test/
+*.log
+.env
+.env.local
+
+# Local index & runtime cache
+.t-nexus/
