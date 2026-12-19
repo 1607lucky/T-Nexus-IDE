@@ -2,7 +2,8 @@ import type { HealthStatus, IndexBuildParams, IndexStats } from '@t-nexus/shared
 import * as vscode from 'vscode';
 import { DaemonClient } from './daemonClient';
 import { ChatViewProvider } from './chatViewProvider';
-import { generateCommitMessage } from './gitBridge';
+import { generateCommitMessage, reviewWorkspaceChanges } from './gitBridge';
+import { registerMergeConflictResolver } from './mergeConflict';
 import { SessionStore } from './sessionStore';
 import { openTnexusSettingsPanel } from './settingsPanel';
 import { registerInlineEdit } from './inlineEdit';
@@ -19,6 +20,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const chatProvider = new ChatViewProvider(context.extensionUri, daemonClient, sessions);
   registerInlineEdit(context, daemonClient);
   registerInlineCompletion(context, daemonClient);
+  registerMergeConflictResolver(context, daemonClient);
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),
@@ -34,6 +36,14 @@ export function activate(context: vscode.ExtensionContext): void {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         vscode.window.showErrorMessage(`Commit message generation failed: ${message}`);
+      }
+    }),
+    vscode.commands.registerCommand('t-nexus.reviewChanges', async () => {
+      try {
+        await reviewWorkspaceChanges(daemonClient!);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        vscode.window.showErrorMessage(`AI Code Review failed: ${message}`);
       }
     }),
     vscode.commands.registerCommand('t-nexus.checkHealth', async () => {

@@ -60,6 +60,11 @@
         "command": "t-nexus.generateCommitMessage",
         "title": "T-Nexus IDE: Generate Commit Message",
         "icon": "$(sparkle)"
+      },
+      {
+        "command": "t-nexus.reviewChanges",
+        "title": "T-Nexus IDE: AI Code Review (Git Diff)",
+        "icon": "$(checklist)"
       }
     ],
     "menus": {
@@ -84,6 +89,10 @@
         {
           "command": "t-nexus.generateCommitMessage",
           "group": "navigation@1"
+        },
+        {
+          "command": "t-nexus.reviewChanges",
+          "group": "navigation@2"
         }
       ]
     },

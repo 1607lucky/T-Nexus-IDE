@@ -106,3 +106,45 @@ export async function generateCommitMessage(daemon: DaemonClient): Promise<void>
     vscode.window.showInformationMessage(`Commit message copied to clipboard: ${message}`);
   }
 }
+
+export async function reviewWorkspaceChanges(daemon: DaemonClient): Promise<void> {
+  const workspaceRoot = getWorkspaceRoot();
+  if (!workspaceRoot) {
+    vscode.window.showWarningMessage('Open a git workspace to run AI Code Review.');
+    return;
+  }
+
+  const diff = await collectGitContext(workspaceRoot);
+  if (diff === 'Working tree is clean.') {
+    vscode.window.showInformationMessage('Working tree is clean — nothing to review.');
+    return;
+  }
+
+  const report = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: 'T-Nexus IDE: Reviewing workspace changes...',
+      cancellable: false,
+    },
+    async () => {
+      const params: InlineEditParams = {
+        file_path: 'CODE_REVIEW.md',
+        language_id: 'markdown',
+        prefix: '',
+        selection: diff,
+        suffix: '',
+        instruction:
+          'Perform a thorough Bugbot-style code review of this git diff. Group findings by severity ([CRITICAL], [HIGH], [MEDIUM], [LOW]) with exact `file:line` references, focusing on bugs, security vulnerabilities, race conditions, and performance issues. Conclude with a concise summary. Return clean Markdown.',
+        config: getLlmConfig(),
+      };
+      const res = await daemon.request<InlineEditResult>('edit/inline', params);
+      return res.replacement.trim();
+    }
+  );
+
+  const doc = await vscode.workspace.openTextDocument({
+    language: 'markdown',
+    content: `# T-Nexus AI Code Review\n\n${report}\n`,
+  });
+  await vscode.window.showTextDocument(doc, { preview: true });
+}

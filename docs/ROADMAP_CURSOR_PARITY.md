@@ -96,8 +96,8 @@
 ## 8. Git & Code Review 深度集成
 
 - [x] **8.1 一键生成 Commit Message**：在 Source Control 面板提供 `✨` 按钮，根据 Staged/Working Diff 自动生成 Conventional Commits 提交信息
-- [ ] **8.2 AI Code Review（Bugbot 风格）**：一键审查当前工作区变更或分支 Diff，输出按严重度分级的 Bug / 安全 / 性能问题列表并支持点击跳转到对应代码行修复
-- [ ] **8.3 Merge Conflict 智能解决**：在 Git 合并冲突块上方提供 **Resolve with T-Nexus AI** CodeLens
+- [x] **8.2 AI Code Review（Bugbot 风格）**：在 Source Control 面板提供一键审查按钮（`t-nexus.reviewChanges`），自动审查工作区 Git Diff 并在 Markdown 视图输出按严重度（`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`）分级的问题与修复建议
+- [x] **8.3 Merge Conflict 智能解决**：在 Git 合并冲突块（`<<<<<<<` / `=======` / `>>>>>>>`）上方自动显示 **Resolve with T-Nexus AI** CodeLens，一键融合双侧变更并支持 `Cmd+Z` 撤销
 
 ---
 
