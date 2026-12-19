@@ -42,6 +42,27 @@ export function handleDropImages(
   }
 }
 
+export const QueuedStrip: React.FC<{ items: string[]; onRemove: (idx: number) => void }> = ({
+  items,
+  onRemove,
+}) => (
+  <div className="tnexus-queue-strip">
+    {items.map((q, idx) => (
+      <div key={`${idx}-${q.slice(0, 12)}`} className="tnexus-queue-item">
+        <span className="tnexus-queue-text">Queued: {q}</span>
+        <button
+          type="button"
+          className="tnexus-chip-rm"
+          aria-label="Remove queued message"
+          onClick={() => onRemove(idx)}
+        >
+          ×
+        </button>
+      </div>
+    ))}
+  </div>
+);
+
 interface ContextChipsProps {
   attachments: ContextAttachment[];
   onRemove: (id: string) => void;

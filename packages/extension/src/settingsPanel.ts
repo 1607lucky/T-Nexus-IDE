@@ -13,6 +13,7 @@ interface SettingsPayload {
   models?: string;
   autoRun?: boolean;
   completionEnabled?: boolean;
+  completionModel?: string;
 }
 
 export function openTnexusSettingsPanel(): void {
@@ -54,6 +55,7 @@ function postCurrentState(webview: vscode.Webview): void {
       models: models.join(', '),
       autoRun: cfg.get<boolean>('agent.autoRun', false),
       completionEnabled: isCompletionEnabled(),
+      completionModel: cfg.get<string>('completion.model', ''),
       hasMcp,
     },
   });
@@ -79,6 +81,7 @@ async function handleSettingsAction(
     }
     await cfg.update('agent.autoRun', Boolean(p.autoRun), target);
     await cfg.update('completion.enabled', Boolean(p.completionEnabled), target);
+    await cfg.update('completion.model', (p.completionModel ?? '').trim(), target);
     vscode.window.showInformationMessage('T-Nexus IDE settings saved.');
     postCurrentState(webview);
   } else if (msg.type === 'openMcp') {
@@ -147,6 +150,7 @@ function renderSettingsHtml(): string {
     <h3>Agent Safety & Completion</h3>
     <label class="check"><input id="autoRun" type="checkbox" /><span>Auto-run non-dangerous shell commands without confirmation</span></label>
     <label class="check"><input id="completionEnabled" type="checkbox" /><span>Enable Tab ghost-text inline code completion</span></label>
+    <label>Completion Fast Model (optional override)</label><input id="completionModel" type="text" placeholder="e.g. gpt-4o-mini / qwen2.5-coder:7b (blank = active model)" />
   </section>
   <section>
     <h3>Global Extensions &amp; Config (~/.t-nexus/)</h3>
@@ -193,10 +197,12 @@ function renderSettingsScript(): string {
     $('models').value = s.models || '';
     $('autoRun').checked = Boolean(s.autoRun);
     $('completionEnabled').checked = Boolean(s.completionEnabled);
+    $('completionModel').value = s.completionModel || '';
   });
   $('save').onclick = () => vscode.postMessage({ type: 'save', payload: {
     baseUrl: $('baseUrl').value, apiKey: $('apiKey').value, model: $('model').value,
-    models: $('models').value, autoRun: $('autoRun').checked, completionEnabled: $('completionEnabled').checked
+    models: $('models').value, autoRun: $('autoRun').checked,
+    completionEnabled: $('completionEnabled').checked, completionModel: $('completionModel').value
   }});
   $('openMcp').onclick = () => vscode.postMessage({ type: 'openMcp' });
   $('openRule').onclick = () => vscode.postMessage({ type: 'openRule' });

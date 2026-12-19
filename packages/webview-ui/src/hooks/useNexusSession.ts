@@ -29,7 +29,7 @@ export function useNexusSession() {
   const [models, setModels] = useState<string[]>([]);
   const activeReqIdRef = useRef<string | null>(null);
 
-  useExtensionSync({
+  const setters: RouterSetters = {
     activeReqIdRef,
     setIndexing,
     setIndexLabel,
@@ -44,11 +44,12 @@ export function useNexusSession() {
     setActiveModel,
     setModels,
     setSlashCommands,
-  });
-
+  };
+  useExtensionSync(setters);
   useAutoSaveSession(sessionId, mode, busy, messages);
 
   const actions = createSessionActions({
+    ...setters,
     indexing,
     busy,
     mode,
@@ -57,15 +58,8 @@ export function useNexusSession() {
     attachments,
     useCodebase,
     autoRun,
-    activeReqIdRef,
-    setIndexing,
-    setIndexLabel,
-    setMessages,
-    setBusy,
-    setAttachments,
-    setSessionId,
-    setHistoryOpen,
   });
+  const queue = usePromptQueue(busy, actions.sendPrompt);
 
   return {
     sessionId,
@@ -87,11 +81,48 @@ export function useNexusSession() {
     setHistoryOpen,
     activeModel,
     models,
+    ...queue,
     selectModel: (model: string) => {
       setActiveModel(model);
       postToExtension('config/setModel', { model });
     },
     ...actions,
+    sendPrompt: queue.sendOrQueue,
+    startNewSession: () => {
+      queue.clearQueue();
+      actions.startNewSession();
+    },
+  };
+}
+
+function usePromptQueue(busy: boolean, sendPrompt: (text: string) => void) {
+  const [queuedPrompts, setQueuedPrompts] = useState<string[]>([]);
+  const sendRef = useRef(sendPrompt);
+  sendRef.current = sendPrompt;
+
+  useEffect(() => {
+    if (!busy && queuedPrompts.length > 0) {
+      const [next, ...rest] = queuedPrompts;
+      setQueuedPrompts(rest);
+      sendRef.current(next);
+    }
+  }, [busy, queuedPrompts]);
+
+  return {
+    queuedPrompts,
+    sendOrQueue: (text: string) => {
+      if (busy) {
+        const trimmed = text.trim();
+        if (trimmed) {
+          setQueuedPrompts((prev) => [...prev, trimmed]);
+        }
+        return;
+      }
+      sendRef.current(text);
+    },
+    removeQueuedPrompt: (index: number) =>
+      setQueuedPrompts((prev) => prev.filter((_, idx) => idx !== index)),
+    clearQueue: () => setQueuedPrompts([]),
   };
 }
 

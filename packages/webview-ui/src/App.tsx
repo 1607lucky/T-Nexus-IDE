@@ -36,12 +36,8 @@ export const App: React.FC = () => {
         .filter((cp) => !cp.restored && !keptIds.has(cp.checkpointId)),
     [session.messages, keptIds]
   );
-
-  const estimatedTokens = useMemo(() => estimateTokens(session.messages), [session.messages]);
-
-  const handleKeepAll = () => {
+  const handleKeepAll = () =>
     setKeptIds((prev) => new Set([...prev, ...reviewItems.map((i) => i.checkpointId)]));
-  };
 
   return (
     <div className="tnexus-root">
@@ -56,7 +52,6 @@ export const App: React.FC = () => {
         onNewSession={session.startNewSession}
         onToggleHistory={() => session.setHistoryOpen((prev) => !prev)}
       />
-
       <SessionDrawer
         open={session.historyOpen}
         activeSessionId={session.sessionId}
@@ -65,7 +60,6 @@ export const App: React.FC = () => {
         onDelete={session.deleteSession}
         onClose={() => session.setHistoryOpen(false)}
       />
-
       <main className="tnexus-messages">
         {session.messages.length === 0 && <EmptyState />}
         {session.messages.map((m) => (
@@ -95,7 +89,8 @@ export const App: React.FC = () => {
         attachments={session.attachments}
         fileSuggestions={session.fileSuggestions}
         slashCommands={session.slashCommands}
-        estimatedTokens={estimatedTokens}
+        queuedPrompts={session.queuedPrompts}
+        estimatedTokens={estimateTokens(session.messages)}
         onModeChange={session.setMode}
         onModelChange={session.selectModel}
         onUseCodebaseChange={session.setUseCodebase}
@@ -103,6 +98,7 @@ export const App: React.FC = () => {
         onAddFile={session.addFileAttachment}
         onAddImage={session.addImageAttachment}
         onRemoveAttachment={session.removeAttachment}
+        onRemoveQueued={session.removeQueuedPrompt}
         onSend={session.sendPrompt}
         onStop={session.cancelActiveRequest}
       />

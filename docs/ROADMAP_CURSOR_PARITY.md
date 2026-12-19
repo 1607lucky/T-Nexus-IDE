@@ -22,7 +22,7 @@
 - [x] **1.3 Reasoning / Thinking 折叠展示**：兼容 DeepSeek-R1 / Claude / OpenAI 推理模型的 `reasoning_content` / thinking 区块折叠渲染
 - [x] **1.4 上下文窗口监控与压缩**：Composer 底部实时显示估算 Token 占用（`~N tok`），Rust `core-agent` 自动对历史冗长工具输出做本地上下文预算裁剪，Header 提供一键 **Compact** 摘要压缩
 - [x] **1.5 消息编辑、重试与会话分叉**：支持编辑任意历史用户消息并从该节点重新生成、单条 Assistant 回复重试（Retry）、从任意节点分叉为独立新会话（Fork）以及一键导出 Markdown 到剪贴板（Export）
-- [ ] **1.6 消息队列与中途插话**：Agent 运行中允许继续输入下一条指令排队等待（Queue），或随时打断重导向
+- [x] **1.6 消息队列与中途插话**：Agent 运行中保持输入框可用，支持继续输入并点击 **Queue** 或按回车加入排队条（可单条取消），当前轮次完成后自动无缝接力执行
 - [x] **1.7 多模态图片输入**：Composer 支持 `Cmd+V` 粘贴截图与拖拽图片（单次最多 4 张、缩略图预览），`core-llm` 原生序列化为 OpenAI / Gemini / Ollama `image_url` 与 Anthropic `base64` 图片块
 
 ---
@@ -59,7 +59,7 @@
 - [ ] **4.1 多行替换与改写预览**：不仅支持光标后插入（FIM），还支持修改/删除当前行及周边多行代码并以轻量 Diff 气泡预览
 - [ ] **4.2 Edit History 驱动的 Next Edit Prediction**：在 `core-edit` 维护最近编辑历史，预测下一处联动修改位置（如改了函数签名自动提示改调用点），按 `Tab` 一键跳转并应用
 - [ ] **4.3 自动 Import 补全**：按 `Tab` 接受补全时自动补齐缺失的 `import` / `use` 语句
-- [ ] **4.4 低延迟优化**：局部前缀缓存、打字即时取消旧请求（复用 `request/cancel`）、独立快模型配置（`tnexus.completion.model`）
+- [x] **4.4 低延迟优化**：支持独立快模型配置（`tnexus.completion.model`）、64 条局部前缀 LRU 缓存（重复位置 0ms 命中）与 250ms 防抖自动取消过期补全请求
 
 ---
 

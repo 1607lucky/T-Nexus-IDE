@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { postToExtension } from '../services/vscode';
 import { ContextAttachment, SessionMode, SlashCommandItem } from '../types';
-import { ContextChips, handleDropImages, handlePasteImages } from './ContextChips';
+import { ContextChips, handleDropImages, handlePasteImages, QueuedStrip } from './ContextChips';
 
 interface ComposerProps {
   busy: boolean;
@@ -14,6 +14,7 @@ interface ComposerProps {
   attachments: ContextAttachment[];
   fileSuggestions: string[];
   slashCommands: SlashCommandItem[];
+  queuedPrompts: string[];
   onModeChange: (mode: SessionMode) => void;
   onModelChange: (model: string) => void;
   onUseCodebaseChange: (val: boolean) => void;
@@ -21,6 +22,7 @@ interface ComposerProps {
   onAddFile: (filePath: string) => void;
   onAddImage: (name: string, dataUrl: string) => void;
   onRemoveAttachment: (id: string) => void;
+  onRemoveQueued: (index: number) => void;
   onSend: (text: string) => void;
   onStop: () => void;
 }
@@ -152,9 +154,16 @@ const ComposerBar: React.FC<ComposerBarProps> = (p) => (
         </span>
       )}
       {p.busy ? (
-        <button type="button" className="tnexus-stop" onClick={p.onStop}>
-          Stop
-        </button>
+        <>
+          {p.canSend && (
+            <button type="button" className="tnexus-send" onClick={p.onSubmit}>
+              Queue
+            </button>
+          )}
+          <button type="button" className="tnexus-stop" onClick={p.onStop}>
+            Stop
+          </button>
+        </>
       ) : (
         <button type="button" className="tnexus-send" disabled={!p.canSend} onClick={p.onSubmit}>
           Send
@@ -211,7 +220,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
   const handleSubmit = () => {
     const trimmed = input.trim();
     const hasImages = props.attachments.some((a) => a.kind === 'image');
-    if ((!trimmed && !hasImages) || props.busy) {
+    if (!trimmed && (!hasImages || props.busy)) {
       return;
     }
     setMentionOpen(false);
@@ -236,6 +245,9 @@ export const Composer: React.FC<ComposerProps> = (props) => {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => handleDropImages(e, props.onAddImage)}
     >
+      {props.queuedPrompts.length > 0 && (
+        <QueuedStrip items={props.queuedPrompts} onRemove={props.onRemoveQueued} />
+      )}
       <ContextChips attachments={props.attachments} onRemove={props.onRemoveAttachment} />
       {slashOpen && props.slashCommands.length > 0 && (
         <SlashMenu commands={props.slashCommands} onPick={handlePickSlash} />
@@ -247,9 +259,12 @@ export const Composer: React.FC<ComposerProps> = (props) => {
         ref={textareaRef}
         className="tnexus-input"
         rows={3}
-        placeholder="Ask T-Nexus IDE... (@ file/git/diagnostics, / command, paste image)"
+        placeholder={
+          props.busy
+            ? 'Type follow-up instruction to queue while running...'
+            : 'Ask T-Nexus IDE... (@ file/git/diagnostics, / command, paste image)'
+        }
         value={input}
-        disabled={props.busy}
         onChange={(e) => handleChange(e.target.value)}
         onPaste={(e) => handlePasteImages(e, props.onAddImage)}
         onKeyDown={onKeyDown}

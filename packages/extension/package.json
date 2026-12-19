@@ -178,6 +178,11 @@
           "default": false,
           "description": "Enable Tab ghost-text inline code completion via Rust Core."
         },
+        "tnexus.completion.model": {
+          "type": "string",
+          "default": "",
+          "description": "Optional fast model override dedicated to Tab inline completion (defaults to tnexus.llm.model when empty)."
+        },
         "tnexus.agent.autoRun": {
           "type": "boolean",
           "default": false,

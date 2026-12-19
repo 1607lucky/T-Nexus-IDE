@@ -37,6 +37,15 @@ export function isCompletionEnabled(): boolean {
   return vscode.workspace.getConfiguration('tnexus').get<boolean>('completion.enabled', false);
 }
 
+export function getCompletionLlmConfig(): LlmConfig {
+  const base = getLlmConfig();
+  const fastModel = vscode.workspace
+    .getConfiguration('tnexus')
+    .get<string>('completion.model', '')
+    .trim();
+  return fastModel ? { ...base, model: fastModel } : base;
+}
+
 export function getWorkspaceRoot(): string | null {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
 }

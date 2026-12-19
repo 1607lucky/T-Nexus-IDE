@@ -1,15 +1,33 @@
 import type { InlineCompletionParams, InlineCompletionResult } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
-import { getLlmConfig, isCompletionEnabled } from './config';
+import { getCompletionLlmConfig, isCompletionEnabled } from './config';
 import { DaemonClient } from './daemonClient';
 
-const DEBOUNCE_MS = 350;
+const DEBOUNCE_MS = 250;
+const MAX_CACHE_ENTRIES = 64;
+
+function makeCacheKey(filePath: string, prefix: string, suffix: string): string {
+  return `${filePath}\0${prefix.slice(-240)}\0${suffix.slice(0, 80)}`;
+}
+
+function putCache(cache: Map<string, string>, key: string, value: string): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+  cache.set(key, value);
+}
 
 export function registerInlineCompletion(
   context: vscode.ExtensionContext,
   daemon: DaemonClient
 ): void {
   let latestTicket = 0;
+  const cache = new Map<string, string>();
 
   const provider: vscode.InlineCompletionItemProvider = {
     async provideInlineCompletionItems(
@@ -22,18 +40,15 @@ export function registerInlineCompletion(
         return [];
       }
 
-      const ticket = ++latestTicket;
-      await new Promise((r) => setTimeout(r, DEBOUNCE_MS));
-      if (token.isCancellationRequested || ticket !== latestTicket) {
-        return [];
-      }
-
+      const filePath = vscode.workspace.asRelativePath(document.uri);
       const prefixStartLine = Math.max(0, position.line - 30);
       const suffixEndLine = Math.min(document.lineCount - 1, position.line + 15);
-
       const prefix = document.getText(
         new vscode.Range(prefixStartLine, 0, position.line, position.character)
       );
+      if (prefix.trim().length < 4) {
+        return [];
+      }
       const suffix = document.getText(
         new vscode.Range(
           position.line,
@@ -43,26 +58,31 @@ export function registerInlineCompletion(
         )
       );
 
-      if (prefix.trim().length < 4) {
+      const cacheKey = makeCacheKey(filePath, prefix, suffix);
+      const cached = cache.get(cacheKey);
+      if (cached) {
+        return [new vscode.InlineCompletionItem(cached, new vscode.Range(position, position))];
+      }
+
+      const ticket = ++latestTicket;
+      await new Promise((r) => setTimeout(r, DEBOUNCE_MS));
+      if (token.isCancellationRequested || ticket !== latestTicket) {
         return [];
       }
 
-      const llmConfig = getLlmConfig();
-
       try {
         const params: InlineCompletionParams = {
-          file_path: vscode.workspace.asRelativePath(document.uri),
+          file_path: filePath,
           language_id: document.languageId,
           prefix,
           suffix,
-          config: llmConfig,
+          config: getCompletionLlmConfig(),
         };
         const res = await daemon.request<InlineCompletionResult>('completion/inline', params);
-
-        if (token.isCancellationRequested || !res.completion) {
+        if (token.isCancellationRequested || ticket !== latestTicket || !res.completion) {
           return [];
         }
-
+        putCache(cache, cacheKey, res.completion);
         return [
           new vscode.InlineCompletionItem(res.completion, new vscode.Range(position, position)),
         ];
