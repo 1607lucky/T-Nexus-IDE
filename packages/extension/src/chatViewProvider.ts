@@ -16,7 +16,7 @@ import type {
   RequestCancelResult,
 } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
-import { getLlmConfig, getWorkspaceFolders, getWorkspaceRoot } from './config';
+import { getLlmConfig, getUiLanguage, getWorkspaceFolders, getWorkspaceRoot } from './config';
 import {
   captureActiveSelection,
   prependAttachments,
@@ -67,6 +67,14 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         return;
       }
       this.view?.webview.postMessage({ type: method, payload: params });
+    });
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('tnexus.ui.language')) {
+        void this.view?.webview.postMessage({
+          type: 'config/language',
+          payload: { language: getUiLanguage() },
+        });
+      }
     });
   }
 

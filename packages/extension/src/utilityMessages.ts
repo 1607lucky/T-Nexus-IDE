@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { getModelPresets, getWorkspaceRoot, setActiveModel } from './config';
+import { getModelPresets, getUiLanguage, getWorkspaceRoot, setActiveModel } from './config';
 import { applyCodeToActiveEditor, findWorkspaceFiles, openWorkspaceFile } from './contextBridge';
 import { openTnexusSettingsPanel } from './settingsPanel';
 import { listSlashCommands } from './slashCommands';
@@ -43,7 +43,10 @@ export async function handleUtilityWebviewMessage(
       terminal.sendText(code, true);
     },
     'config/getModels': async () => {
-      webview.postMessage({ type: 'config/models', payload: getModelPresets() });
+      webview.postMessage({
+        type: 'config/models',
+        payload: { ...getModelPresets(), language: getUiLanguage() },
+      });
     },
     'config/setModel': async () => {
       if (payload?.model) {

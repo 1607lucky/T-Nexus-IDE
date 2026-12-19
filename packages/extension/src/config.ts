@@ -2,6 +2,15 @@ import type { LlmConfig } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 
 export type { LlmConfig };
+export type UiLanguage = 'zh-CN' | 'en';
+
+export function getUiLanguage(): UiLanguage {
+  const val = vscode.workspace.getConfiguration('tnexus').get<string>('ui.language', '');
+  if (val === 'en' || val === 'zh-CN') {
+    return val;
+  }
+  return vscode.env.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
 
 export function getLlmConfig(): LlmConfig {
   const cfg = vscode.workspace.getConfiguration('tnexus');

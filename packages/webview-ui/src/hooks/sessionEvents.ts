@@ -5,6 +5,7 @@ import type {
   ChatChunkEvent,
   IndexStats,
 } from '@t-nexus/shared-protocol';
+import { UiLanguage } from '../i18n';
 import {
   ChatMessage,
   ContextAttachment,
@@ -28,6 +29,7 @@ export interface RouterSetters {
   setHistoryOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setActiveModel: React.Dispatch<React.SetStateAction<string>>;
   setModels: React.Dispatch<React.SetStateAction<string[]>>;
+  setLanguage: React.Dispatch<React.SetStateAction<UiLanguage>>;
   setSlashCommands: React.Dispatch<React.SetStateAction<SlashCommandItem[]>>;
 }
 
@@ -62,6 +64,14 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
   'config/models': (p, s) => {
     s.setActiveModel(String(p.activeModel || 'mock'));
     s.setModels((p.models as string[]) || []);
+    if (p.language === 'zh-CN' || p.language === 'en') {
+      s.setLanguage(p.language);
+    }
+  },
+  'config/language': (p, s) => {
+    if (p.language === 'zh-CN' || p.language === 'en') {
+      s.setLanguage(p.language);
+    }
   },
   'sessions/loaded': (p, s) => {
     const loaded = p.session as SavedSession;

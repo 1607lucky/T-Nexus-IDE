@@ -171,6 +171,15 @@
     "configuration": {
       "title": "T-Nexus IDE",
       "properties": {
+        "tnexus.ui.language": {
+          "type": "string",
+          "enum": [
+            "zh-CN",
+            "en"
+          ],
+          "default": "zh-CN",
+          "description": "Display language for T-Nexus IDE panels (简体中文 / English)."
+        },
         "tnexus.llm.baseUrl": {
           "type": "string",
           "default": "",

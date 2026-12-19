@@ -1,4 +1,5 @@
 import React from 'react';
+import { useT } from '../i18n';
 import { postToExtension } from '../services/vscode';
 import { CheckpointBadge } from '../types';
 
@@ -9,6 +10,7 @@ interface ReviewBarProps {
 }
 
 export const ReviewBar: React.FC<ReviewBarProps> = ({ items, onUndo, onKeepAll }) => {
+  const t = useT();
   if (items.length === 0) {
     return null;
   }
@@ -16,9 +18,11 @@ export const ReviewBar: React.FC<ReviewBarProps> = ({ items, onUndo, onKeepAll }
   return (
     <div className="tnexus-review-bar">
       <div className="tnexus-review-head">
-        <span>{items.length} file edit(s) to review</span>
+        <span>
+          {items.length} {t('reviewSuffix')}
+        </span>
         <button type="button" className="tnexus-ghost-btn" onClick={onKeepAll}>
-          Keep All
+          {t('keepAll')}
         </button>
       </div>
       <div className="tnexus-review-list">
@@ -43,7 +47,7 @@ export const ReviewBar: React.FC<ReviewBarProps> = ({ items, onUndo, onKeepAll }
                 className="tnexus-ghost-btn"
                 onClick={() => onUndo(item.checkpointId)}
               >
-                Undo
+                {t('undo')}
               </button>
             </div>
           );

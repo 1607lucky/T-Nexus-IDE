@@ -8,7 +8,13 @@ import type {
   McpStatusResult,
 } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
-import { getLlmConfig, getModelPresets, getWorkspaceRoot, isCompletionEnabled } from './config';
+import {
+  getLlmConfig,
+  getModelPresets,
+  getUiLanguage,
+  getWorkspaceRoot,
+  isCompletionEnabled,
+} from './config';
 import { DaemonClient } from './daemonClient';
 import { renderSettingsHtml } from './settingsHtml';
 
@@ -16,6 +22,7 @@ let activePanel: vscode.WebviewPanel | undefined;
 let sharedDaemon: DaemonClient | undefined;
 
 interface SettingsPayload {
+  language?: string;
   baseUrl?: string;
   apiKey?: string;
   proxyUrl?: string;
@@ -66,6 +73,7 @@ function postCurrentState(webview: vscode.Webview): void {
   void webview.postMessage({
     type: 'state',
     payload: {
+      language: getUiLanguage(),
       baseUrl: llm.base_url,
       apiKey: llm.api_key,
       proxyUrl: llm.proxy_url ?? '',
@@ -137,6 +145,9 @@ async function rebuildWorkspaceIndex(webview: vscode.Webview): Promise<void> {
 async function saveSettingsPayload(p: SettingsPayload): Promise<void> {
   const cfg = vscode.workspace.getConfiguration('tnexus');
   const target = vscode.ConfigurationTarget.Global;
+  if (p.language === 'zh-CN' || p.language === 'en') {
+    await cfg.update('ui.language', p.language, target);
+  }
   await cfg.update('llm.baseUrl', p.baseUrl ?? '', target);
   await cfg.update('llm.apiKey', p.apiKey ?? '', target);
   await cfg.update('llm.proxyUrl', (p.proxyUrl ?? '').trim(), target);

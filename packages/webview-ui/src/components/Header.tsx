@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useT } from '../i18n';
 import { OpenChatTab } from '../types';
 import { CheckIcon, CompactIcon, ExportIcon, HistoryIcon, PlusIcon } from './Icons';
 
@@ -21,37 +22,44 @@ const TabStrip: React.FC<{
   activeTabId: string;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
-}> = ({ tabs, activeTabId, onSelect, onClose }) => (
-  <div className="tnexus-tabs" role="tablist">
-    {tabs.map((tab) => (
-      <div
-        key={tab.id}
-        role="tab"
-        aria-selected={tab.id === activeTabId}
-        className={`tnexus-tab${tab.id === activeTabId ? ' active' : ''}`}
-        title={tab.title}
-        onClick={() => onSelect(tab.id)}
-      >
-        <span className="tnexus-tab-label">{tab.title}</span>
-        {tabs.length > 1 && (
-          <button
-            type="button"
-            className="tnexus-tab-close"
-            title="Close tab"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose(tab.id);
-            }}
+}> = ({ tabs, activeTabId, onSelect, onClose }) => {
+  const t = useT();
+  return (
+    <div className="tnexus-tabs" role="tablist">
+      {tabs.map((tab) => {
+        const displayTitle = tab.title === 'New Chat' ? t('newChat') : tab.title;
+        return (
+          <div
+            key={tab.id}
+            role="tab"
+            aria-selected={tab.id === activeTabId}
+            className={`tnexus-tab${tab.id === activeTabId ? ' active' : ''}`}
+            title={displayTitle}
+            onClick={() => onSelect(tab.id)}
           >
-            ×
-          </button>
-        )}
-      </div>
-    ))}
-  </div>
-);
+            <span className="tnexus-tab-label">{displayTitle}</span>
+            {tabs.length > 1 && (
+              <button
+                type="button"
+                className="tnexus-tab-close"
+                title={t('closeTab')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose(tab.id);
+                }}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
 
 export const Header: React.FC<HeaderProps> = (p) => {
+  const t = useT();
   const [exported, setExported] = useState(false);
 
   const handleExport = async () => {
@@ -74,8 +82,8 @@ export const Header: React.FC<HeaderProps> = (p) => {
           type="button"
           className="tnexus-icon-btn"
           onClick={p.onNewSession}
-          title="New Chat Tab"
-          aria-label="New Chat Tab"
+          title={t('newChatTab')}
+          aria-label={t('newChatTab')}
         >
           <PlusIcon />
         </button>
@@ -83,8 +91,8 @@ export const Header: React.FC<HeaderProps> = (p) => {
           type="button"
           className={`tnexus-icon-btn${p.historyOpen ? ' active' : ''}`}
           onClick={p.onToggleHistory}
-          title="Past Chats"
-          aria-label="Past Chats"
+          title={t('pastChats')}
+          aria-label={t('pastChats')}
         >
           <HistoryIcon />
         </button>
@@ -93,8 +101,8 @@ export const Header: React.FC<HeaderProps> = (p) => {
             type="button"
             className="tnexus-icon-btn"
             onClick={p.onCompact}
-            title="Compact Conversation Context"
-            aria-label="Compact Conversation"
+            title={t('compact')}
+            aria-label={t('compact')}
           >
             <CompactIcon />
           </button>
@@ -104,8 +112,8 @@ export const Header: React.FC<HeaderProps> = (p) => {
             type="button"
             className="tnexus-icon-btn"
             onClick={() => void handleExport()}
-            title={exported ? 'Copied Markdown!' : 'Export Conversation as Markdown'}
-            aria-label="Export Markdown"
+            title={exported ? t('copiedMd') : t('exportMd')}
+            aria-label={t('exportMd')}
           >
             {exported ? <CheckIcon /> : <ExportIcon />}
           </button>

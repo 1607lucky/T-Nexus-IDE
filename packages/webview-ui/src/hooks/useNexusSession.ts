@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { UiLanguage } from '../i18n';
 import { postToExtension } from '../services/vscode';
 import {
   ChatMessage,
@@ -28,6 +29,7 @@ export function useNexusSession() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activeModel, setActiveModel] = useState('mock');
   const [models, setModels] = useState<string[]>([]);
+  const [language, setLanguage] = useState<UiLanguage>('zh-CN');
   const activeReqIdRef = useRef<string | null>(null);
 
   const setters: RouterSetters = {
@@ -44,6 +46,7 @@ export function useNexusSession() {
     setHistoryOpen,
     setActiveModel,
     setModels,
+    setLanguage,
     setSlashCommands,
   };
   useExtensionSync(setters);
@@ -91,6 +94,7 @@ export function useNexusSession() {
     setHistoryOpen,
     activeModel,
     models,
+    language,
     ...queue,
     ...tabMgr,
     ...actions,

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useT } from '../i18n';
 import { ChatMessage, PendingApproval } from '../types';
 import { EditIcon, ForkIcon, RetryIcon } from './Icons';
 import { MarkdownBody } from './MarkdownBody';
@@ -16,40 +17,43 @@ interface MessageItemProps {
 const ApprovalCards: React.FC<{
   approvals: PendingApproval[];
   onApprove: (approvalId: string, approved: boolean) => void;
-}> = ({ approvals, onApprove }) => (
-  <div className="tnexus-approvals">
-    {approvals.map((apr) => (
-      <div
-        key={apr.approvalId}
-        className={`tnexus-approval-card${apr.dangerous ? ' dangerous' : ''}`}
-      >
-        <div className="tnexus-approval-head">
-          <span>{apr.dangerous ? 'High-risk command' : 'Run shell command?'}</span>
-          {apr.decision && <span className="tnexus-tool-state">{apr.decision}</span>}
-        </div>
-        <pre className="tnexus-tool-pre">{apr.command}</pre>
-        {!apr.decision && (
-          <div className="tnexus-approval-actions">
-            <button
-              type="button"
-              className="tnexus-code-btn tnexus-code-apply"
-              onClick={() => onApprove(apr.approvalId, true)}
-            >
-              Run
-            </button>
-            <button
-              type="button"
-              className="tnexus-code-btn"
-              onClick={() => onApprove(apr.approvalId, false)}
-            >
-              Reject
-            </button>
+}> = ({ approvals, onApprove }) => {
+  const t = useT();
+  return (
+    <div className="tnexus-approvals">
+      {approvals.map((apr) => (
+        <div
+          key={apr.approvalId}
+          className={`tnexus-approval-card${apr.dangerous ? ' dangerous' : ''}`}
+        >
+          <div className="tnexus-approval-head">
+            <span>{apr.dangerous ? t('highRiskCmd') : t('runShellCmd')}</span>
+            {apr.decision && <span className="tnexus-tool-state">{apr.decision}</span>}
           </div>
-        )}
-      </div>
-    ))}
-  </div>
-);
+          <pre className="tnexus-tool-pre">{apr.command}</pre>
+          {!apr.decision && (
+            <div className="tnexus-approval-actions">
+              <button
+                type="button"
+                className="tnexus-code-btn tnexus-code-apply"
+                onClick={() => onApprove(apr.approvalId, true)}
+              >
+                {t('run')}
+              </button>
+              <button
+                type="button"
+                className="tnexus-code-btn"
+                onClick={() => onApprove(apr.approvalId, false)}
+              >
+                {t('reject')}
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
 
 const InlineEditor: React.FC<{
   initialValue: string;
@@ -89,46 +93,49 @@ const MessageHeader: React.FC<{
   onStartEdit: () => void;
   onRetry: () => void;
   onFork: () => void;
-}> = ({ message, busy, editing, onStartEdit, onRetry, onFork }) => (
-  <div className="tnexus-msg-head">
-    <div className="tnexus-msg-role">{message.role === 'user' ? 'You' : 'T-Nexus IDE'}</div>
-    {!busy && !editing && (
-      <div className="tnexus-msg-actions">
-        {message.role === 'user' && (
+}> = ({ message, busy, editing, onStartEdit, onRetry, onFork }) => {
+  const t = useT();
+  return (
+    <div className="tnexus-msg-head">
+      <div className="tnexus-msg-role">{message.role === 'user' ? t('you') : 'T-Nexus IDE'}</div>
+      {!busy && !editing && (
+        <div className="tnexus-msg-actions">
+          {message.role === 'user' && (
+            <button
+              type="button"
+              className="tnexus-icon-btn tnexus-icon-sm"
+              onClick={onStartEdit}
+              title={t('editTitle')}
+              aria-label={t('editTitle')}
+            >
+              <EditIcon size={12} />
+            </button>
+          )}
+          {message.role === 'assistant' && !message.streaming && (
+            <button
+              type="button"
+              className="tnexus-icon-btn tnexus-icon-sm"
+              onClick={onRetry}
+              title={t('retryTitle')}
+              aria-label={t('retryTitle')}
+            >
+              <RetryIcon size={12} />
+            </button>
+          )}
           <button
             type="button"
             className="tnexus-icon-btn tnexus-icon-sm"
-            onClick={onStartEdit}
-            title="Edit & resend"
-            aria-label="Edit"
+            onClick={onFork}
+            title={t('forkTitle')}
+            aria-label={t('forkTitle')}
           >
-            <EditIcon size={12} />
+            <ForkIcon size={12} />
           </button>
-        )}
-        {message.role === 'assistant' && !message.streaming && (
-          <button
-            type="button"
-            className="tnexus-icon-btn tnexus-icon-sm"
-            onClick={onRetry}
-            title="Regenerate response"
-            aria-label="Retry"
-          >
-            <RetryIcon size={12} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="tnexus-icon-btn tnexus-icon-sm"
-          onClick={onFork}
-          title="Fork chat from here"
-          aria-label="Fork"
-        >
-          <ForkIcon size={12} />
-        </button>
-      </div>
-    )}
-  </div>
-);
+        </div>
+      )}
+    </div>
+  );
+};
 
 const ToolCards: React.FC<{ tools: NonNullable<ChatMessage['tools']> }> = ({ tools }) => (
   <div className="tnexus-tools">

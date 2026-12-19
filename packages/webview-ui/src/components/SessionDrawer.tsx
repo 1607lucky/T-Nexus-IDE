@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useT } from '../i18n';
 import { SavedSessionSummary } from '../types';
 import { TrashIcon } from './Icons';
 
@@ -65,6 +66,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
   onDelete,
   onClose,
 }) => {
+  const t = useT();
   const [query, setQuery] = useState('');
   const popRef = useRef<HTMLDivElement>(null);
   usePopoverDismiss(open, popRef, onClose, () => setQuery(''));
@@ -84,7 +86,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
         <input
           type="text"
           className="tnexus-history-search"
-          placeholder="Search past chats..."
+          placeholder={t('searchChats')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoFocus
@@ -92,7 +94,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
       </div>
       {filtered.length === 0 ? (
         <div className="tnexus-history-empty">
-          {sessions.length === 0 ? 'No past chats yet.' : 'No matching chats.'}
+          {sessions.length === 0 ? t('noPastChats') : t('noMatchingChats')}
         </div>
       ) : (
         <div className="tnexus-history-list">
@@ -117,8 +119,8 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
               <button
                 type="button"
                 className="tnexus-history-del"
-                title="Delete chat"
-                aria-label="Delete chat"
+                title={t('deleteChat')}
+                aria-label={t('deleteChat')}
                 onClick={() => onDelete(s.id)}
               >
                 <TrashIcon size={12} />

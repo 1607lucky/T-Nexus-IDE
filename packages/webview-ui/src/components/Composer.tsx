@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useT } from '../i18n';
 import { postToExtension } from '../services/vscode';
 import { ContextAttachment, SessionMode, SlashCommandItem } from '../types';
 import { ContextChips, handleDropImages, handlePasteImages, QueuedStrip } from './ContextChips';
@@ -133,69 +134,73 @@ const SendStopButtons: React.FC<{
     </button>
   );
 
-const ComposerBar: React.FC<ComposerBarProps> = (p) => (
-  <div className="tnexus-composer-bar">
-    <div className="tnexus-mode-group">
-      <select
-        className="tnexus-select"
-        value={p.mode}
-        disabled={p.busy}
-        onChange={(e) => p.onModeChange(e.target.value as SessionMode)}
-      >
-        <option value="agent">Agent</option>
-        <option value="plan">Plan</option>
-        <option value="debug">Debug</option>
-        <option value="chat">Chat</option>
-      </select>
-      {p.models.length > 0 && (
+const ComposerBar: React.FC<ComposerBarProps> = (p) => {
+  const t = useT();
+  return (
+    <div className="tnexus-composer-bar">
+      <div className="tnexus-mode-group">
         <select
-          className="tnexus-select tnexus-model-select"
-          value={p.activeModel}
+          className="tnexus-select"
+          value={p.mode}
           disabled={p.busy}
-          title="Switch LLM model"
-          onChange={(e) => p.onModelChange(e.target.value)}
+          onChange={(e) => p.onModeChange(e.target.value as SessionMode)}
         >
-          {p.models.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
+          <option value="agent">{t('modeAgent')}</option>
+          <option value="plan">{t('modePlan')}</option>
+          <option value="debug">{t('modeDebug')}</option>
+          <option value="chat">{t('modeChat')}</option>
         </select>
-      )}
-      {(p.mode === 'agent' || p.mode === 'debug') && (
-        <label className="tnexus-toggle" title="Auto-run safe shell commands without confirmation">
-          <input
-            type="checkbox"
-            checked={p.autoRun}
-            onChange={(e) => p.onAutoRunChange(e.target.checked)}
-          />
-          <span>Auto</span>
-        </label>
-      )}
-      {p.mode === 'chat' && (
-        <label className="tnexus-toggle">
-          <input
-            type="checkbox"
-            checked={p.useCodebase}
-            onChange={(e) => p.onUseCodebaseChange(e.target.checked)}
-          />
-          <span>@Codebase</span>
-        </label>
-      )}
+        {p.models.length > 0 && (
+          <select
+            className="tnexus-select tnexus-model-select"
+            value={p.activeModel}
+            disabled={p.busy}
+            onChange={(e) => p.onModelChange(e.target.value)}
+          >
+            {p.models.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        )}
+        {(p.mode === 'agent' || p.mode === 'debug') && (
+          <label className="tnexus-toggle" title={t('autoRunTitle')}>
+            <input
+              type="checkbox"
+              checked={p.autoRun}
+              onChange={(e) => p.onAutoRunChange(e.target.checked)}
+            />
+            <span>{t('autoRun')}</span>
+          </label>
+        )}
+        {p.mode === 'chat' && (
+          <label className="tnexus-toggle">
+            <input
+              type="checkbox"
+              checked={p.useCodebase}
+              onChange={(e) => p.onUseCodebaseChange(e.target.checked)}
+            />
+            <span>{t('codebase')}</span>
+          </label>
+        )}
+      </div>
+      <div className="tnexus-composer-right">
+        {p.estimatedTokens > 0 && (
+          <span className="tnexus-token-badge">
+            ~{p.estimatedTokens} tok · ~${((p.estimatedTokens / 1_000_000) * 3).toFixed(4)}
+          </span>
+        )}
+        <SendStopButtons
+          busy={p.busy}
+          canSend={p.canSend}
+          onSubmit={p.onSubmit}
+          onStop={p.onStop}
+        />
+      </div>
     </div>
-    <div className="tnexus-composer-right">
-      {p.estimatedTokens > 0 && (
-        <span
-          className="tnexus-token-badge"
-          title={`Approximate session context: ~${p.estimatedTokens} tokens (~$${((p.estimatedTokens / 1_000_000) * 3).toFixed(4)} est.)`}
-        >
-          ~{p.estimatedTokens} tok · ~${((p.estimatedTokens / 1_000_000) * 3).toFixed(4)}
-        </span>
-      )}
-      <SendStopButtons busy={p.busy} canSend={p.canSend} onSubmit={p.onSubmit} onStop={p.onStop} />
-    </div>
-  </div>
-);
+  );
+};
 
 function syncPopupMenus(
   next: string,
@@ -217,6 +222,7 @@ function syncPopupMenus(
 }
 
 export const Composer: React.FC<ComposerProps> = (props) => {
+  const t = useT();
   const [input, setInput] = useState('');
   const [mentionOpen, setMentionOpen] = useState(false);
   const [slashOpen, setSlashOpen] = useState(false);
@@ -283,11 +289,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
         ref={textareaRef}
         className="tnexus-input"
         rows={3}
-        placeholder={
-          props.busy
-            ? 'Type follow-up instruction to queue while running...'
-            : 'Ask T-Nexus IDE... (@ file/git/diagnostics, / command, paste image)'
-        }
+        placeholder={t('placeholder')}
         value={input}
         onChange={(e) => handleChange(e.target.value)}
         onPaste={(e) => handlePasteImages(e, props.onAddImage)}
