@@ -2,7 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { postToExtension } from '../services/vscode';
 import { ContextAttachment, SessionMode, SlashCommandItem } from '../types';
-import { ContextChips, handleDropImages, handlePasteImages, QueuedStrip } from './ContextChips';
+import {
+  ContextChips,
+  handleDropImages,
+  handlePasteImages,
+  MentionMenu,
+  QueuedStrip,
+  SlashMenu,
+} from './ContextChips';
 import { QueueIcon, SendIcon, StopIcon } from './Icons';
 
 interface ComposerProps {
@@ -50,38 +57,6 @@ function extractSlashQuery(text: string): string | null {
   const match = /^\/([^\s/]*)$/.exec(text);
   return match ? match[1] : null;
 }
-
-const SlashMenu: React.FC<{
-  commands: SlashCommandItem[];
-  onPick: (cmd: SlashCommandItem) => void;
-}> = ({ commands, onPick }) => (
-  <div className="tnexus-mention-menu" role="listbox">
-    {commands.map((cmd) => (
-      <button
-        key={cmd.name}
-        type="button"
-        className="tnexus-mention-item tnexus-slash-item"
-        onClick={() => onPick(cmd)}
-      >
-        <strong>/{cmd.name}</strong>
-        <span className="tnexus-slash-desc">{cmd.description}</span>
-      </button>
-    ))}
-  </div>
-);
-
-const MentionMenu: React.FC<{ files: string[]; onPick: (file: string) => void }> = ({
-  files,
-  onPick,
-}) => (
-  <div className="tnexus-mention-menu" role="listbox">
-    {files.map((file) => (
-      <button key={file} type="button" className="tnexus-mention-item" onClick={() => onPick(file)}>
-        @{file}
-      </button>
-    ))}
-  </div>
-);
 
 interface ComposerBarProps {
   busy: boolean;

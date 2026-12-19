@@ -18,24 +18,57 @@ const EmptyState: React.FC = () => {
   return <div className="tnexus-empty">{t('emptyHint')}</div>;
 };
 
+const MessageList: React.FC<{
+  messages: ChatMessage[];
+  busy: boolean;
+  bottomRef: React.RefObject<HTMLDivElement>;
+  onRollback: (id: string) => void;
+  onApprove: (id: string, approved: boolean) => void;
+  onEdit: (id: string, next: string) => void;
+  onRetry: (id: string) => void;
+  onFork: (id: string) => void;
+}> = (p) => (
+  <main className="tnexus-messages">
+    {p.messages.length === 0 && <EmptyState />}
+    {p.messages.map((m) => (
+      <MessageItem
+        key={m.id}
+        message={m}
+        busy={p.busy}
+        onRollback={p.onRollback}
+        onApprove={p.onApprove}
+        onEdit={p.onEdit}
+        onRetry={p.onRetry}
+        onFork={p.onFork}
+      />
+    ))}
+    <div ref={p.bottomRef} />
+  </main>
+);
+
+function useReviewItems(messages: ChatMessage[]) {
+  const [keptIds, setKeptIds] = useState<Set<string>>(() => new Set());
+  const items = useMemo(
+    () =>
+      messages
+        .flatMap((m) => m.checkpoints || [])
+        .filter((cp) => !cp.restored && !keptIds.has(cp.checkpointId)),
+    [messages, keptIds]
+  );
+  const keepAll = () =>
+    setKeptIds((prev) => new Set([...prev, ...items.map((i) => i.checkpointId)]));
+  return { items, keepAll };
+}
+
 export const App: React.FC = () => {
   const session = useNexusSession();
   const bottomRef = useRef<HTMLDivElement>(null);
-  const [keptIds, setKeptIds] = useState<Set<string>>(() => new Set());
+  const review = useReviewItems(session.messages);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [session.messages]);
 
-  const reviewItems = useMemo(
-    () =>
-      session.messages
-        .flatMap((m) => m.checkpoints || [])
-        .filter((cp) => !cp.restored && !keptIds.has(cp.checkpointId)),
-    [session.messages, keptIds]
-  );
-  const handleKeepAll = () =>
-    setKeptIds((prev) => new Set([...prev, ...reviewItems.map((i) => i.checkpointId)]));
   const toggleHistory = () => session.setHistoryOpen((prev) => !prev);
   const closeHistory = () => session.setHistoryOpen(false);
 
@@ -63,27 +96,21 @@ export const App: React.FC = () => {
           onDelete={session.deleteSession}
           onClose={closeHistory}
         />
-        <main className="tnexus-messages">
-          {session.messages.length === 0 && <EmptyState />}
-          {session.messages.map((m) => (
-            <MessageItem
-              key={m.id}
-              message={m}
-              busy={session.busy}
-              onRollback={session.restoreCheckpoint}
-              onApprove={session.resolveApproval}
-              onEdit={session.editMessage}
-              onRetry={session.retryMessage}
-              onFork={session.forkMessage}
-            />
-          ))}
-          <div ref={bottomRef} />
-        </main>
+        <MessageList
+          messages={session.messages}
+          busy={session.busy}
+          bottomRef={bottomRef}
+          onRollback={session.restoreCheckpoint}
+          onApprove={session.resolveApproval}
+          onEdit={session.editMessage}
+          onRetry={session.retryMessage}
+          onFork={session.forkMessage}
+        />
 
         <ReviewBar
-          items={reviewItems}
+          items={review.items}
           onUndo={session.restoreCheckpoint}
-          onKeepAll={handleKeepAll}
+          onKeepAll={review.keepAll}
         />
 
         <Composer

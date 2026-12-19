@@ -1,5 +1,5 @@
 import React from 'react';
-import { ContextAttachment } from '../types';
+import { ContextAttachment, SlashCommandItem } from '../types';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
@@ -102,3 +102,35 @@ export const ContextChips: React.FC<ContextChipsProps> = ({ attachments, onRemov
     </div>
   );
 };
+
+export const SlashMenu: React.FC<{
+  commands: SlashCommandItem[];
+  onPick: (cmd: SlashCommandItem) => void;
+}> = ({ commands, onPick }) => (
+  <div className="tnexus-mention-menu" role="listbox">
+    {commands.map((cmd) => (
+      <button
+        key={cmd.name}
+        type="button"
+        className="tnexus-mention-item tnexus-slash-item"
+        onClick={() => onPick(cmd)}
+      >
+        <strong>/{cmd.name}</strong>
+        <span className="tnexus-slash-desc">{cmd.description}</span>
+      </button>
+    ))}
+  </div>
+);
+
+export const MentionMenu: React.FC<{ files: string[]; onPick: (file: string) => void }> = ({
+  files,
+  onPick,
+}) => (
+  <div className="tnexus-mention-menu" role="listbox">
+    {files.map((file) => (
+      <button key={file} type="button" className="tnexus-mention-item" onClick={() => onPick(file)}>
+        @{file}
+      </button>
+    ))}
+  </div>
+);

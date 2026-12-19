@@ -133,11 +133,10 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     } else if (msg.type === 'request/cancel') {
       await this.handleRequestCancel(msg.payload?.requestId);
     } else if (msg.type === 'agent/approve' && msg.payload?.approvalId) {
-      const params: AgentApprovalParams = {
+      await this.daemon.request<AgentApprovalResult>('agent/approve', {
         approval_id: msg.payload.approvalId,
         approved: Boolean(msg.payload.approved),
-      };
-      await this.daemon.request<AgentApprovalResult>('agent/approve', params);
+      } as AgentApprovalParams);
     }
   }
 
@@ -237,18 +236,15 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     requestId: string,
     message: string
   ): void {
-    const errEvent: AgentEvent = {
-      session_id: sessionId,
-      request_id: requestId,
-      event: { kind: 'error', message },
-    };
-    const doneEvent: AgentEvent = {
-      session_id: sessionId,
-      request_id: requestId,
-      event: { kind: 'done' },
-    };
-    webview.postMessage({ type: 'agent/event', payload: errEvent });
-    webview.postMessage({ type: 'agent/event', payload: doneEvent });
+    const base = { session_id: sessionId, request_id: requestId };
+    webview.postMessage({
+      type: 'agent/event',
+      payload: { ...base, event: { kind: 'error', message } } as AgentEvent,
+    });
+    webview.postMessage({
+      type: 'agent/event',
+      payload: { ...base, event: { kind: 'done' } } as AgentEvent,
+    });
   }
 
   private async handleChatSend(
@@ -291,11 +287,13 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     try {
-      const params: RequestCancelParams = { request_id: requestId };
-      await this.daemon.request<RequestCancelResult>('request/cancel', params);
+      await this.daemon.request<RequestCancelResult>('request/cancel', {
+        request_id: requestId,
+      } as RequestCancelParams);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      vscode.window.showErrorMessage(`Cancel request failed: ${message}`);
+      vscode.window.showErrorMessage(
+        `Cancel request failed: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
   }
 }

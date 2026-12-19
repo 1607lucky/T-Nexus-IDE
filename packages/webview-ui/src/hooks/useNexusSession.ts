@@ -13,7 +13,7 @@ import { createSessionActions } from './sessionActions';
 import { routeExtensionMessage, RouterSetters } from './sessionEvents';
 import { useChatTabs } from './useChatTabs';
 
-export function useNexusSession() {
+function useSessionState() {
   const [sessionId, setSessionId] = useState(() => `session-${Date.now()}`);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
@@ -49,57 +49,67 @@ export function useNexusSession() {
     setLanguage,
     setSlashCommands,
   };
+  return {
+    state: {
+      sessionId,
+      messages,
+      busy,
+      mode,
+      setMode,
+      useCodebase,
+      setUseCodebase,
+      autoRun,
+      setAutoRun,
+      indexing,
+      indexLabel,
+      attachments,
+      fileSuggestions,
+      slashCommands,
+      sessions,
+      historyOpen,
+      setHistoryOpen,
+      activeModel,
+      models,
+      language,
+    },
+    setters,
+  };
+}
+
+export function useNexusSession() {
+  const { state, setters } = useSessionState();
   useExtensionSync(setters);
-  useAutoSaveSession(sessionId, mode, busy, messages);
+  useAutoSaveSession(state.sessionId, state.mode, state.busy, state.messages);
 
   const actions = createSessionActions({
     ...setters,
-    indexing,
-    busy,
-    mode,
-    sessionId,
-    messages,
-    attachments,
-    useCodebase,
-    autoRun,
+    indexing: state.indexing,
+    busy: state.busy,
+    mode: state.mode,
+    sessionId: state.sessionId,
+    messages: state.messages,
+    attachments: state.attachments,
+    useCodebase: state.useCodebase,
+    autoRun: state.autoRun,
   });
-  const queue = usePromptQueue(busy, actions.sendPrompt);
+  const queue = usePromptQueue(state.busy, actions.sendPrompt);
   const tabMgr = useChatTabs({
     ...setters,
-    sessionId,
-    mode,
-    messages,
-    attachments,
-    busy,
+    sessionId: state.sessionId,
+    mode: state.mode,
+    messages: state.messages,
+    attachments: state.attachments,
+    busy: state.busy,
     clearQueue: queue.clearQueue,
   });
 
   return {
-    sessionId,
-    messages,
-    busy,
-    mode,
-    setMode,
-    useCodebase,
-    setUseCodebase,
-    autoRun,
-    setAutoRun,
-    indexing,
-    indexLabel,
-    attachments,
-    fileSuggestions,
-    slashCommands,
-    sessions,
-    historyOpen,
-    setHistoryOpen,
-    activeModel,
-    models,
-    language,
+    ...state,
     ...queue,
     ...tabMgr,
     ...actions,
     selectModel: (model: string) => {
-      setActiveModel(model);
+      setters.setActiveModel(model);
       postToExtension('config/setModel', { model });
     },
     sendPrompt: queue.sendOrQueue,
