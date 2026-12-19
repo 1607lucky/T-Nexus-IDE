@@ -16,16 +16,16 @@
   "main": "./dist/extension.js",
   "contributes": {
     "viewsContainers": {
-      "activitybar": [
+      "auxiliarybar": [
         {
-          "id": "t-nexus-sidebar",
+          "id": "t-nexus-chat",
           "title": "T-Nexus IDE",
           "icon": "$(sparkle)"
         }
       ]
     },
     "views": {
-      "t-nexus-sidebar": [
+      "t-nexus-chat": [
         {
           "type": "webview",
           "id": "t-nexus.chatView",

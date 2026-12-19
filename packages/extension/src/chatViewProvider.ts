@@ -32,7 +32,6 @@ interface IncomingWebviewMessage {
 export class ChatViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 't-nexus.chatView';
   private view?: vscode.WebviewView;
-  private panel?: vscode.WebviewPanel;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -42,41 +41,15 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       if (method !== 'chat/chunk' && method !== 'agent/event') {
         return;
       }
-      const msg = { type: method, payload: params };
-      this.view?.webview.postMessage(msg);
-      this.panel?.webview.postMessage(msg);
+      this.view?.webview.postMessage({ type: method, payload: params });
     });
   }
 
-  public openInRightPanel(): void {
-    if (this.panel) {
-      this.panel.reveal(vscode.ViewColumn.Beside);
-      void this.panel.webview.postMessage({ type: 'ui/focusInput' });
-      return;
-    }
-
-    const webviewDist = this.resolveWebviewDist();
-    const panel = vscode.window.createWebviewPanel(
-      't-nexus.chatPanel',
-      'T-Nexus IDE',
-      vscode.ViewColumn.Beside,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [this.extensionUri, webviewDist],
-      }
-    );
-    panel.webview.html = this.getHtml(panel.webview, webviewDist);
-    panel.webview.onDidReceiveMessage((msg: IncomingWebviewMessage) => {
-      void this.handleMessage(panel.webview, msg);
-    });
-    panel.onDidDispose(() => {
-      this.panel = undefined;
-    });
-    this.panel = panel;
+  public async focusChatView(): Promise<void> {
+    await vscode.commands.executeCommand('t-nexus.chatView.focus');
     setTimeout(() => {
-      void panel.webview.postMessage({ type: 'ui/focusInput' });
-    }, 120);
+      void this.view?.webview.postMessage({ type: 'ui/focusInput' });
+    }, 100);
   }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {

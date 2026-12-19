@@ -18,8 +18,8 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),
-    vscode.commands.registerCommand('t-nexus.openChat', () => {
-      chatProvider.openInRightPanel();
+    vscode.commands.registerCommand('t-nexus.openChat', async () => {
+      await chatProvider.focusChatView();
     }),
     vscode.commands.registerCommand('t-nexus.openSettingsMenu', async () => {
       await openSettingsQuickPick();
