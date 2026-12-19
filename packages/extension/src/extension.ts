@@ -34,25 +34,20 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),
-    vscode.commands.registerCommand('t-nexus.openChat', async () => {
-      await chatProvider.focusChatView();
-    }),
-    vscode.commands.registerCommand('t-nexus.fixTerminalError', async () => {
+    vscode.commands.registerCommand('t-nexus.openChat', () => chatProvider.focusChatView()),
+    vscode.commands.registerCommand('t-nexus.fixTerminalError', () => {
       const failed = getLastFailedTerminalCommand();
-      await chatProvider.focusChatView(
-        failed
-          ? {
-              id: `term-${Date.now()}`,
-              kind: 'terminal',
-              filePath: 'terminal',
-              content: `Command: ${failed.command} (exit ${failed.exitCode ?? 'unknown'})`,
-            }
-          : undefined
-      );
+      const mention = failed
+        ? {
+            id: `term-${Date.now()}`,
+            kind: 'terminal' as const,
+            filePath: 'terminal',
+            content: `Command: ${failed.command} (exit ${failed.exitCode ?? 'unknown'})`,
+          }
+        : undefined;
+      return chatProvider.focusChatView(mention);
     }),
-    vscode.commands.registerCommand('t-nexus.openSettingsMenu', async () => {
-      await openSettingsQuickPick();
-    }),
+    vscode.commands.registerCommand('t-nexus.openSettingsMenu', () => openSettingsQuickPick()),
     vscode.commands.registerCommand('t-nexus.generateCommitMessage', async () => {
       try {
         await generateCommitMessage(daemonClient!);
