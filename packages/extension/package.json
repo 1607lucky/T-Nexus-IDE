@@ -85,6 +85,10 @@
         "title": "T-Nexus IDE: Merge & Clean Up Git Worktree"
       },
       {
+        "command": "t-nexus.nextEditPredict",
+        "title": "T-Nexus IDE: Next Edit Prediction (Multi-line Rewrite)"
+      },
+      {
         "command": "t-nexus.generateCommitMessage",
         "title": "T-Nexus IDE: Generate Commit Message",
         "icon": "$(sparkle)"

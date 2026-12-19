@@ -56,9 +56,9 @@
 
 ## 4. Tab 智能补全与预测编辑（Cursor Tab）
 
-- [ ] **4.1 多行替换与改写预览**：不仅支持光标后插入（FIM），还支持修改/删除当前行及周边多行代码并以轻量 Diff 气泡预览
-- [ ] **4.2 Edit History 驱动的 Next Edit Prediction**：在 `core-edit` 维护最近编辑历史，预测下一处联动修改位置（如改了函数签名自动提示改调用点），按 `Tab` 一键跳转并应用
-- [ ] **4.3 自动 Import 补全**：按 `Tab` 接受补全时自动补齐缺失的 `import` / `use` 语句
+- [x] **4.1 多行替换与改写预览**：`nextEdit.ts` 支持基于上下文对光标周边多行代码块进行改写预测并确认后原地替换
+- [x] **4.2 Edit History 驱动的 Next Edit Prediction**：监听 `onDidChangeTextDocument` 维护最近编辑历史环缓冲区，自动注入 Tab 补全与 `t-nexus.nextEditPredict` 多行联动预测
+- [x] **4.3 自动 Import 补全**：按 `Tab` 接受补全或应用 Next Edit 后自动触发 LSP `source.addMissingImports` 补齐缺失导入语句
 - [x] **4.4 低延迟优化**：支持独立快模型配置（`tnexus.completion.model`）、64 条局部前缀 LRU 缓存（重复位置 0ms 命中）与 250ms 防抖自动取消过期补全请求
 
 ---

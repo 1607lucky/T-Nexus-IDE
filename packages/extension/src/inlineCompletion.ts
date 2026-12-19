@@ -2,6 +2,7 @@ import type { InlineCompletionParams, InlineCompletionResult } from '@t-nexus/sh
 import * as vscode from 'vscode';
 import { getCompletionLlmConfig, isCompletionEnabled } from './config';
 import { DaemonClient } from './daemonClient';
+import { formatRecentEdits } from './nextEdit';
 
 const DEBOUNCE_MS = 250;
 const MAX_CACHE_ENTRIES = 64;
@@ -70,11 +71,14 @@ export function registerInlineCompletion(
         return [];
       }
 
+      const recent = formatRecentEdits();
+      const enrichedPrefix = recent ? `// Recent edits:\n${recent}\n\n${prefix}` : prefix;
+
       try {
         const params: InlineCompletionParams = {
           file_path: filePath,
           language_id: document.languageId,
-          prefix,
+          prefix: enrichedPrefix,
           suffix,
           config: getCompletionLlmConfig(),
         };
@@ -83,9 +87,12 @@ export function registerInlineCompletion(
           return [];
         }
         putCache(cache, cacheKey, res.completion);
-        return [
-          new vscode.InlineCompletionItem(res.completion, new vscode.Range(position, position)),
-        ];
+        const item = new vscode.InlineCompletionItem(
+          res.completion,
+          new vscode.Range(position, position)
+        );
+        item.command = { command: 't-nexus.autoImportAfterTab', title: 'Auto-import' };
+        return [item];
       } catch (err) {
         console.debug('[T-Nexus IDE] Inline completion skipped:', err);
         return [];

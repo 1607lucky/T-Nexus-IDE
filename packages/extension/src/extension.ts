@@ -4,6 +4,7 @@ import { DaemonClient } from './daemonClient';
 import { ChatViewProvider } from './chatViewProvider';
 import { generateCommitMessage, reviewWorkspaceChanges } from './gitBridge';
 import { registerMergeConflictResolver } from './mergeConflict';
+import { registerNextEditFeatures } from './nextEdit';
 import { SessionStore } from './sessionStore';
 import { openTnexusSettingsPanel } from './settingsPanel';
 import { registerInlineEdit } from './inlineEdit';
@@ -23,6 +24,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const chatProvider = new ChatViewProvider(context.extensionUri, daemonClient, sessions);
   registerInlineEdit(context, daemonClient);
   registerInlineCompletion(context, daemonClient);
+  registerNextEditFeatures(context, daemonClient);
   registerMergeConflictResolver(context, daemonClient);
   registerTerminalAi(context, daemonClient);
   registerTerminalHistoryTracker(context);
