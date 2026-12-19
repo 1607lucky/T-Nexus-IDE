@@ -30,7 +30,12 @@ async fn dispatch_single_tool<F>(
 where
     F: FnMut(AgentEventKind),
 {
-    if ctx.plan_only && !matches!(tool_name, "search_codebase" | "read_file") {
+    if ctx.plan_only
+        && !matches!(
+            tool_name,
+            "search_codebase" | "read_file" | "list_dir" | "grep_search"
+        )
+    {
         anyhow::bail!("Tool `{tool_name}` is disabled in read-only Plan Mode");
     }
     if tool_name == "run_command" {

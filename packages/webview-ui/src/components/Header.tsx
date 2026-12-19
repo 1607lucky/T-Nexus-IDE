@@ -4,6 +4,8 @@ import { postToExtension } from '../services/vscode';
 interface HeaderProps {
   indexing: boolean;
   indexLabel: string;
+  canCompact: boolean;
+  onCompact: () => void;
   onReindex: () => void;
   onNewSession: () => void;
   onToggleHistory: () => void;
@@ -69,6 +71,8 @@ const SettingsMenu: React.FC = () => {
 export const Header: React.FC<HeaderProps> = ({
   indexing,
   indexLabel,
+  canCompact,
+  onCompact,
   onReindex,
   onNewSession,
   onToggleHistory,
@@ -80,6 +84,16 @@ export const Header: React.FC<HeaderProps> = ({
         <button type="button" className="tnexus-ghost-btn" onClick={onNewSession} title="New chat">
           + New
         </button>
+        {canCompact && (
+          <button
+            type="button"
+            className="tnexus-ghost-btn"
+            onClick={onCompact}
+            title="Compact older messages to save context window"
+          >
+            Compact
+          </button>
+        )}
         <button
           type="button"
           className="tnexus-ghost-btn"

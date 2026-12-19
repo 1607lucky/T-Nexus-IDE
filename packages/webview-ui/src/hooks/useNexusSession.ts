@@ -8,7 +8,12 @@ import {
   SessionMode,
   SlashCommandItem,
 } from '../types';
-import { routeExtensionMessage, RouterSetters } from './sessionEvents';
+import {
+  buildCompactedMessages,
+  markApprovalDecision,
+  routeExtensionMessage,
+  RouterSetters,
+} from './sessionEvents';
 
 export function useNexusSession() {
   const [sessionId, setSessionId] = useState(() => `session-${Date.now()}`);
@@ -193,49 +198,39 @@ function createSessionActions(d: ActionDeps) {
     },
     loadSession: (id: string) => postToExtension('sessions/load', { sessionId: id }),
     deleteSession: (id: string) => postToExtension('sessions/delete', { sessionId: id }),
-    sendPrompt: (text: string) => {
-      const trimmed = text.trim();
-      if (!trimmed || d.busy) {
-        return;
+    compactSession: () => {
+      if (!d.busy && d.messages.length >= 4) {
+        d.setMessages((prev) => buildCompactedMessages(prev));
       }
-      const requestId = `req-${Date.now()}`;
-      const currentAttachments = [...d.attachments];
-      const nextHistory: ChatMessage[] = [
-        ...d.messages,
-        {
-          id: `user-${Date.now()}`,
-          role: 'user',
-          content: trimmed,
-          attachments: currentAttachments,
-        },
-      ];
-      d.setMessages([...nextHistory, createAssistantMessage(requestId)]);
-      d.setAttachments([]);
-      d.setBusy(true);
-      d.activeReqIdRef.current = requestId;
-      dispatchPrompt(
-        d.mode,
-        d.sessionId,
-        requestId,
-        nextHistory,
-        currentAttachments,
-        d.useCodebase,
-        d.autoRun
-      );
     },
+    sendPrompt: (text: string) => sendUserPrompt(d, text),
   };
 }
 
-function markApprovalDecision(
-  messages: ChatMessage[],
-  approvalId: string,
-  approved: boolean
-): ChatMessage[] {
-  const decision = approved ? 'approved' : 'rejected';
-  return messages.map((m) => ({
-    ...m,
-    approvals: m.approvals?.map((a) => (a.approvalId === approvalId ? { ...a, decision } : a)),
-  }));
+function sendUserPrompt(d: ActionDeps, text: string): void {
+  const trimmed = text.trim();
+  if (!trimmed || d.busy) {
+    return;
+  }
+  const requestId = `req-${Date.now()}`;
+  const currentAttachments = [...d.attachments];
+  const nextHistory: ChatMessage[] = [
+    ...d.messages,
+    { id: `user-${Date.now()}`, role: 'user', content: trimmed, attachments: currentAttachments },
+  ];
+  d.setMessages([...nextHistory, createAssistantMessage(requestId)]);
+  d.setAttachments([]);
+  d.setBusy(true);
+  d.activeReqIdRef.current = requestId;
+  dispatchPrompt(
+    d.mode,
+    d.sessionId,
+    requestId,
+    nextHistory,
+    currentAttachments,
+    d.useCodebase,
+    d.autoRun
+  );
 }
 
 function createAssistantMessage(requestId: string): ChatMessage {

@@ -90,6 +90,35 @@ export function formatIndexStatus(payload: IndexStatusPayload): string {
   return `${payload.total_files} files · ${payload.total_chunks} chunks (${payload.elapsed_ms}ms)`;
 }
 
+export function buildCompactedMessages(messages: ChatMessage[]): ChatMessage[] {
+  if (messages.length < 4) {
+    return messages;
+  }
+  const older = messages.slice(0, -2);
+  const recent = messages.slice(-2);
+  const bullets = older
+    .filter((m) => m.content.trim().length > 0)
+    .map((m) => `- **${m.role}**: ${m.content.replace(/\s+/g, ' ').trim().slice(0, 180)}`);
+  const summary: ChatMessage = {
+    id: `compact-${Date.now()}`,
+    role: 'assistant',
+    content: `**Compacted earlier context (${older.length} messages):**\n${bullets.join('\n')}`,
+  };
+  return [summary, ...recent];
+}
+
+export function markApprovalDecision(
+  messages: ChatMessage[],
+  approvalId: string,
+  approved: boolean
+): ChatMessage[] {
+  const decision = approved ? 'approved' : 'rejected';
+  return messages.map((m) => ({
+    ...m,
+    approvals: m.approvals?.map((a) => (a.approvalId === approvalId ? { ...a, decision } : a)),
+  }));
+}
+
 export function markCheckpointRestored(messages: ChatMessage[], restoredId: string): ChatMessage[] {
   return messages.map((m) => ({
     ...m,

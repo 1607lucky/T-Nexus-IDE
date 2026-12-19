@@ -1,3 +1,4 @@
+pub mod explore;
 pub mod fs;
 pub mod system;
 
@@ -20,6 +21,8 @@ where
 {
     match tool_name {
         "search_codebase" => system::search_codebase(workspace_root, args).await,
+        "list_dir" => explore::list_dir(workspace_root, args),
+        "grep_search" => explore::grep_search(workspace_root, args).await,
         "read_file" => fs::read_file(workspace_root, args),
         "edit_file" => fs::edit_file(workspace_root, session_id, args, emit),
         "write_file" => fs::write_file(workspace_root, session_id, args, emit),
@@ -28,19 +31,13 @@ where
     }
 }
 
-pub fn read_only_tool_definitions() -> Vec<Value> {
-    tool_definitions()
-        .into_iter()
-        .filter(|def| {
-            matches!(
-                def["function"]["name"].as_str(),
-                Some("search_codebase" | "read_file")
-            )
-        })
-        .collect()
+pub fn tool_definitions() -> Vec<Value> {
+    let mut defs = read_only_tool_definitions();
+    defs.extend(write_tool_definitions());
+    defs
 }
 
-pub fn tool_definitions() -> Vec<Value> {
+pub fn read_only_tool_definitions() -> Vec<Value> {
     vec![
         json!({
             "type": "function",
@@ -52,6 +49,35 @@ pub fn tool_definitions() -> Vec<Value> {
                     "properties": {
                         "query": { "type": "string", "description": "Search query (symbols, filenames, or keywords)" },
                         "top_k": { "type": "integer", "description": "Max results (default 6)" }
+                    },
+                    "required": ["query"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "list_dir",
+                "description": "List files and subdirectories in a workspace-relative directory.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Relative directory path (default '.')" }
+                    }
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "grep_search",
+                "description": "Search exact text across workspace files, returning file:line matches.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Text to search for" },
+                        "path": { "type": "string", "description": "Optional relative subdirectory to scope search" },
+                        "case_sensitive": { "type": "boolean", "description": "Case-sensitive match (default false)" }
                     },
                     "required": ["query"]
                 }
@@ -73,6 +99,11 @@ pub fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+    ]
+}
+
+fn write_tool_definitions() -> Vec<Value> {
+    vec![
         json!({
             "type": "function",
             "function": {

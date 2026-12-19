@@ -101,10 +101,12 @@ export async function prependAttachments<T extends { content: string }>(
   messages: T[],
   attachments: SelectionSnippet[]
 ): Promise<T[]> {
-  if (attachments.length === 0 || messages.length === 0) {
+  if (messages.length === 0) {
     return messages;
   }
-  const prefix = await formatAttachedContext(workspaceRoot, attachments);
+  const ideState = collectActiveIdeState();
+  const attached = await formatAttachedContext(workspaceRoot, attachments);
+  const prefix = `${ideState}${attached}`;
   if (!prefix) {
     return messages;
   }
@@ -112,6 +114,26 @@ export async function prependAttachments<T extends { content: string }>(
   const last = copy[copy.length - 1];
   copy[copy.length - 1] = { ...last, content: `${prefix}${last.content}` };
   return copy;
+}
+
+function collectActiveIdeState(): string {
+  const lines: string[] = [];
+  const editor = vscode.window.activeTextEditor;
+  if (editor && editor.document.uri.scheme === 'file') {
+    const rel = vscode.workspace.asRelativePath(editor.document.uri);
+    const line = editor.selection.active.line + 1;
+    lines.push(`Active file: ${rel} (cursor line ${line})`);
+  }
+  const openTabs = vscode.window.tabGroups.all
+    .flatMap((g) => g.tabs)
+    .map((t) => (t.input instanceof vscode.TabInputText ? t.input.uri : null))
+    .filter((u): u is vscode.Uri => Boolean(u && u.scheme === 'file'))
+    .map((u) => vscode.workspace.asRelativePath(u));
+  const uniqueTabs = Array.from(new Set(openTabs)).slice(0, 8);
+  if (uniqueTabs.length > 0) {
+    lines.push(`Open tabs: ${uniqueTabs.join(', ')}`);
+  }
+  return lines.length > 0 ? `<ide_state>\n${lines.join('\n')}\n</ide_state>\n\n` : '';
 }
 
 async function readWorkspaceFileSafe(

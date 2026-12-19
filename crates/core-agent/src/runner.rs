@@ -8,6 +8,7 @@ use tnexus_llm::LlmClient;
 use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage, ChatRole};
 
 use crate::approval::ApprovalRegistry;
+use crate::context_budget::prune_history_for_budget;
 use crate::diagnostics::DiagnosticsRegistry;
 use crate::mcp::McpToolManager;
 use crate::mock::run_mock_agent;
@@ -92,8 +93,9 @@ impl AgentRunner {
                 return;
             }
 
+            let budgeted = prune_history_for_budget(&history);
             let response = match self
-                .stream_step(&params.config, &history, &tools, &cancel, &mut emit)
+                .stream_step(&params.config, &budgeted, &tools, &cancel, &mut emit)
                 .await
             {
                 Ok(resp) => resp,

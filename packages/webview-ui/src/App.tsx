@@ -40,6 +40,8 @@ export const App: React.FC = () => {
       <Header
         indexing={session.indexing}
         indexLabel={session.indexLabel}
+        canCompact={!session.busy && session.messages.length >= 4}
+        onCompact={session.compactSession}
         onReindex={session.triggerReindex}
         onNewSession={session.startNewSession}
         onToggleHistory={() => session.setHistoryOpen((prev) => !prev)}
