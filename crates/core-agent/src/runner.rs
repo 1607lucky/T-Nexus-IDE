@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 use tnexus_llm::LlmClient;
 use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage, ChatRole};
 
+use crate::mcp::McpToolManager;
 use crate::mock::run_mock_agent;
 use crate::prompts::AGENT_SYSTEM_PROMPT;
 use crate::tools::{execute_tool, tool_definitions};
@@ -55,7 +56,9 @@ impl AgentRunner {
             return;
         }
 
-        let tools = tool_definitions();
+        let mut mcp = McpToolManager::connect_workspace(&workspace_root, &cancel).await;
+        let mut tools = tool_definitions();
+        tools.extend(mcp.tool_definitions());
         let mut history = build_initial_history(&params);
         let max_steps = params.max_steps.clamp(1, 30);
 
@@ -102,15 +105,14 @@ impl AgentRunner {
                 tool_calls: Some(response.tool_calls.clone()),
             });
 
-            let completed = run_tool_calls(
-                &workspace_root,
-                &params.session_id,
-                response.tool_calls,
-                &cancel,
-                &mut history,
-                &mut emit,
-            )
-            .await;
+            let mut ctx = ToolContext {
+                workspace_root: &workspace_root,
+                session_id: &params.session_id,
+                mcp: &mut mcp,
+                cancel: &cancel,
+            };
+            let completed =
+                run_tool_calls(&mut ctx, response.tool_calls, &mut history, &mut emit).await;
             if !completed {
                 emit_cancelled(&mut emit);
                 return;
@@ -143,11 +145,16 @@ fn emit_cancelled<F: FnMut(AgentEventKind)>(emit: &mut F) {
     emit(AgentEventKind::Done);
 }
 
+struct ToolContext<'a> {
+    workspace_root: &'a Path,
+    session_id: &'a str,
+    mcp: &'a mut McpToolManager,
+    cancel: &'a CancellationToken,
+}
+
 async fn run_tool_calls<F>(
-    workspace_root: &Path,
-    session_id: &str,
+    ctx: &mut ToolContext<'_>,
     tool_calls: Vec<tnexus_protocol::ToolCall>,
-    cancel: &CancellationToken,
     history: &mut Vec<ChatMessage>,
     emit: &mut F,
 ) -> bool
@@ -155,7 +162,7 @@ where
     F: FnMut(AgentEventKind),
 {
     for tc in tool_calls {
-        if cancel.is_cancelled() {
+        if ctx.cancel.is_cancelled() {
             return false;
         }
 
@@ -168,17 +175,23 @@ where
         });
 
         let parsed_args: Value = serde_json::from_str(&raw_args).unwrap_or(json!({}));
-        let exec_result = execute_tool(
-            workspace_root,
-            session_id,
-            &tool_name,
-            &parsed_args,
-            cancel.clone(),
-            emit,
-        )
-        .await;
+        let exec_result = if ctx.mcp.is_mcp_tool(&tool_name) {
+            ctx.mcp
+                .call_tool(&tool_name, &parsed_args, ctx.cancel)
+                .await
+        } else {
+            execute_tool(
+                ctx.workspace_root,
+                ctx.session_id,
+                &tool_name,
+                &parsed_args,
+                ctx.cancel.clone(),
+                emit,
+            )
+            .await
+        };
 
-        if cancel.is_cancelled() {
+        if ctx.cancel.is_cancelled() {
             return false;
         }
 

@@ -1,6 +1,7 @@
 //! Multi-step Agent runtime with built-in workspace tools, Fast Apply edits,
 //! automatic shadow checkpoints, and safe workspace command execution.
 
+pub mod mcp;
 mod mock;
 mod prompts;
 mod runner;

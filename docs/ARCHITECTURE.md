@@ -26,6 +26,7 @@
 - Runtime local data lives in `<workspace>/.t-nexus/`:
   - `.t-nexus/index/` — Tantivy index + `manifest.json` (`blake3` hashes)
   - `.t-nexus/checkpoints/` — Pre-edit file backups (`meta.json` + `blobs/`)
+  - `.t-nexus/mcp.json` — Optional workspace stdio MCP server definitions
 - User IDE profile data (in standalone VS Code fork builds) lives in `~/.t-nexus/` (configured via `branding/product.json`).
 
 ## Architecture Decision Records
