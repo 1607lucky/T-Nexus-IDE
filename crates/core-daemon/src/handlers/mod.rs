@@ -4,9 +4,12 @@ pub mod index;
 pub mod inline;
 
 use std::sync::Arc;
-use tnexus_agent::AgentRunner;
+use tnexus_agent::{AgentRunner, ApprovalRegistry};
 use tnexus_llm::LlmClient;
-use tnexus_protocol::{HealthStatus, RequestCancelParams, RequestCancelResult, RpcRequest};
+use tnexus_protocol::{
+    AgentApprovalParams, AgentApprovalResult, HealthStatus, RequestCancelParams,
+    RequestCancelResult, RpcRequest,
+};
 
 use crate::cancel::CancellationRegistry;
 use crate::rpc::{send_err, send_ok, Outbox};
@@ -18,6 +21,7 @@ pub struct AppState {
     pub llm: Arc<LlmClient>,
     pub agent: Arc<AgentRunner>,
     pub cancellations: Arc<CancellationRegistry>,
+    pub approvals: Arc<ApprovalRegistry>,
 }
 
 pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
@@ -31,6 +35,7 @@ pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
             send_ok(&tx, req.id, &status);
         }
         "request/cancel" => handle_cancel(req, tx, &state.cancellations),
+        "agent/approve" => handle_approve(req, tx, &state.approvals),
         "index/build" => index::handle_build(req, tx).await,
         "index/search" => index::handle_search(req, tx).await,
         "checkpoint/list" => agent::handle_checkpoint_list(req, tx),
@@ -77,6 +82,26 @@ fn handle_cancel(req: RpcRequest, tx: Outbox, cancellations: &CancellationRegist
         &RequestCancelResult {
             request_id: params.request_id,
             cancelled,
+        },
+    );
+}
+
+fn handle_approve(req: RpcRequest, tx: Outbox, approvals: &ApprovalRegistry) {
+    let params: AgentApprovalParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+
+    let resolved = approvals.resolve(&params.approval_id, params.approved);
+    send_ok(
+        &tx,
+        req.id,
+        &AgentApprovalResult {
+            approval_id: params.approval_id,
+            resolved,
         },
     );
 }

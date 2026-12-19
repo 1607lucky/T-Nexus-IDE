@@ -9,11 +9,13 @@ interface ComposerProps {
   activeModel: string;
   models: string[];
   useCodebase: boolean;
+  autoRun: boolean;
   attachments: ContextAttachment[];
   fileSuggestions: string[];
   onModeChange: (mode: SessionMode) => void;
   onModelChange: (model: string) => void;
   onUseCodebaseChange: (val: boolean) => void;
+  onAutoRunChange: (val: boolean) => void;
   onAddFile: (filePath: string) => void;
   onRemoveAttachment: (id: string) => void;
   onSend: (text: string) => void;
@@ -56,10 +58,12 @@ interface ComposerBarProps {
   activeModel: string;
   models: string[];
   useCodebase: boolean;
+  autoRun: boolean;
   canSend: boolean;
   onModeChange: (mode: SessionMode) => void;
   onModelChange: (model: string) => void;
   onUseCodebaseChange: (val: boolean) => void;
+  onAutoRunChange: (val: boolean) => void;
   onSubmit: () => void;
   onStop: () => void;
 }
@@ -70,10 +74,12 @@ const ComposerBar: React.FC<ComposerBarProps> = ({
   activeModel,
   models,
   useCodebase,
+  autoRun,
   canSend,
   onModeChange,
   onModelChange,
   onUseCodebaseChange,
+  onAutoRunChange,
   onSubmit,
   onStop,
 }) => (
@@ -86,6 +92,7 @@ const ComposerBar: React.FC<ComposerBarProps> = ({
         onChange={(e) => onModeChange(e.target.value as SessionMode)}
       >
         <option value="agent">Agent</option>
+        <option value="plan">Plan</option>
         <option value="chat">Chat</option>
       </select>
       {models.length > 0 && (
@@ -102,6 +109,16 @@ const ComposerBar: React.FC<ComposerBarProps> = ({
             </option>
           ))}
         </select>
+      )}
+      {mode === 'agent' && (
+        <label className="tnexus-toggle" title="Auto-run safe shell commands without confirmation">
+          <input
+            type="checkbox"
+            checked={autoRun}
+            onChange={(e) => onAutoRunChange(e.target.checked)}
+          />
+          <span>Auto</span>
+        </label>
       )}
       {mode === 'chat' && (
         <label className="tnexus-toggle">
@@ -187,10 +204,12 @@ export const Composer: React.FC<ComposerProps> = (props) => {
         activeModel={props.activeModel}
         models={props.models}
         useCodebase={props.useCodebase}
+        autoRun={props.autoRun}
         canSend={Boolean(input.trim())}
         onModeChange={props.onModeChange}
         onModelChange={props.onModelChange}
         onUseCodebaseChange={props.onUseCodebaseChange}
+        onAutoRunChange={props.onAutoRunChange}
         onSubmit={handleSubmit}
         onStop={props.onStop}
       />

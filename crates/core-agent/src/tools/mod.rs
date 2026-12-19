@@ -28,6 +28,18 @@ where
     }
 }
 
+pub fn read_only_tool_definitions() -> Vec<Value> {
+    tool_definitions()
+        .into_iter()
+        .filter(|def| {
+            matches!(
+                def["function"]["name"].as_str(),
+                Some("search_codebase" | "read_file")
+            )
+        })
+        .collect()
+}
+
 pub fn tool_definitions() -> Vec<Value> {
     vec![
         json!({

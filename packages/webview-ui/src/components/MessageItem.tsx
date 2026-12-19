@@ -1,13 +1,52 @@
 import React from 'react';
-import { ChatMessage } from '../types';
+import { ChatMessage, PendingApproval } from '../types';
 import { MarkdownBody } from './MarkdownBody';
 
 interface MessageItemProps {
   message: ChatMessage;
   onRollback: (checkpointId: string) => void;
+  onApprove: (approvalId: string, approved: boolean) => void;
 }
 
-export const MessageItem: React.FC<MessageItemProps> = ({ message, onRollback }) => (
+const ApprovalCards: React.FC<{
+  approvals: PendingApproval[];
+  onApprove: (approvalId: string, approved: boolean) => void;
+}> = ({ approvals, onApprove }) => (
+  <div className="tnexus-approvals">
+    {approvals.map((apr) => (
+      <div
+        key={apr.approvalId}
+        className={`tnexus-approval-card${apr.dangerous ? ' dangerous' : ''}`}
+      >
+        <div className="tnexus-approval-head">
+          <span>{apr.dangerous ? 'High-risk command' : 'Run shell command?'}</span>
+          {apr.decision && <span className="tnexus-tool-state">{apr.decision}</span>}
+        </div>
+        <pre className="tnexus-tool-pre">{apr.command}</pre>
+        {!apr.decision && (
+          <div className="tnexus-approval-actions">
+            <button
+              type="button"
+              className="tnexus-code-btn tnexus-code-apply"
+              onClick={() => onApprove(apr.approvalId, true)}
+            >
+              Run
+            </button>
+            <button
+              type="button"
+              className="tnexus-code-btn"
+              onClick={() => onApprove(apr.approvalId, false)}
+            >
+              Reject
+            </button>
+          </div>
+        )}
+      </div>
+    ))}
+  </div>
+);
+
+export const MessageItem: React.FC<MessageItemProps> = ({ message, onRollback, onApprove }) => (
   <div className={`tnexus-msg tnexus-msg-${message.role}`}>
     <div className="tnexus-msg-role">{message.role === 'user' ? 'You' : 'T-Nexus IDE'}</div>
 
@@ -45,6 +84,10 @@ export const MessageItem: React.FC<MessageItemProps> = ({ message, onRollback })
           </details>
         ))}
       </div>
+    )}
+
+    {message.approvals && message.approvals.length > 0 && (
+      <ApprovalCards approvals={message.approvals} onApprove={onApprove} />
     )}
 
     {message.checkpoints && message.checkpoints.length > 0 && (

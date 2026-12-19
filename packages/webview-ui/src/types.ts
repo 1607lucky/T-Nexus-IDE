@@ -22,6 +22,13 @@ export interface ContextAttachment {
   content?: string;
 }
 
+export interface PendingApproval {
+  approvalId: string;
+  command: string;
+  dangerous: boolean;
+  decision?: 'approved' | 'rejected';
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -31,10 +38,11 @@ export interface ChatMessage {
   error?: string;
   tools?: ToolTrace[];
   checkpoints?: CheckpointBadge[];
+  approvals?: PendingApproval[];
   attachments?: ContextAttachment[];
 }
 
-export type SessionMode = 'agent' | 'chat';
+export type SessionMode = 'agent' | 'plan' | 'chat';
 
 export interface SavedSessionSummary {
   id: string;

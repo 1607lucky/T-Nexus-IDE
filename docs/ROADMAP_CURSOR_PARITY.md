@@ -17,7 +17,7 @@
 
 ## 1. 对话模式与 Agent 编排（Chat / Agent / Plan / Debug）
 
-- [ ] **1.1 多模式切换**：支持 **Agent**（自主读写执行）、**Ask**（纯只读问答）、**Plan**（先生成可审批实施计划，确认后再执行）、**Debug**（复现/日志/根因定位专项模式）
+- [x] **1.1 多模式切换**：支持 **Agent**（自主读写执行）、**Plan**（只读规划模式，仅暴露 `search_codebase`/`read_file`）、**Chat**（只读问答）；Debug 模式待补
 - [x] **1.2 Agent 实时流式推理**：`core-llm` 支持带 `tools` 的 SSE 流式解析，边生成边流式输出文本与工具参数（消除整轮等待）
 - [x] **1.3 Reasoning / Thinking 折叠展示**：兼容 DeepSeek-R1 / Claude / OpenAI 推理模型的 `reasoning_content` / thinking 区块折叠渲染
 - [ ] **1.4 上下文窗口监控与压缩**：底部实时显示当前会话 Token 占用与上下文比例；支持手动/自动 **Compact**（摘要压缩历史，防止超长截断）
@@ -66,8 +66,8 @@
 ## 5. 终端执行、LSP 自愈与安全审批
 
 - [ ] **5.1 交互式真 PTY（`portable-pty`）**：支持实时流式输出、彩色 ANSI 剥离、交互输入、长驻后台进程（如 `npm run dev`）管理与端口检测
-- [ ] **5.2 高危操作人工审批（Human-in-the-Loop）**：执行 `run_command` 或敏感文件写操作前弹出确认卡片（**Run / Edit / Reject**）
-- [ ] **5.3 Auto-run（Yolo）与命令黑白名单**：支持开启自动执行模式，配合 Allowlist（如 `cargo test`、`npm run lint`）与 Denylist（强制拦截 `rm -rf`、`git push --force`、修改 `.env`）
+- [x] **5.2 高危操作人工审批（Human-in-the-Loop）**：执行 `run_command` 前弹出确认卡片（**Run / Reject**）并通过 `agent/approve` RPC 恢复执行
+- [x] **5.3 Auto-run（Yolo）与命令黑白名单**：Composer 提供 `Auto` 自动执行开关，且内置高危命令黑名单（`rm -rf`、`sudo`、`git push --force`、`git reset --hard` 等）强制拦截审批
 - [ ] **5.4 LSP 诊断自动闭环**：扩展层采集 `vscode.languages.getDiagnostics()`，Agent 在每次 `edit_file` / `write_file` 后自动获取新增红线报错并持续迭代修复直至清零
 - [ ] **5.5 终端报错一键修复**：终端输出报错旁提供 **Add to Chat / Fix with AI** 快捷入口
 - [ ] **5.6 工作区忽略与敏感文件保护**：支持 `.t-nexusignore`（同时约束索引、Agent 读取与编辑，默认保护 `.git/`、密钥与凭证文件）
@@ -121,7 +121,7 @@
 
 ## 11. 专属设置中心、隐私安全与独立 IDE 产品化
 
-- [ ] **11.1 专属图形化 T-Nexus Settings 面板**：点击右上角 `⚙` -> **T-Nexus Settings** 打开专属 Webview 设置中心，统一管理：
+- [x] **11.1 专属图形化 T-Nexus Settings 面板**：点击右上角 `⚙` -> **T-Nexus Settings** 打开专属 Webview 设置中心（LLM Provider/API Key/预设模型、Auto-run、Tab 补全、MCP 配置与 Rules 快捷入口）
   - Models & API Keys（连通性测试 + 开关）
   - MCP Servers（实时在线状态、工具数量、启停/重连、快捷编辑 `mcp.json`）
   - Rules & Memories & Docs 管理

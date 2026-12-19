@@ -1,25 +1,32 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use tnexus_llm::LlmClient;
 use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage, ChatRole};
 
+use crate::approval::ApprovalRegistry;
 use crate::mcp::McpToolManager;
 use crate::mock::run_mock_agent;
-use crate::prompts::AGENT_SYSTEM_PROMPT;
+use crate::prompts::{AGENT_SYSTEM_PROMPT, PLAN_MODE_SYSTEM_PROMPT};
 use crate::rules::load_workspace_rules;
-use crate::tools::{execute_tool, tool_definitions};
+use crate::tool_loop::{run_tool_calls, ToolContext};
+use crate::tools::{read_only_tool_definitions, tool_definitions};
 
 pub struct AgentRunner {
     llm: Arc<LlmClient>,
+    approvals: Arc<ApprovalRegistry>,
 }
 
 impl AgentRunner {
     pub fn new(llm: Arc<LlmClient>) -> Self {
-        Self { llm }
+        Self::with_approvals(llm, Arc::new(ApprovalRegistry::new()))
+    }
+
+    pub fn with_approvals(llm: Arc<LlmClient>, approvals: Arc<ApprovalRegistry>) -> Self {
+        Self { llm, approvals }
     }
 
     pub async fn run<F>(&self, params: AgentRunParams, emit: F)
@@ -57,9 +64,7 @@ impl AgentRunner {
             return;
         }
 
-        let mut mcp = McpToolManager::connect_workspace(&workspace_root, &cancel).await;
-        let mut tools = tool_definitions();
-        tools.extend(mcp.tool_definitions());
+        let (mut mcp, tools) = prepare_tools(&workspace_root, params.plan_only, &cancel).await;
         let mut history = build_initial_history(&workspace_root, &params);
         let max_steps = params.max_steps.clamp(1, 30);
 
@@ -102,12 +107,13 @@ impl AgentRunner {
             let mut ctx = ToolContext {
                 workspace_root: &workspace_root,
                 session_id: &params.session_id,
+                plan_only: params.plan_only,
+                auto_run: params.auto_run,
+                approvals: &self.approvals,
                 mcp: &mut mcp,
                 cancel: &cancel,
             };
-            let completed =
-                run_tool_calls(&mut ctx, response.tool_calls, &mut history, &mut emit).await;
-            if !completed {
+            if !run_tool_calls(&mut ctx, response.tool_calls, &mut history, &mut emit).await {
                 emit_cancelled(&mut emit);
                 return;
             }
@@ -162,12 +168,31 @@ impl AgentRunner {
     }
 }
 
+async fn prepare_tools(
+    workspace_root: &Path,
+    plan_only: bool,
+    cancel: &CancellationToken,
+) -> (McpToolManager, Vec<Value>) {
+    if plan_only {
+        return (McpToolManager::default(), read_only_tool_definitions());
+    }
+    let mcp = McpToolManager::connect_workspace(workspace_root, cancel).await;
+    let mut tools = tool_definitions();
+    tools.extend(mcp.tool_definitions());
+    (mcp, tools)
+}
+
 fn build_initial_history(workspace_root: &Path, params: &AgentRunParams) -> Vec<ChatMessage> {
+    let base = if params.plan_only {
+        PLAN_MODE_SYSTEM_PROMPT
+    } else {
+        AGENT_SYSTEM_PROMPT
+    };
     let rules_suffix = load_workspace_rules(workspace_root);
     let mut history = Vec::with_capacity(params.messages.len() + 1);
     history.push(ChatMessage {
         role: ChatRole::System,
-        content: format!("{AGENT_SYSTEM_PROMPT}{rules_suffix}"),
+        content: format!("{base}{rules_suffix}"),
         tool_call_id: None,
         tool_calls: None,
     });
@@ -180,77 +205,6 @@ fn emit_cancelled<F: FnMut(AgentEventKind)>(emit: &mut F) {
         message: "Cancelled".to_string(),
     });
     emit(AgentEventKind::Done);
-}
-
-struct ToolContext<'a> {
-    workspace_root: &'a Path,
-    session_id: &'a str,
-    mcp: &'a mut McpToolManager,
-    cancel: &'a CancellationToken,
-}
-
-async fn run_tool_calls<F>(
-    ctx: &mut ToolContext<'_>,
-    tool_calls: Vec<tnexus_protocol::ToolCall>,
-    history: &mut Vec<ChatMessage>,
-    emit: &mut F,
-) -> bool
-where
-    F: FnMut(AgentEventKind),
-{
-    for tc in tool_calls {
-        if ctx.cancel.is_cancelled() {
-            return false;
-        }
-
-        let tool_name = tc.function.name.clone();
-        let raw_args = tc.function.arguments.clone();
-
-        emit(AgentEventKind::ToolCall {
-            tool_name: tool_name.clone(),
-            arguments: raw_args.clone(),
-        });
-
-        let parsed_args: Value = serde_json::from_str(&raw_args).unwrap_or(json!({}));
-        let exec_result = if ctx.mcp.is_mcp_tool(&tool_name) {
-            ctx.mcp
-                .call_tool(&tool_name, &parsed_args, ctx.cancel)
-                .await
-        } else {
-            execute_tool(
-                ctx.workspace_root,
-                ctx.session_id,
-                &tool_name,
-                &parsed_args,
-                ctx.cancel.clone(),
-                emit,
-            )
-            .await
-        };
-
-        if ctx.cancel.is_cancelled() {
-            return false;
-        }
-
-        let (success, output) = match exec_result {
-            Ok(out) => (true, out),
-            Err(err) => (false, format!("Tool error: {err:#}")),
-        };
-
-        emit(AgentEventKind::ToolResult {
-            tool_name,
-            success,
-            output: output.clone(),
-        });
-
-        history.push(ChatMessage {
-            role: ChatRole::Tool,
-            content: output,
-            tool_call_id: Some(tc.id),
-            tool_calls: None,
-        });
-    }
-    true
 }
 
 #[cfg(test)]
@@ -280,6 +234,8 @@ mod tests {
                 model: "mock".to_string(),
             },
             max_steps: 4,
+            plan_only: false,
+            auto_run: true,
         };
 
         let mut events = Vec::new();

@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import type {
   AcceptedRequestResult,
+  AgentApprovalParams,
+  AgentApprovalResult,
   AgentEvent,
   AgentRunParams,
   ChatChunkEvent,
@@ -30,6 +32,10 @@ interface IncomingWebviewMessage {
     messages?: ProtocolChatMessage[];
     attachments?: SelectionSnippet[];
     useCodebaseContext?: boolean;
+    planOnly?: boolean;
+    autoRun?: boolean;
+    approvalId?: string;
+    approved?: boolean;
     query?: string;
     code?: string;
     filePath?: string;
@@ -105,6 +111,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       await this.handleChatSend(webview, workspaceRoot, msg.payload);
     } else if (msg.type === 'request/cancel') {
       await this.handleRequestCancel(msg.payload?.requestId);
+    } else if (msg.type === 'agent/approve' && msg.payload?.approvalId) {
+      const params: AgentApprovalParams = {
+        approval_id: msg.payload.approvalId,
+        approved: Boolean(msg.payload.approved),
+      };
+      await this.daemon.request<AgentApprovalResult>('agent/approve', params);
     }
   }
 
@@ -175,6 +187,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         payload?.messages ?? [],
         payload?.attachments ?? []
       );
+      const defaultAutoRun = vscode.workspace
+        .getConfiguration('tnexus')
+        .get<boolean>('agent.autoRun', false);
       const params: AgentRunParams = {
         session_id: sessionId,
         request_id: requestId,
@@ -182,6 +197,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         messages,
         config: getLlmConfig(),
         max_steps: 12,
+        plan_only: Boolean(payload?.planOnly),
+        auto_run: payload?.autoRun ?? defaultAutoRun,
       };
       await this.daemon.request<AcceptedRequestResult>('agent/run', params);
     } catch (err) {

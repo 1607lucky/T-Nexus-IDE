@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { getModelPresets, getWorkspaceRoot, setActiveModel } from './config';
 import { applyCodeToActiveEditor, findWorkspaceFiles, openWorkspaceFile } from './contextBridge';
+import { openTnexusSettingsPanel } from './settingsPanel';
 
 export interface UtilityPayload {
   query?: string;
@@ -16,7 +17,7 @@ export async function handleUtilityWebviewMessage(
 ): Promise<boolean> {
   const handlers: Record<string, () => Promise<void>> = {
     'settings/openTnexus': async () => {
-      await vscode.commands.executeCommand('workbench.action.openSettings', 'tnexus.');
+      openTnexusSettingsPanel();
     },
     'settings/openVscode': async () => {
       await vscode.commands.executeCommand('workbench.action.openSettings');

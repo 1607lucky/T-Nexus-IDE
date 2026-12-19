@@ -1,0 +1,108 @@
+use std::path::Path;
+
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+
+use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, ToolCall};
+
+use crate::approval::ApprovalRegistry;
+use crate::mcp::McpToolManager;
+use crate::tools::execute_tool;
+
+pub struct ToolContext<'a> {
+    pub workspace_root: &'a Path,
+    pub session_id: &'a str,
+    pub plan_only: bool,
+    pub auto_run: bool,
+    pub approvals: &'a ApprovalRegistry,
+    pub mcp: &'a mut McpToolManager,
+    pub cancel: &'a CancellationToken,
+}
+
+async fn dispatch_single_tool<F>(
+    ctx: &mut ToolContext<'_>,
+    tool_name: &str,
+    parsed_args: &Value,
+    emit: &mut F,
+) -> anyhow::Result<String>
+where
+    F: FnMut(AgentEventKind),
+{
+    if ctx.plan_only && !matches!(tool_name, "search_codebase" | "read_file") {
+        anyhow::bail!("Tool `{tool_name}` is disabled in read-only Plan Mode");
+    }
+    if tool_name == "run_command" {
+        let cmd = parsed_args
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if let Some(reason) = ctx
+            .approvals
+            .require_command_approval(cmd, ctx.auto_run, ctx.cancel, emit)
+            .await
+        {
+            anyhow::bail!(reason);
+        }
+    }
+    if ctx.mcp.is_mcp_tool(tool_name) {
+        return ctx.mcp.call_tool(tool_name, parsed_args, ctx.cancel).await;
+    }
+    execute_tool(
+        ctx.workspace_root,
+        ctx.session_id,
+        tool_name,
+        parsed_args,
+        ctx.cancel.clone(),
+        emit,
+    )
+    .await
+}
+
+pub async fn run_tool_calls<F>(
+    ctx: &mut ToolContext<'_>,
+    tool_calls: Vec<ToolCall>,
+    history: &mut Vec<ChatMessage>,
+    emit: &mut F,
+) -> bool
+where
+    F: FnMut(AgentEventKind),
+{
+    for tc in tool_calls {
+        if ctx.cancel.is_cancelled() {
+            return false;
+        }
+
+        let tool_name = tc.function.name.clone();
+        let raw_args = tc.function.arguments.clone();
+        emit(AgentEventKind::ToolCall {
+            tool_name: tool_name.clone(),
+            arguments: raw_args.clone(),
+        });
+
+        let parsed_args: Value = serde_json::from_str(&raw_args).unwrap_or(json!({}));
+        let exec_result = dispatch_single_tool(ctx, &tool_name, &parsed_args, emit).await;
+
+        if ctx.cancel.is_cancelled() {
+            return false;
+        }
+
+        let (success, output) = match exec_result {
+            Ok(out) => (true, out),
+            Err(err) => (false, format!("Tool error: {err:#}")),
+        };
+
+        emit(AgentEventKind::ToolResult {
+            tool_name,
+            success,
+            output: output.clone(),
+        });
+
+        history.push(ChatMessage {
+            role: ChatRole::Tool,
+            content: output,
+            tool_call_id: Some(tc.id),
+            tool_calls: None,
+        });
+    }
+    true
+}

@@ -4,6 +4,7 @@ import { DaemonClient } from './daemonClient';
 import { ChatViewProvider } from './chatViewProvider';
 import { generateCommitMessage } from './gitBridge';
 import { SessionStore } from './sessionStore';
+import { openTnexusSettingsPanel } from './settingsPanel';
 import { registerInlineEdit } from './inlineEdit';
 import { registerInlineCompletion } from './inlineCompletion';
 
@@ -98,7 +99,7 @@ async function openSettingsQuickPick(): Promise<void> {
     return;
   }
   if (picked.target === 'tnexus') {
-    await vscode.commands.executeCommand('workbench.action.openSettings', 'tnexus.');
+    openTnexusSettingsPanel();
   } else {
     await vscode.commands.executeCommand('workbench.action.openSettings');
   }

@@ -154,6 +154,11 @@
           "type": "boolean",
           "default": false,
           "description": "Enable Tab ghost-text inline code completion via Rust Core."
+        },
+        "tnexus.agent.autoRun": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically run non-dangerous shell commands in Agent mode without asking."
         }
       }
     }

@@ -1,0 +1,175 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { getLlmConfig, getModelPresets, getWorkspaceRoot, isCompletionEnabled } from './config';
+
+let activePanel: vscode.WebviewPanel | undefined;
+
+interface SettingsPayload {
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  models?: string;
+  autoRun?: boolean;
+  completionEnabled?: boolean;
+}
+
+export function openTnexusSettingsPanel(): void {
+  if (activePanel) {
+    activePanel.reveal(vscode.ViewColumn.Active);
+    postCurrentState(activePanel.webview);
+    return;
+  }
+
+  const panel = vscode.window.createWebviewPanel(
+    't-nexus.settingsPanel',
+    'T-Nexus Settings',
+    vscode.ViewColumn.Active,
+    { enableScripts: true, retainContextWhenHidden: true }
+  );
+  panel.webview.html = renderSettingsHtml();
+  panel.webview.onDidReceiveMessage((msg: { type: string; payload?: SettingsPayload }) => {
+    void handleSettingsAction(panel.webview, msg);
+  });
+  panel.onDidDispose(() => {
+    activePanel = undefined;
+  });
+  activePanel = panel;
+  postCurrentState(panel.webview);
+}
+
+function postCurrentState(webview: vscode.Webview): void {
+  const llm = getLlmConfig();
+  const { models } = getModelPresets();
+  const cfg = vscode.workspace.getConfiguration('tnexus');
+  const root = getWorkspaceRoot();
+  const hasMcp = Boolean(root && fs.existsSync(path.join(root, '.t-nexus', 'mcp.json')));
+
+  void webview.postMessage({
+    type: 'state',
+    payload: {
+      baseUrl: llm.base_url,
+      apiKey: llm.api_key,
+      model: llm.model,
+      models: models.join(', '),
+      autoRun: cfg.get<boolean>('agent.autoRun', false),
+      completionEnabled: isCompletionEnabled(),
+      hasMcp,
+    },
+  });
+}
+
+async function handleSettingsAction(
+  webview: vscode.Webview,
+  msg: { type: string; payload?: SettingsPayload }
+): Promise<void> {
+  if (msg.type === 'save' && msg.payload) {
+    const cfg = vscode.workspace.getConfiguration('tnexus');
+    const target = vscode.ConfigurationTarget.Global;
+    const p = msg.payload;
+    await cfg.update('llm.baseUrl', p.baseUrl ?? '', target);
+    await cfg.update('llm.apiKey', p.apiKey ?? '', target);
+    await cfg.update('llm.model', p.model ?? 'mock', target);
+    const list = (p.models ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (list.length > 0) {
+      await cfg.update('llm.models', list, target);
+    }
+    await cfg.update('agent.autoRun', Boolean(p.autoRun), target);
+    await cfg.update('completion.enabled', Boolean(p.completionEnabled), target);
+    vscode.window.showInformationMessage('T-Nexus IDE settings saved.');
+    postCurrentState(webview);
+  } else if (msg.type === 'openMcp') {
+    await openOrCreateWorkspaceFile('.t-nexus/mcp.json', '{\n  "mcpServers": {}\n}\n');
+  } else if (msg.type === 'openRule') {
+    await openOrCreateWorkspaceFile(
+      '.t-nexus/rules/project.md',
+      '# Project Rules\n\n- Follow repository coding conventions.\n'
+    );
+  } else if (msg.type === 'openVscode') {
+    await vscode.commands.executeCommand('workbench.action.openSettings');
+  }
+}
+
+async function openOrCreateWorkspaceFile(relPath: string, template: string): Promise<void> {
+  const root = getWorkspaceRoot();
+  if (!root) {
+    vscode.window.showWarningMessage('Open a workspace folder first.');
+    return;
+  }
+  const abs = path.join(root, relPath);
+  if (!fs.existsSync(abs)) {
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, template, 'utf8');
+  }
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
+  await vscode.window.showTextDocument(doc);
+}
+
+function renderSettingsHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background); padding: 20px 28px; max-width: 680px; }
+  h2 { margin: 0 0 16px; font-size: 18px; }
+  section { border: 1px solid var(--vscode-panel-border); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  h3 { margin: 0 0 10px; font-size: 13px; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.4px; }
+  label { display: block; font-size: 12px; margin: 8px 0 4px; }
+  input[type="text"], input[type="password"] { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--vscode-input-border); background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
+  .check { display: flex; align-items: center; gap: 8px; margin: 8px 0; cursor: pointer; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button { padding: 6px 14px; border-radius: 4px; border: none; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+  button.sec { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+</style>
+</head>
+<body>
+  <h2>T-Nexus IDE Settings</h2>
+  <section>
+    <h3>LLM Provider (OpenAI-Compatible)</h3>
+    <label>Base URL</label><input id="baseUrl" type="text" placeholder="https://api.openai.com/v1" />
+    <label>API Key</label><input id="apiKey" type="password" placeholder="sk-..." />
+    <label>Active Model</label><input id="model" type="text" placeholder="gpt-4o / deepseek-chat / mock" />
+    <label>Preset Models (comma-separated)</label><input id="models" type="text" />
+  </section>
+  <section>
+    <h3>Agent Safety & Completion</h3>
+    <label class="check"><input id="autoRun" type="checkbox" /><span>Auto-run non-dangerous shell commands without confirmation</span></label>
+    <label class="check"><input id="completionEnabled" type="checkbox" /><span>Enable Tab ghost-text inline code completion</span></label>
+  </section>
+  <section>
+    <h3>Workspace Extensions</h3>
+    <div class="row">
+      <button class="sec" id="openMcp">Configure MCP (.t-nexus/mcp.json)</button>
+      <button class="sec" id="openRule">Edit Workspace Rules (.t-nexus/rules/)</button>
+      <button class="sec" id="openVscode">Open VS Code Settings</button>
+    </div>
+  </section>
+  <div class="row"><button id="save">Save Settings</button></div>
+<script>
+  const vscode = acquireVsCodeApi();
+  const $ = (id) => document.getElementById(id);
+  window.addEventListener('message', (e) => {
+    if (e.data?.type !== 'state') return;
+    const s = e.data.payload;
+    $('baseUrl').value = s.baseUrl || '';
+    $('apiKey').value = s.apiKey || '';
+    $('model').value = s.model || '';
+    $('models').value = s.models || '';
+    $('autoRun').checked = Boolean(s.autoRun);
+    $('completionEnabled').checked = Boolean(s.completionEnabled);
+  });
+  $('save').onclick = () => vscode.postMessage({ type: 'save', payload: {
+    baseUrl: $('baseUrl').value, apiKey: $('apiKey').value, model: $('model').value,
+    models: $('models').value, autoRun: $('autoRun').checked, completionEnabled: $('completionEnabled').checked
+  }});
+  $('openMcp').onclick = () => vscode.postMessage({ type: 'openMcp' });
+  $('openRule').onclick = () => vscode.postMessage({ type: 'openRule' });
+  $('openVscode').onclick = () => vscode.postMessage({ type: 'openVscode' });
+</script>
+</body>
+</html>`;
+}

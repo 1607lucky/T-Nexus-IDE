@@ -13,10 +13,18 @@ pub struct AgentRunParams {
     pub config: LlmConfig,
     #[serde(default = "default_max_steps")]
     pub max_steps: usize,
+    #[serde(default)]
+    pub plan_only: bool,
+    #[serde(default = "default_auto_run")]
+    pub auto_run: bool,
 }
 
 fn default_max_steps() -> usize {
     12
+}
+
+fn default_auto_run() -> bool {
+    true
 }
 
 /// Streaming notification payload for `agent/event`
@@ -39,6 +47,11 @@ pub enum AgentEventKind {
         #[ts(optional)]
         file_path: Option<String>,
     },
+    CommandApprovalRequired {
+        approval_id: String,
+        command: String,
+        dangerous: bool,
+    },
     ReasoningDelta {
         delta: String,
     },
@@ -56,6 +69,20 @@ pub struct AgentEvent {
     pub session_id: String,
     pub request_id: String,
     pub event: AgentEventKind,
+}
+
+/// Params for `agent/approve`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentApprovalParams {
+    pub approval_id: String,
+    pub approved: bool,
+}
+
+/// Result for `agent/approve`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentApprovalResult {
+    pub approval_id: String,
+    pub resolved: bool,
 }
 
 /// Params for `checkpoint/list`

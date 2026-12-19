@@ -607,3 +607,36 @@ body,
 .tnexus-review-file:hover {
   text-decoration: underline;
 }
+
+.tnexus-approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tnexus-approval-card {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--vscode-panel-border, #454545);
+  background: var(--vscode-editor-background, #1e1e1e);
+  font-size: 12px;
+}
+
+.tnexus-approval-card.dangerous {
+  border-color: var(--vscode-errorForeground, #f48771);
+}
+
+.tnexus-approval-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.tnexus-approval-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}

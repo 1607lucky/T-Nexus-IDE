@@ -7,7 +7,7 @@ use tokio::io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
-use tnexus_agent::AgentRunner;
+use tnexus_agent::{AgentRunner, ApprovalRegistry};
 use tnexus_llm::LlmClient;
 use tnexus_protocol::RpcRequest;
 
@@ -31,10 +31,15 @@ async fn main() -> anyhow::Result<()> {
 
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let llm = Arc::new(LlmClient::new());
+    let approvals = Arc::new(ApprovalRegistry::new());
     let state = Arc::new(AppState {
-        agent: Arc::new(AgentRunner::new(Arc::clone(&llm))),
+        agent: Arc::new(AgentRunner::with_approvals(
+            Arc::clone(&llm),
+            Arc::clone(&approvals),
+        )),
         llm,
         cancellations: Arc::new(CancellationRegistry::new()),
+        approvals,
     });
 
     let writer_handle = tokio::spawn(async move {

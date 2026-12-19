@@ -154,6 +154,18 @@ function applyAgentEvent(msg: ChatMessage, ev: AgentEventKind): ChatMessage {
           },
         ],
       };
+    case 'command_approval_required':
+      return {
+        ...msg,
+        approvals: [
+          ...(msg.approvals || []),
+          {
+            approvalId: ev.approval_id,
+            command: ev.command,
+            dangerous: ev.dangerous,
+          },
+        ],
+      };
     case 'reasoning_delta':
       return { ...msg, reasoning: (msg.reasoning || '') + ev.delta };
     case 'text_delta':

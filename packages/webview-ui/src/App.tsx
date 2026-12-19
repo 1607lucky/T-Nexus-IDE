@@ -61,7 +61,12 @@ export const App: React.FC = () => {
           </div>
         )}
         {session.messages.map((m) => (
-          <MessageItem key={m.id} message={m} onRollback={session.restoreCheckpoint} />
+          <MessageItem
+            key={m.id}
+            message={m}
+            onRollback={session.restoreCheckpoint}
+            onApprove={session.resolveApproval}
+          />
         ))}
         <div ref={bottomRef} />
       </main>
@@ -74,11 +79,13 @@ export const App: React.FC = () => {
         activeModel={session.activeModel}
         models={session.models}
         useCodebase={session.useCodebase}
+        autoRun={session.autoRun}
         attachments={session.attachments}
         fileSuggestions={session.fileSuggestions}
         onModeChange={session.setMode}
         onModelChange={session.selectModel}
         onUseCodebaseChange={session.setUseCodebase}
+        onAutoRunChange={session.setAutoRun}
         onAddFile={session.addFileAttachment}
         onRemoveAttachment={session.removeAttachment}
         onSend={session.sendPrompt}

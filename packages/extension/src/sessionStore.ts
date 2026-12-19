@@ -6,7 +6,7 @@ const MAX_SESSIONS = 30;
 export interface SavedSession {
   id: string;
   title: string;
-  mode: 'agent' | 'chat';
+  mode: 'agent' | 'plan' | 'chat';
   updatedAt: number;
   messages: unknown[];
 }
@@ -14,7 +14,7 @@ export interface SavedSession {
 export interface SavedSessionSummary {
   id: string;
   title: string;
-  mode: 'agent' | 'chat';
+  mode: 'agent' | 'plan' | 'chat';
   updatedAt: number;
   messageCount: number;
 }

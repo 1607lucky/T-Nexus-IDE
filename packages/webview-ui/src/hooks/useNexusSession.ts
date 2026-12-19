@@ -15,6 +15,7 @@ export function useNexusSession() {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<SessionMode>('agent');
   const [useCodebase, setUseCodebase] = useState(true);
+  const [autoRun, setAutoRun] = useState(false);
   const [indexing, setIndexing] = useState(false);
   const [indexLabel, setIndexLabel] = useState('');
   const [attachments, setAttachments] = useState<ContextAttachment[]>([]);
@@ -52,6 +53,7 @@ export function useNexusSession() {
     messages,
     attachments,
     useCodebase,
+    autoRun,
     activeReqIdRef,
     setIndexing,
     setIndexLabel,
@@ -70,6 +72,8 @@ export function useNexusSession() {
     setMode,
     useCodebase,
     setUseCodebase,
+    autoRun,
+    setAutoRun,
     indexing,
     indexLabel,
     attachments,
@@ -127,6 +131,7 @@ interface ActionDeps {
   messages: ChatMessage[];
   attachments: ContextAttachment[];
   useCodebase: boolean;
+  autoRun: boolean;
   activeReqIdRef: React.MutableRefObject<string | null>;
   setIndexing: React.Dispatch<React.SetStateAction<boolean>>;
   setIndexLabel: React.Dispatch<React.SetStateAction<string>>;
@@ -149,6 +154,10 @@ function createSessionActions(d: ActionDeps) {
     },
     restoreCheckpoint: (checkpointId: string) => {
       postToExtension('checkpoint/restore', { checkpointId });
+    },
+    resolveApproval: (approvalId: string, approved: boolean) => {
+      postToExtension('agent/approve', { approvalId, approved });
+      d.setMessages((prev) => markApprovalDecision(prev, approvalId, approved));
     },
     cancelActiveRequest: () => {
       const requestId = d.activeReqIdRef.current;
@@ -206,10 +215,23 @@ function createSessionActions(d: ActionDeps) {
         requestId,
         nextHistory,
         currentAttachments,
-        d.useCodebase
+        d.useCodebase,
+        d.autoRun
       );
     },
   };
+}
+
+function markApprovalDecision(
+  messages: ChatMessage[],
+  approvalId: string,
+  approved: boolean
+): ChatMessage[] {
+  const decision = approved ? 'approved' : 'rejected';
+  return messages.map((m) => ({
+    ...m,
+    approvals: m.approvals?.map((a) => (a.approvalId === approvalId ? { ...a, decision } : a)),
+  }));
 }
 
 function createAssistantMessage(requestId: string): ChatMessage {
@@ -229,13 +251,21 @@ function dispatchPrompt(
   requestId: string,
   history: ChatMessage[],
   attachments: ContextAttachment[],
-  useCodebaseContext: boolean
+  useCodebaseContext: boolean,
+  autoRun: boolean
 ): void {
   const serialized = history
     .filter((m) => !(m.role === 'assistant' && !m.content.trim() && m.error))
     .map((m) => ({ role: m.role, content: m.content }));
-  if (mode === 'agent') {
-    postToExtension('agent/run', { sessionId, requestId, messages: serialized, attachments });
+  if (mode === 'agent' || mode === 'plan') {
+    postToExtension('agent/run', {
+      sessionId,
+      requestId,
+      messages: serialized,
+      attachments,
+      planOnly: mode === 'plan',
+      autoRun,
+    });
   } else {
     postToExtension('chat/send', {
       sessionId,
