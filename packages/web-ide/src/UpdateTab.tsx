@@ -194,9 +194,9 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ onNotify }) => {
               当前为开发/源码模式，无法原地替换；请执行 ./scripts/deploy-web.sh --upgrade
             </div>
           )}
-          {result.source === 'github-redirect' && (
+          {result.source !== 'github-api' && (
             <div className="tn-update-muted">
-              GitHub API 受限，已通过 Release 页面获取版本信息。
+              GitHub API 暂不可用（如触发限流），已通过 Release 页面解析版本信息。
             </div>
           )}
         </div>

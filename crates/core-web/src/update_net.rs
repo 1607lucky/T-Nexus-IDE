@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use reqwest::Client;
 use serde_json::Value;
 
@@ -37,26 +37,32 @@ pub async fn fetch_latest() -> Result<UpdateCheckResult> {
         let data: Value = resp.json().await.context("解析发布接口响应失败")?;
         return parse_release_json(data, "github-api");
     }
-    let status = resp.status();
-    let fallback = format!("{}/releases/latest", web_base.trim_end_matches('/'));
+    let api_status = resp.status();
+    let fallback = format!("{}/{repo}/releases/latest", web_base.trim_end_matches('/'));
     let page = client
         .get(&fallback)
         .send()
         .await
-        .with_context(|| format!("发布接口返回 HTTP {status}，备用检查失败"))?;
+        .with_context(|| format!("请求发布接口失败 (HTTP {api_status})，备用检查也失败"))?;
+    let page_status = page.status();
+    if !page_status.is_success() {
+        if page_status == reqwest::StatusCode::NOT_FOUND {
+            bail!("发布仓库 {repo} 尚未发布 Release（GitHub API HTTP {api_status}）");
+        }
+        bail!("发布仓库 {repo} 检查失败（GitHub API HTTP {api_status}，页面 HTTP {page_status}）");
+    }
     let final_url = page.url().to_string();
     let latest = extract_tag_from_url(&final_url).with_context(|| {
-        format!(
-            "发布仓库 {repo} 暂无 Release 或不可访问 (HTTP {status})；可通过 TNEXUS_UPDATE_REPO 指定仓库"
-        )
+        format!("发布仓库 {repo} 无法解析最新版本（GitHub API HTTP {api_status}）")
     })?;
+    let assets = synthesize_assets(&repo, &web_base, &latest);
     Ok(build_result(
         latest,
         final_url.clone(),
         None,
         String::new(),
-        Vec::new(),
-        "github-redirect",
+        assets,
+        "github-fallback",
     ))
 }
 
@@ -149,6 +155,24 @@ fn build_result(
     }
 }
 
+fn synthesize_assets(repo: &str, web_base: &str, tag: &str) -> Vec<UpdateAsset> {
+    let base = web_base.trim_end_matches('/');
+    let platform = platform_id();
+    let ext = if platform.starts_with("win32") {
+        "zip"
+    } else {
+        "tar.gz"
+    };
+    let name = format!("t-nexus-ide-{platform}.{ext}");
+    let url = format!("{base}/{repo}/releases/download/{tag}/{name}");
+    vec![UpdateAsset {
+        name,
+        url: url.clone(),
+        size: None,
+        sha256_url: Some(format!("{url}.sha256")),
+    }]
+}
+
 fn extract_tag_from_url(url: &str) -> Option<String> {
     let marker = "/releases/tag/";
     let idx = url.find(marker)?;
@@ -205,6 +229,20 @@ mod tests {
         let tag = extract_tag_from_url("https://github.com/o/r/releases/tag/v0.2.0");
         assert_eq!(tag.as_deref(), Some("v0.2.0"));
         assert!(extract_tag_from_url("https://github.com/o/r/releases/latest").is_none());
+    }
+
+    #[test]
+    fn synthesizes_platform_asset_from_release_tag() {
+        let assets = synthesize_assets("o/r", "https://github.com", "v1.2.3");
+        assert_eq!(assets.len(), 1);
+        assert!(assets[0].name.starts_with("t-nexus-ide-"));
+        assert!(assets[0]
+            .url
+            .ends_with(&format!("o/r/releases/download/v1.2.3/{}", assets[0].name)));
+        assert!(assets[0]
+            .sha256_url
+            .as_deref()
+            .is_some_and(|u| u.ends_with(".sha256")));
     }
 
     #[test]
