@@ -1,0 +1,252 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  applyUpdate,
+  checkForUpdates,
+  downloadUpdate,
+  getUpdateStatus,
+  UpdateCheckResult,
+  UpdateStatus,
+} from './apiUpdate';
+
+interface UpdateTabProps {
+  onNotify?: (message: string, kind?: 'info' | 'success' | 'error') => void;
+}
+
+export const UpdateTab: React.FC<UpdateTabProps> = ({ onNotify }) => {
+  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const [result, setResult] = useState<UpdateCheckResult | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [error, setError] = useState('');
+
+  const refresh = useCallback(async () => {
+    const next = await getUpdateStatus();
+    setStatus(next);
+    setResult((prev) => prev ?? next.lastResult ?? null);
+  }, []);
+
+  useEffect(() => {
+    void refresh().catch((err: unknown) => setError(errText(err)));
+  }, [refresh]);
+
+  const handleCheck = async () => {
+    setChecking(true);
+    setError('');
+    try {
+      const res = await checkForUpdates(true);
+      setResult(res);
+      await refresh();
+      if (res.hasUpdate) {
+        onNotify?.(`发现新版本 ${res.latestVersion}`, 'info');
+      } else {
+        onNotify?.('当前已是最新版本', 'success');
+      }
+    } catch (err: unknown) {
+      setError(errText(err));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!result) {
+      return;
+    }
+    setDownloading(true);
+    setError('');
+    try {
+      const res = await downloadUpdate(result.latestVersion);
+      await refresh();
+      onNotify?.(`已下载并校验 v${res.version}`, 'success');
+    } catch (err: unknown) {
+      setError(errText(err));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleApply = async () => {
+    if (!result) {
+      return;
+    }
+    setApplying(true);
+    setError('');
+    try {
+      const res = await applyUpdate(result.latestVersion, true);
+      onNotify?.(res.message, 'success');
+      if (res.restarting) {
+        setRestarting(true);
+        void waitForRestart();
+      }
+    } catch (err: unknown) {
+      setError(errText(err));
+      setApplying(false);
+    }
+  };
+
+  const stagedReady = Boolean(
+    result &&
+    status?.staged &&
+    status.staged.version === result.latestVersion &&
+    status.staged.ready
+  );
+  const busy = checking || downloading || applying || restarting;
+
+  return (
+    <div className="tn-settings-pane">
+      {error && <div className="tn-alert-error">{error}</div>}
+      <div className="tn-update-card">
+        <div className="tn-update-row">
+          <span className="tn-field-label">当前版本</span>
+          <strong>v{status?.currentVersion ?? '...'}</strong>
+        </div>
+        <div className="tn-update-row">
+          <span className="tn-field-label">平台 / 模式</span>
+          <span>
+            {status?.platform ?? '-'} · {status?.installMode ?? '-'}
+          </span>
+        </div>
+        {status?.installDir && (
+          <div className="tn-update-row">
+            <span className="tn-field-label">安装目录</span>
+            <code className="tn-update-path">{status.installDir}</code>
+          </div>
+        )}
+        <div className="tn-test-row">
+          <button
+            type="button"
+            className="tn-btn-primary"
+            onClick={() => void handleCheck()}
+            disabled={busy}
+          >
+            {checking ? '正在检查更新...' : '检查更新'}
+          </button>
+          {status?.lastCheckedAt && (
+            <span className="tn-update-muted">上次检查：{formatTime(status.lastCheckedAt)}</span>
+          )}
+        </div>
+      </div>
+
+      {result && (
+        <div className="tn-update-card">
+          <div className="tn-update-head">
+            {result.hasUpdate ? (
+              <strong className="tn-status-ok">发现新版本 {result.latestVersion}</strong>
+            ) : (
+              <strong className="tn-status-ok">当前已是最新版本</strong>
+            )}
+            <span className="tn-update-muted">当前 v{result.currentVersion}</span>
+          </div>
+          {result.publishedAt && (
+            <div className="tn-update-muted">发布时间：{result.publishedAt}</div>
+          )}
+          {result.notes && <pre className="tn-update-notes">{result.notes}</pre>}
+          {result.hasUpdate && (
+            <div className="tn-update-actions">
+              {result.platformAsset ? (
+                <span className="tn-update-muted">
+                  平台包：{result.platformAsset.name}
+                  {result.platformAsset.size ? ` (${formatSize(result.platformAsset.size)})` : ''}
+                </span>
+              ) : (
+                <span className="tn-status-err">当前平台没有可用的便携升级包</span>
+              )}
+              {result.platformAsset && !stagedReady && (
+                <button
+                  type="button"
+                  className="tn-btn-subtle"
+                  onClick={() => void handleDownload()}
+                  disabled={busy}
+                >
+                  {downloading ? '正在下载并校验...' : '下载更新'}
+                </button>
+              )}
+              {stagedReady && (
+                <button
+                  type="button"
+                  className="tn-btn-primary"
+                  onClick={() => void handleApply()}
+                  disabled={busy || !status?.canSelfUpgrade}
+                  title={
+                    status?.canSelfUpgrade
+                      ? ''
+                      : '当前为开发模式，请使用 ./scripts/deploy-web.sh --upgrade'
+                  }
+                >
+                  {applying || restarting ? '正在升级并重启...' : '立即升级并重启'}
+                </button>
+              )}
+              {result.releaseUrl && (
+                <button
+                  type="button"
+                  className="tn-btn-subtle"
+                  onClick={() => window.open(result.releaseUrl, '_blank', 'noopener,noreferrer')}
+                >
+                  打开 Release 页面
+                </button>
+              )}
+            </div>
+          )}
+          {result.hasUpdate && stagedReady && !status?.canSelfUpgrade && (
+            <div className="tn-update-muted">
+              当前为开发/源码模式，无法原地替换；请执行 ./scripts/deploy-web.sh --upgrade
+            </div>
+          )}
+          {result.source === 'github-redirect' && (
+            <div className="tn-update-muted">
+              GitHub API 受限，已通过 Release 页面获取版本信息。
+            </div>
+          )}
+        </div>
+      )}
+
+      {status?.staged && !stagedReady && (
+        <div className="tn-update-muted">
+          已暂存 v{status.staged.version} 升级包（{status.staged.assetName}）。
+        </div>
+      )}
+    </div>
+  );
+};
+
+function errText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function waitForRestart(): Promise<void> {
+  await sleep(1500);
+  for (let i = 0; i < 40; i += 1) {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (res.ok) {
+        window.location.reload();
+        return;
+      }
+    } catch {
+      // service restarting
+    }
+    await sleep(500);
+  }
+  window.location.reload();
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function formatTime(ms: number): string {
+  try {
+    return new Date(ms).toLocaleString();
+  } catch {
+    return String(ms);
+  }
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

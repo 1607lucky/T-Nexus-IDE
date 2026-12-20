@@ -15,6 +15,12 @@ mod sessions;
 mod settings;
 mod skills_cmd;
 mod targets;
+mod update;
+mod update_apply;
+mod update_archive;
+mod update_http;
+mod update_net;
+mod update_semver;
 mod workspace;
 
 pub use http::serve;

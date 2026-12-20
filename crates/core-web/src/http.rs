@@ -22,6 +22,7 @@ use crate::http_extra;
 use crate::http_git;
 use crate::paths::web_port;
 use crate::targets;
+use crate::update_http;
 use crate::workspace::{self, WorkspaceState};
 
 #[derive(Clone)]
@@ -35,7 +36,9 @@ pub async fn serve() -> Result<()> {
     let app = App {
         host: Arc::clone(&host),
     };
+    write_pid_file();
     spawn_daemon_forwarder(Arc::clone(&host));
+    spawn_update_auto_check(app.clone());
     let dist = web_dist();
     let index = dist.join("index.html");
     let router = Router::new()
@@ -55,6 +58,10 @@ pub async fn serve() -> Result<()> {
             get(http_extra::get_settings).put(http_extra::put_settings),
         )
         .route("/api/settings/test", post(http_extra::test_settings))
+        .route("/api/update/status", get(update_http::get_status))
+        .route("/api/update/check", post(update_http::post_check))
+        .route("/api/update/download", post(update_http::post_download))
+        .route("/api/update/apply", post(update_http::post_apply))
         .route(
             "/api/editor/open-workspace",
             post(http_extra::open_in_editor),
@@ -101,6 +108,24 @@ pub async fn serve() -> Result<()> {
 
 async fn health() -> Json<Value> {
     Json(json!({ "ok": true, "name": "T-Nexus IDE" }))
+}
+
+fn write_pid_file() {
+    let _ = std::fs::create_dir_all(crate::paths::tnexus_home());
+    let _ = std::fs::write(
+        crate::paths::tnexus_home().join("web.pid"),
+        std::process::id().to_string(),
+    );
+}
+
+fn spawn_update_auto_check(app: App) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        loop {
+            update_http::auto_check_event(&app).await;
+            tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
+        }
+    });
 }
 
 async fn get_workspace(State(app): State<App>) -> Json<WorkspaceState> {
@@ -316,6 +341,19 @@ fn load_saved_workspace() -> WorkspaceState {
 fn web_dist() -> PathBuf {
     if let Ok(path) = std::env::var("TNEXUS_WEB_DIST") {
         return PathBuf::from(path);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let mut candidates = vec![dir.join("web-dist")];
+            if let Some(parent) = dir.parent() {
+                candidates.push(parent.join("web-dist"));
+            }
+            for candidate in candidates {
+                if candidate.join("index.html").is_file() {
+                    return candidate;
+                }
+            }
+        }
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let dist = cwd.join("packages/web-ide/dist");

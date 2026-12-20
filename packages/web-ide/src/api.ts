@@ -128,6 +128,8 @@ export interface WebSettings {
   external_editor: string;
   permission_mode: PermissionMode;
   allow_network: boolean;
+  auto_check_updates: boolean;
+  update_repo: string;
   allow_commands: string[];
   deny_commands: string[];
 }

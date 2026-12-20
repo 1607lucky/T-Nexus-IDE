@@ -89,6 +89,21 @@ export function useWorkbench() {
   }, []);
 
   useEffect(() => {
+    const onUpdate = (event: MessageEvent) => {
+      const data = event.data as
+        { type?: string; payload?: { latestVersion?: string } } | undefined;
+      if (data?.type === 'ui/updateAvailable' && data.payload?.latestVersion) {
+        toast.push(
+          `发现新版本 ${data.payload.latestVersion}，可在设置中心「关于与更新」中升级`,
+          'info'
+        );
+      }
+    };
+    window.addEventListener('message', onUpdate);
+    return () => window.removeEventListener('message', onUpdate);
+  }, [toast]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) {
         return;

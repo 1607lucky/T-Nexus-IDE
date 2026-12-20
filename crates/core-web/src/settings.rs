@@ -30,6 +30,10 @@ pub struct WebSettings {
     pub permission_mode: String,
     #[serde(default = "default_allow_network")]
     pub allow_network: bool,
+    #[serde(default = "default_auto_check_updates")]
+    pub auto_check_updates: bool,
+    #[serde(default = "default_update_repo")]
+    pub update_repo: String,
     #[serde(default)]
     pub allow_commands: Vec<String>,
     #[serde(default)]
@@ -60,6 +64,14 @@ fn default_allow_network() -> bool {
     true
 }
 
+fn default_auto_check_updates() -> bool {
+    true
+}
+
+fn default_update_repo() -> String {
+    "1607lucky/T-Nexus-IDE".into()
+}
+
 fn default_models() -> Vec<String> {
     vec![
         "gpt-4o".into(),
@@ -83,6 +95,8 @@ impl Default for WebSettings {
             external_editor: default_editor(),
             permission_mode: default_permission_mode(),
             allow_network: default_allow_network(),
+            auto_check_updates: default_auto_check_updates(),
+            update_repo: default_update_repo(),
             allow_commands: Vec::new(),
             deny_commands: Vec::new(),
         }
@@ -155,6 +169,10 @@ pub fn save_settings(mut next: WebSettings) -> Result<WebSettings> {
     next.api_key = next.api_key.trim().to_string();
     next.proxy_url = next.proxy_url.trim().to_string();
     next.fallback_model = next.fallback_model.trim().to_string();
+    next.update_repo = next.update_repo.trim().trim_matches('/').to_string();
+    if next.update_repo.is_empty() {
+        next.update_repo = default_update_repo();
+    }
     next.external_editor = if next.external_editor.trim().is_empty() {
         default_editor()
     } else {

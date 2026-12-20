@@ -95,6 +95,7 @@ const jsonFiles = [
   "package.json",
   "packages/extension/package.json",
   "packages/webview-ui/package.json",
+  "packages/web-ide/package.json",
   "packages/shared-protocol/package.json",
 ];
 for (const file of jsonFiles) {

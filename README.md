@@ -53,6 +53,23 @@ cargo build --release -p tnexus-daemon
 ./scripts/package-dmg.sh "/path/to/T-Nexus IDE.app" "dist/T-Nexus-IDE-darwin-arm64.dmg"
 ```
 
+## Web IDE Deployment, Update Check & Self-Upgrade
+
+The standalone web host can be deployed into a portable directory with `tnexus-web`, `tnexus-daemon`, and `web-dist/`:
+
+```bash
+# Build release binaries + web UI, deploy to ~/.t-nexus/web-app and restart
+./scripts/deploy-web.sh
+./scripts/deploy-web.sh --dir /opt/t-nexus-web --skip-build --no-start
+./scripts/deploy-web.sh --upgrade            # download latest GitHub release bundle, verify sha256, swap & restart
+./scripts/deploy-web.sh --upgrade v0.2.0     # install a specific release tag
+./scripts/deploy-web.sh --rollback           # restore the last deployed backup
+```
+
+In the Web IDE, open **Settings → 关于与更新** to check for updates, view release notes, download & SHA-256 verify the platform bundle, and apply/restart in place (portable deployments only; source checkouts can use `./scripts/deploy-web.sh --upgrade`). The release repository can be configured in **Settings → 通用与外观 → 更新发布仓库** (or via `TNEXUS_UPDATE_REPO`); auto-check runs at startup (once per 24h) and can be disabled there too.
+
+Optional environment overrides: `TNEXUS_UPDATE_REPO` (default `1607lucky/T-Nexus-IDE`), `TNEXUS_UPDATE_API_BASE`, `TNEXUS_UPDATE_WEB_BASE`, `TNEXUS_UPDATE_DOWNLOAD_PREFIX`, `TNEXUS_INSTALL_DIR`, `TNEXUS_WEB_PORT`.
+
 ## Automated GitHub Actions Release
 
 Run the one-command release script (bumps `Cargo.toml` + all `package.json` versions, runs all 9 quality gates, commits, tags `v*`, and pushes to trigger `.github/workflows/release.yml`):
@@ -64,7 +81,7 @@ Run the one-command release script (bumps `Cargo.toml` + all `package.json` vers
 ./scripts/release.sh 1.0.0              # set explicit version
 ```
 
-The pipeline runs all 9 quality gates, cross-compiles `tnexus-daemon` for macOS (ARM64/x64), Linux (x64), and Windows (x64), builds the standalone macOS ARM64 `.dmg`, generates SHA-256 checksums, and publishes a GitHub Release automatically.
+The pipeline runs all 9 quality gates, cross-compiles `tnexus-daemon` + `tnexus-web` for macOS (ARM64/x64), Linux (x64), and Windows (x64), builds the standalone macOS ARM64 `.dmg`, generates SHA-256 checksums, and publishes a GitHub Release automatically. Portable release bundles include `bin/tnexus-web`, `bin/tnexus-daemon`, `web-dist/`, and `VERSION` for self-upgrade.
 
 ## Storage & Zero Repo Pollution
 

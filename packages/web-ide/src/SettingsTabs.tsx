@@ -178,5 +178,23 @@ export const GeneralTab: React.FC<{
           : '授权开启浏览器桌面通知'}
       </button>
     </div>
+
+    <label className="tn-field">
+      <span className="tn-field-label">更新发布仓库（GitHub owner/repo）</span>
+      <input
+        value={form.update_repo}
+        placeholder="1607lucky/T-Nexus-IDE"
+        onChange={(e) => onPatch({ update_repo: e.target.value })}
+      />
+    </label>
+
+    <label className="tn-field tn-check-field">
+      <input
+        type="checkbox"
+        checked={form.auto_check_updates}
+        onChange={(e) => onPatch({ auto_check_updates: e.target.checked })}
+      />
+      <span>启动时自动检查更新（每 24 小时最多一次）</span>
+    </label>
   </div>
 );

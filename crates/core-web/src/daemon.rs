@@ -110,7 +110,7 @@ async fn spawn_daemon(port_file: &PathBuf) -> Result<u16> {
     std::fs::create_dir_all(tnexus_home())?;
     let _ = std::fs::remove_file(port_file);
     info!("Starting daemon {}", binary.display());
-    Command::new(&binary)
+    let child = Command::new(&binary)
         .env("TNEXUS_RPC_TCP", "1")
         .env("TNEXUS_RPC_PORT_FILE", port_file)
         .stdin(Stdio::null())
@@ -119,6 +119,9 @@ async fn spawn_daemon(port_file: &PathBuf) -> Result<u16> {
         .kill_on_drop(false)
         .spawn()
         .context("spawn tnexus-daemon")?;
+    if let Some(pid) = child.id() {
+        let _ = std::fs::write(tnexus_home().join("web-daemon.pid"), pid.to_string());
+    }
     for _ in 0..40 {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         if let Some(port) = read_port(port_file) {

@@ -16,6 +16,7 @@ import { CloseIcon } from './Icons';
 import { ExtensionsTab } from './ExtensionsTab';
 import { PermissionsTab } from './PermissionsTab';
 import { GeneralTab, ModelsTab } from './SettingsTabs';
+import { UpdateTab } from './UpdateTab';
 
 interface SettingsModalProps {
   open: boolean;
@@ -24,7 +25,7 @@ interface SettingsModalProps {
   onNotify?: (message: string, kind?: 'info' | 'success' | 'error') => void;
 }
 
-type SettingsTabId = 'models' | 'permissions' | 'general' | 'extensions';
+type SettingsTabId = 'models' | 'permissions' | 'general' | 'extensions' | 'about';
 
 const EMPTY_SETTINGS: WebSettings = {
   language: 'zh-CN',
@@ -38,6 +39,8 @@ const EMPTY_SETTINGS: WebSettings = {
   external_editor: 'cursor',
   permission_mode: 'ask',
   allow_network: true,
+  auto_check_updates: true,
+  update_repo: '1607lucky/T-Nexus-IDE',
   allow_commands: [],
   deny_commands: [],
 };
@@ -180,6 +183,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               规则与 MCP
             </button>
+            <button
+              type="button"
+              className={tab === 'about' ? 'active' : ''}
+              onClick={() => setTab('about')}
+            >
+              关于与更新
+            </button>
           </nav>
 
           <div className="tn-settings-content">
@@ -214,6 +224,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onError={setError}
               />
             )}
+            {tab === 'about' && <UpdateTab onNotify={onNotify} />}
           </div>
         </div>
 
