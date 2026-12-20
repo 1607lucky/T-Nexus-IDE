@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
@@ -48,6 +47,7 @@ fn pick_macos(
     prompt: Option<&str>,
     default_dir: Option<&str>,
 ) -> Result<DialogResult> {
+    use std::path::PathBuf;
     let prompt_text = escape_applescript(prompt.unwrap_or(default_prompt(mode)));
     let location = default_dir
         .filter(|dir| !dir.trim().is_empty() && PathBuf::from(dir).is_dir())
