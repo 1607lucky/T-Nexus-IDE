@@ -110,6 +110,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: all-artifacts
           merge-multiple: true
       - name: Create GitHub Release
