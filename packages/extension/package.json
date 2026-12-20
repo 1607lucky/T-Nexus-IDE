@@ -558,7 +558,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@t-nexus/shared-protocol": "0.1.0",
+    "@t-nexus/shared-protocol": "0.1.1",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.93.0",
     "esbuild": "^0.24.0",

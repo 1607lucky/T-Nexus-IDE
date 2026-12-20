@@ -17,8 +17,8 @@ use crate::mcp::config::load_mcp_config;
 use crate::mcp::http_client::HttpMcpClient;
 
 enum ConnectedMcpClient {
-    Stdio(McpClient),
-    Http(HttpMcpClient),
+    Stdio(Box<McpClient>),
+    Http(Box<HttpMcpClient>),
 }
 
 impl ConnectedMcpClient {
@@ -245,7 +245,7 @@ async fn connect_mcp_client(
         .filter(|u| !u.is_empty())
     {
         return match HttpMcpClient::connect(url, server_cfg.headers.clone(), cancel).await {
-            Ok(c) => Some(ConnectedMcpClient::Http(c)),
+            Ok(c) => Some(ConnectedMcpClient::Http(Box::new(c))),
             Err(err) => {
                 warn!("Failed to connect remote MCP server `{server_name}`: {err:#}");
                 None
@@ -253,7 +253,7 @@ async fn connect_mcp_client(
         };
     }
     match McpClient::connect(workspace_root, server_cfg, cancel).await {
-        Ok(c) => Some(ConnectedMcpClient::Stdio(c)),
+        Ok(c) => Some(ConnectedMcpClient::Stdio(Box::new(c))),
         Err(err) => {
             warn!("Failed to connect MCP server `{server_name}`: {err:#}");
             None

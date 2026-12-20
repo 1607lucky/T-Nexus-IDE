@@ -102,7 +102,33 @@ for (const file of jsonFiles) {
   if (!fs.existsSync(file)) continue;
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
   data.version = ver;
+  for (const depKey of ["dependencies", "devDependencies"]) {
+    if (data[depKey] && data[depKey]["@t-nexus/shared-protocol"]) {
+      data[depKey]["@t-nexus/shared-protocol"] = ver;
+    }
+  }
   fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+}
+const lockPath = "package-lock.json";
+if (fs.existsSync(lockPath)) {
+  const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+  lock.version = ver;
+  if (lock.packages && lock.packages[""]) {
+    lock.packages[""].version = ver;
+  }
+  for (const file of jsonFiles) {
+    if (file === "package.json") continue;
+    const key = file.replace(/\/package\.json$/, "");
+    const entry = lock.packages && lock.packages[key];
+    if (!entry) continue;
+    entry.version = ver;
+    for (const depKey of ["dependencies", "devDependencies"]) {
+      if (entry[depKey] && entry[depKey]["@t-nexus/shared-protocol"]) {
+        entry[depKey]["@t-nexus/shared-protocol"] = ver;
+      }
+    }
+  }
+  fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
 }
 const cargo = fs.readFileSync("Cargo.toml", "utf8");
 const updated = cargo.replace(/^(\[workspace\.package\]\nversion\s*=\s*")[^"]+(")/m, `$1${ver}$2`);
@@ -115,7 +141,7 @@ npm run verify
 
 echo "==> [3/4] Committing release bump and creating tag $TAG"
 if [ -n "$(git status --porcelain)" ]; then
-  git add Cargo.toml Cargo.lock package.json packages/*/package.json 2>/dev/null || git add -A
+  git add Cargo.toml Cargo.lock package.json package-lock.json packages/*/package.json 2>/dev/null || git add -A
   git commit -m "chore(release): $TAG"
 fi
 git tag -a "$TAG" -m "Release $TAG"
