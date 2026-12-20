@@ -2,7 +2,7 @@
   "name": "@t-nexus/extension",
   "displayName": "T-Nexus IDE",
   "description": "Built-in AI bridge extension for T-Nexus IDE",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "t-nexus",
   "engines": {
     "vscode": "^1.93.0"
@@ -558,7 +558,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@t-nexus/shared-protocol": "0.1.1",
+    "@t-nexus/shared-protocol": "0.1.2",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.93.0",
     "esbuild": "^0.24.0",
