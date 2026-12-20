@@ -1,0 +1,77 @@
+import { setHostPoster } from '@chat/services/vscode';
+
+export function connectHostBridge(): () => void {
+  const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  const url = `${protocol}://${window.location.host}/api/host`;
+  const queue: unknown[] = [];
+  let socket: WebSocket | null = null;
+  let closed = false;
+  let reconnectTimer: number | null = null;
+
+  const flush = () => {
+    while (queue.length > 0 && socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(queue.shift()));
+    }
+  };
+
+  setHostPoster((msg: unknown) => {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(msg));
+      return;
+    }
+    queue.push(msg);
+  });
+
+  const openSocket = () => {
+    if (closed) {
+      return;
+    }
+    const ws = new WebSocket(url);
+    socket = ws;
+
+    ws.addEventListener('open', flush);
+    ws.addEventListener('message', (event) => {
+      try {
+        const data = JSON.parse(String(event.data)) as { type?: string };
+        window.dispatchEvent(new MessageEvent('message', { data }));
+        if (data.type === 'workspace/file') {
+          window.dispatchEvent(new CustomEvent('tnexus-open-file', { detail: data }));
+        } else if (data.type === 'ui/openSettings') {
+          window.dispatchEvent(new CustomEvent('tnexus-open-settings'));
+        } else if (data.type === 'ui/openExternal') {
+          const url = String((data as { payload?: { url?: string } }).payload?.url || '');
+          if (/^https?:\/\//.test(url)) {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          }
+        } else if (data.type === 'checkpoint/diffResult') {
+          window.dispatchEvent(
+            new CustomEvent('tnexus-open-diff', {
+              detail: (data as { payload?: unknown }).payload,
+            })
+          );
+        }
+      } catch (err) {
+        console.debug('ignored malformed host frame', err);
+      }
+    });
+    ws.addEventListener('close', () => {
+      if (closed) {
+        return;
+      }
+      window.dispatchEvent(
+        new MessageEvent('message', { data: { type: 'ui/daemonRestarted', payload: {} } })
+      );
+      reconnectTimer = window.setTimeout(openSocket, 1500);
+    });
+  };
+
+  openSocket();
+
+  return () => {
+    closed = true;
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+    }
+    socket?.close();
+  };
+}

@@ -9,6 +9,8 @@ interface SessionDrawerProps {
   sessions: SavedSessionSummary[];
   onSelect: (sessionId: string) => void;
   onDelete: (sessionId: string) => void;
+  onRename: (sessionId: string, title: string) => void;
+  onPin: (sessionId: string) => void;
   onClose: () => void;
 }
 
@@ -64,6 +66,8 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
   sessions,
   onSelect,
   onDelete,
+  onRename,
+  onPin,
   onClose,
 }) => {
   const t = useT();
@@ -77,8 +81,13 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
 
   const needle = query.trim().toLowerCase();
   const filtered = needle
-    ? sessions.filter((s) => s.title.toLowerCase().includes(needle))
-    : sessions;
+    ? sessions.filter(
+        (s) =>
+          s.title.toLowerCase().includes(needle) ||
+          s.mode.includes(needle) ||
+          (s.preview ?? '').toLowerCase().includes(needle)
+      )
+    : [...sessions].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 
   return (
     <div className="tnexus-history-popover" ref={popRef} role="dialog" aria-label="Past Chats">
@@ -113,8 +122,30 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
               >
                 <span className="tnexus-history-title">{s.title}</span>
                 <span className="tnexus-history-meta">
+                  {s.target ? `${s.target.name} · ` : ''}
                   {s.mode} · {formatRelativeTime(s.updatedAt)}
                 </span>
+              </button>
+              <button
+                type="button"
+                className="tnexus-icon-btn tnexus-icon-sm"
+                onClick={() => onPin(s.id)}
+                title="Pin"
+              >
+                {s.pinned ? '★' : '☆'}
+              </button>
+              <button
+                type="button"
+                className="tnexus-icon-btn tnexus-icon-sm"
+                onClick={() => {
+                  const next = window.prompt('Rename', s.title);
+                  if (next?.trim()) {
+                    onRename(s.id, next.trim());
+                  }
+                }}
+                title="Rename"
+              >
+                ✎
               </button>
               <button
                 type="button"

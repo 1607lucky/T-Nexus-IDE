@@ -16,6 +16,16 @@ pub enum StreamDelta {
 struct ToolStreamChunk {
     #[serde(default)]
     choices: Vec<ToolStreamChoice>,
+    #[serde(default)]
+    usage: Option<StreamUsage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StreamUsage {
+    #[serde(default)]
+    prompt_tokens: u32,
+    #[serde(default)]
+    completion_tokens: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -30,6 +40,8 @@ struct ToolStreamDelta {
     content: Option<String>,
     #[serde(default)]
     reasoning_content: Option<String>,
+    #[serde(default)]
+    reasoning: Option<String>,
     #[serde(default)]
     tool_calls: Option<Vec<ToolCallDelta>>,
 }
@@ -58,7 +70,9 @@ struct ToolCallFunctionDelta {
 #[derive(Default)]
 pub struct ToolStreamAccumulator {
     content: String,
+    reasoning: String,
     calls: BTreeMap<usize, ToolCall>,
+    usage: Option<(u32, u32)>,
 }
 
 impl ToolStreamAccumulator {
@@ -90,12 +104,18 @@ impl ToolStreamAccumulator {
     where
         F: FnMut(StreamDelta),
     {
+        if let Some(u) = chunk.usage {
+            if u.prompt_tokens > 0 || u.completion_tokens > 0 {
+                self.usage = Some((u.prompt_tokens, u.completion_tokens));
+            }
+        }
         let Some(choice) = chunk.choices.into_iter().next() else {
             return;
         };
 
-        if let Some(reasoning) = choice.delta.reasoning_content {
+        if let Some(reasoning) = choice.delta.reasoning_content.or(choice.delta.reasoning) {
             if !reasoning.is_empty() {
+                self.reasoning.push_str(&reasoning);
                 on_delta(StreamDelta::Reasoning(reasoning));
             }
         }
@@ -144,21 +164,33 @@ impl ToolStreamAccumulator {
         }
     }
 
-    pub fn finish(self) -> (String, Vec<ToolCall>) {
+    pub fn finish(self) -> ToolStreamResult {
         let tool_calls = self
             .calls
             .into_values()
             .filter(|tc| !tc.function.name.is_empty())
             .collect();
-        (self.content, tool_calls)
+        ToolStreamResult {
+            content: self.content,
+            reasoning_content: self.reasoning,
+            tool_calls,
+            usage: self.usage,
+        }
     }
+}
+
+pub struct ToolStreamResult {
+    pub content: String,
+    pub reasoning_content: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub usage: Option<(u32, u32)>,
 }
 
 pub async fn consume_tool_sse_stream<F>(
     resp: reqwest::Response,
     cancel: &CancellationToken,
     mut on_delta: F,
-) -> Result<(String, Vec<ToolCall>)>
+) -> Result<ToolStreamResult>
 where
     F: FnMut(StreamDelta) + Send,
 {
@@ -169,7 +201,13 @@ where
     loop {
         let next_chunk = tokio::select! {
             _ = cancel.cancelled() => anyhow::bail!("Cancelled"),
-            item = stream.next() => item,
+            item = tokio::time::timeout(crate::STREAM_IDLE_TIMEOUT, stream.next()) => match item {
+                Ok(item) => item,
+                Err(_) => anyhow::bail!(
+                    "LLM stream timed out after {}s without data",
+                    crate::STREAM_IDLE_TIMEOUT.as_secs()
+                ),
+            },
         };
         let Some(chunk) = next_chunk else {
             break;
@@ -210,11 +248,15 @@ mod tests {
             ]
         );
 
-        let (content, calls) = acc.finish();
-        assert_eq!(content, "Let me read it.");
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].id, "call_abc");
-        assert_eq!(calls[0].function.name, "read_file");
-        assert_eq!(calls[0].function.arguments, "{\"path\":\"Cargo.toml\"}");
+        let result = acc.finish();
+        assert_eq!(result.content, "Let me read it.");
+        assert_eq!(result.reasoning_content, "Checking file...");
+        assert_eq!(result.tool_calls.len(), 1);
+        assert_eq!(result.tool_calls[0].id, "call_abc");
+        assert_eq!(result.tool_calls[0].function.name, "read_file");
+        assert_eq!(
+            result.tool_calls[0].function.arguments,
+            "{\"path\":\"Cargo.toml\"}"
+        );
     }
 }

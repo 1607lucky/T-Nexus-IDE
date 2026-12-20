@@ -33,7 +33,11 @@ async fn spawn_mock_openai(handler: MockHandler) -> Option<String> {
                 let parsed: Value = serde_json::from_str(body).unwrap_or_else(|_| json!({}));
                 let step = c.fetch_add(1, Ordering::SeqCst);
                 let (status, payload) = h(step, &parsed);
-                let ct = if status == 200 {
+                let streaming = parsed
+                    .get("stream")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let ct = if status == 200 && streaming {
                     "text/event-stream"
                 } else {
                     "application/json"
@@ -102,6 +106,30 @@ fn sse_tool_call(id: &str, name: &str, args: &str) -> String {
     format!("data: {chunk}\n\ndata: [DONE]\n\n")
 }
 
+fn sse_two_tool_calls(first: (&str, &str, &str), second: (&str, &str, &str)) -> String {
+    let chunk = json!({
+        "choices": [{
+            "delta": {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": first.0,
+                        "type": "function",
+                        "function": { "name": first.1, "arguments": first.2 }
+                    },
+                    {
+                        "index": 1,
+                        "id": second.0,
+                        "type": "function",
+                        "function": { "name": second.1, "arguments": second.2 }
+                    }
+                ]
+            }
+        }]
+    });
+    format!("data: {chunk}\n\ndata: [DONE]\n\n")
+}
+
 fn sse_text(text: &str) -> String {
     let chunk = json!({ "choices": [{ "delta": { "content": text } }] });
     format!("data: {chunk}\n\ndata: [DONE]\n\n")
@@ -126,6 +154,7 @@ fn base_params(workspace: &Path, base_url: String, model: &str) -> AgentRunParam
             tool_call_id: None,
             tool_calls: None,
             images: None,
+            reasoning_content: None,
         }],
         config: LlmConfig {
             base_url,
@@ -135,11 +164,23 @@ fn base_params(workspace: &Path, base_url: String, model: &str) -> AgentRunParam
             extra_headers: None,
             fallback_model: None,
             embedding_model: None,
+            temperature: None,
+            max_tokens: None,
+            max_mode: None,
+            reasoning_effort: None,
         },
         max_steps: 6,
         plan_only: false,
         debug_mode: false,
         auto_run: true,
+        ask_only: false,
+        manual_mode: false,
+        custom_prompt: None,
+        pinned_skill: None,
+        allow_commands: Vec::new(),
+        deny_commands: Vec::new(),
+        privacy_mode: false,
+        permission_mode: None,
     }
 }
 
@@ -247,25 +288,37 @@ async fn e2e_plan_and_debug_modes_and_fallback_failover() {
     let _ = fs::remove_dir_all(&ws);
 }
 
+async fn spawn_approval_mock(requests: Arc<std::sync::Mutex<Vec<Value>>>) -> Option<String> {
+    let requests_bg = Arc::clone(&requests);
+    spawn_mock_openai(Arc::new(move |step, req| {
+        if let Ok(mut list) = requests_bg.lock() {
+            list.push(req.clone());
+        }
+        match step {
+            0 => (
+                200,
+                sse_two_tool_calls(
+                    (
+                        "c1",
+                        "run_command",
+                        r#"{"command":"rm -rf /tmp/nonexistent-tnexus"}"#,
+                    ),
+                    ("c2", "run_command", r#"{"command":"echo should-not-run"}"#),
+                ),
+            ),
+            _ => (200, sse_text("Acknowledged rejection.")),
+        }
+    }))
+    .await
+}
+
 #[tokio::test]
 async fn e2e_approval_gate_rejects_dangerous_command() {
     let ws = temp_workspace("ws-approval");
     let approvals = Arc::new(ApprovalRegistry::new());
     let approvals_bg = Arc::clone(&approvals);
-
-    let Some(base_url) = spawn_mock_openai(Arc::new(|step, _req| match step {
-        0 => (
-            200,
-            sse_tool_call(
-                "c1",
-                "run_command",
-                r#"{"command":"rm -rf /tmp/nonexistent-tnexus"}"#,
-            ),
-        ),
-        _ => (200, sse_text("Acknowledged rejection.")),
-    }))
-    .await
-    else {
+    let requests = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let Some(base_url) = spawn_approval_mock(Arc::clone(&requests)).await else {
         return;
     };
 
@@ -273,9 +326,13 @@ async fn e2e_approval_gate_rejects_dangerous_command() {
         Arc::new(LlmClient::new()),
         approvals,
         Arc::new(DiagnosticsRegistry::new()),
+        Arc::new(tnexus_agent::SteerRegistry::new()),
+        Arc::new(tnexus_agent::QuestionRegistry::new()),
     );
     let mut saw_approval = false;
     let mut tool_failed = false;
+    let mut tool_calls = Vec::new();
+    let mut text = String::new();
 
     runner
         .run_cancellable(
@@ -285,17 +342,25 @@ async fn e2e_approval_gate_rejects_dangerous_command() {
                 AgentEventKind::CommandApprovalRequired {
                     approval_id,
                     dangerous,
+                    tool_call_id,
                     ..
                 } => {
                     assert!(dangerous);
+                    assert_eq!(tool_call_id.as_deref(), Some("c1"));
                     saw_approval = true;
                     approvals_bg.resolve(&approval_id, false);
                 }
                 AgentEventKind::ToolResult {
-                    tool_name, success, ..
+                    tool_name,
+                    success,
+                    output,
+                    ..
                 } if tool_name == "run_command" => {
                     tool_failed = !success;
+                    assert!(output.contains("rejected"));
                 }
+                AgentEventKind::ToolCall { tool_call_id, .. } => tool_calls.push(tool_call_id),
+                AgentEventKind::TextDelta { delta } => text.push_str(&delta),
                 _ => {}
             },
         )
@@ -306,6 +371,18 @@ async fn e2e_approval_gate_rejects_dangerous_command() {
         "Dangerous command must trigger approval even with auto_run=true"
     );
     assert!(tool_failed, "Rejected command must fail");
+    assert_eq!(
+        tool_calls,
+        vec!["c1"],
+        "remaining batch calls must be skipped"
+    );
+    assert!(
+        text.contains("Acknowledged rejection."),
+        "model gets one text-only turn after rejection"
+    );
+    let reqs = requests.lock().expect("requests lock");
+    assert_eq!(reqs.len(), 2);
+    assert!(reqs[1].get("tools").is_none());
     let _ = fs::remove_dir_all(&ws);
 }
 
@@ -342,5 +419,84 @@ rl.on('line', (line) => {
     let off = statuses.iter().find(|s| s.name == "off").expect("off");
     assert!(off.disabled && !off.connected);
 
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[tokio::test]
+async fn e2e_coordinator_runs_parallel_subagents() {
+    let ws = temp_workspace("ws-coordinator");
+    let Some(base_url) = spawn_mock_openai(Arc::new(|_step, req| {
+        let sys = req["messages"][0]["content"].as_str().unwrap_or("");
+        if sys.contains("Worker Subagent") {
+            let task = req["messages"]
+                .as_array()
+                .and_then(|msgs| msgs.iter().find(|m| m["role"] == "user"))
+                .and_then(|m| m["content"].as_str())
+                .unwrap_or("");
+            let content = if task.contains("Research A") {
+                "A findings"
+            } else {
+                "B findings"
+            };
+            return (
+                200,
+                json!({ "choices": [{ "message": { "content": content } }] }).to_string(),
+            );
+        }
+        let has_tool_result = req["messages"]
+            .as_array()
+            .is_some_and(|msgs| msgs.iter().any(|m| m["role"] == "tool"));
+        if has_tool_result {
+            return (200, sse_text("Coordinator summary"));
+        }
+        (
+            200,
+            sse_two_tool_calls(
+                (
+                    "s1",
+                    "delegate_subagent",
+                    r#"{"name":"worker-a","task":"Research A","kind":"explore"}"#,
+                ),
+                (
+                    "s2",
+                    "delegate_subagent",
+                    r#"{"name":"worker-b","task":"Research B","kind":"explore"}"#,
+                ),
+            ),
+        )
+    }))
+    .await
+    else {
+        return;
+    };
+
+    let params = base_params(&ws, base_url, "gpt-mock");
+    let runner = AgentRunner::new(Arc::new(LlmClient::new()));
+    let mut outputs = Vec::new();
+    let mut names = Vec::new();
+    let mut text = String::new();
+    runner
+        .run(params, |ev| match ev {
+            AgentEventKind::ToolResult {
+                tool_call_id,
+                success,
+                output,
+                ..
+            } => {
+                assert!(success);
+                outputs.push((tool_call_id, output));
+            }
+            AgentEventKind::SubagentStatus { name, .. } => names.push(name),
+            AgentEventKind::TextDelta { delta } => text.push_str(&delta),
+            _ => {}
+        })
+        .await;
+
+    assert_eq!(outputs.len(), 2);
+    assert!(outputs.iter().any(|(_, out)| out.contains("A findings")));
+    assert!(outputs.iter().any(|(_, out)| out.contains("B findings")));
+    assert!(names.iter().any(|n| n == "worker-a"));
+    assert!(names.iter().any(|n| n == "worker-b"));
+    assert!(text.contains("Coordinator summary"));
     let _ = fs::remove_dir_all(&ws);
 }

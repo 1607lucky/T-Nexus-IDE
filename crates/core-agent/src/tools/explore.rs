@@ -2,6 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use grep_regex::{RegexMatcher, RegexMatcherBuilder};
+use grep_searcher::sinks::UTF8;
+use grep_searcher::{BinaryDetection, SearcherBuilder};
+use ignore::WalkBuilder;
 use serde_json::Value;
 
 use crate::sandbox::{resolve_multi_root, resolve_safe_path, root_folder_name};
@@ -9,7 +13,6 @@ use crate::sandbox::{resolve_multi_root, resolve_safe_path, root_folder_name};
 const MAX_DIR_ENTRIES: usize = 200;
 const MAX_GREP_MATCHES: usize = 60;
 const MAX_GREP_LINE_CHARS: usize = 200;
-const MAX_GREP_FILE_BYTES: u64 = 512 * 1024;
 const SKIP_DIRS: &[&str] = &[
     ".git",
     ".t-nexus",
@@ -103,10 +106,25 @@ pub async fn grep_search(roots: &[PathBuf], args: &Value) -> Result<String> {
         .get("case_sensitive")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let use_regex = args.get("regex").and_then(Value::as_bool).unwrap_or(false);
+    let glob = args
+        .get("glob")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
 
     let owned_roots = roots.to_vec();
-    tokio::task::spawn_blocking(move || grep_sync(&owned_roots, &rel_sub, &query, case_sensitive))
-        .await?
+    tokio::task::spawn_blocking(move || {
+        grep_sync(
+            &owned_roots,
+            &rel_sub,
+            &query,
+            case_sensitive,
+            use_regex,
+            &glob,
+        )
+    })
+    .await?
 }
 
 fn grep_sync(
@@ -114,18 +132,16 @@ fn grep_sync(
     rel_sub: &str,
     query: &str,
     case_sensitive: bool,
+    use_regex: bool,
+    glob: &str,
 ) -> Result<String> {
-    let needle = if case_sensitive {
-        query.to_string()
-    } else {
-        query.to_ascii_lowercase()
-    };
+    let compiled = compile_matcher(query, case_sensitive, use_regex)?;
     let mut matches = Vec::new();
     let multi = roots.len() > 1;
     if multi && (rel_sub.is_empty() || rel_sub == ".") {
         for root in roots {
             let prefix = format!("{}/", root_folder_name(root));
-            walk_grep(root, root, &prefix, &needle, case_sensitive, &mut matches);
+            walk_grep(root, root, &prefix, &compiled, glob, &mut matches);
         }
     } else {
         let (root, start_dir, _inner) = if rel_sub.is_empty() || rel_sub == "." {
@@ -138,14 +154,7 @@ fn grep_sync(
         } else {
             String::new()
         };
-        walk_grep(
-            root,
-            &start_dir,
-            &prefix,
-            &needle,
-            case_sensitive,
-            &mut matches,
-        );
+        walk_grep(root, &start_dir, &prefix, &compiled, glob, &mut matches);
     }
     if matches.is_empty() {
         return Ok(format!("No matches found for `{query}`."));
@@ -157,25 +166,31 @@ fn walk_grep(
     workspace_root: &Path,
     dir: &Path,
     display_prefix: &str,
-    needle: &str,
-    case_sensitive: bool,
+    matcher: &RegexMatcher,
+    glob: &str,
     matches: &mut Vec<String>,
 ) {
-    if matches.len() >= MAX_GREP_MATCHES {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
+    let mut searcher = SearcherBuilder::new()
+        .binary_detection(BinaryDetection::quit(b'\x00'))
+        .line_number(true)
+        .build();
+    let walker = WalkBuilder::new(dir)
+        .hidden(false)
+        .git_ignore(true)
+        .git_global(true)
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy();
+            !(e.file_type().is_some_and(|ft| ft.is_dir()) && SKIP_DIRS.contains(&name.as_ref()))
+        })
+        .build();
+    for entry in walker.flatten() {
         if matches.len() >= MAX_GREP_MATCHES {
-            return;
+            break;
         }
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if SKIP_DIRS.contains(&name.as_str()) {
+        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
             continue;
         }
+        let path = entry.path();
         let Ok(rel) = path.strip_prefix(workspace_root) else {
             continue;
         };
@@ -183,50 +198,39 @@ fn walk_grep(
         if resolve_safe_path(workspace_root, &rel_str).is_err() {
             continue;
         }
-        if path.is_dir() {
-            walk_grep(
-                workspace_root,
-                &path,
-                display_prefix,
-                needle,
-                case_sensitive,
-                matches,
-            );
-        } else if path
-            .metadata()
-            .map(|m| m.len() <= MAX_GREP_FILE_BYTES)
-            .unwrap_or(false)
+        let name = entry.file_name().to_string_lossy();
+        if !glob.is_empty()
+            && !crate::tools::glob::glob_match(glob, &rel_str)
+            && !crate::tools::glob::glob_match(glob, &name)
         {
-            let label = format!("{display_prefix}{rel_str}");
-            scan_file(&path, &label, needle, case_sensitive, matches);
+            continue;
         }
+        let label = format!("{display_prefix}{rel_str}");
+        let _ = searcher.search_path(
+            matcher,
+            path,
+            UTF8(|line_num, line| {
+                if matches.len() >= MAX_GREP_MATCHES {
+                    return Ok(false);
+                }
+                let trimmed: String = line.trim().chars().take(MAX_GREP_LINE_CHARS).collect();
+                matches.push(format!("{label}:{line_num}: {trimmed}"));
+                Ok(matches.len() < MAX_GREP_MATCHES)
+            }),
+        );
     }
 }
 
-fn scan_file(
-    path: &Path,
-    rel_str: &str,
-    needle: &str,
-    case_sensitive: bool,
-    matches: &mut Vec<String>,
-) {
-    let Ok(content) = fs::read_to_string(path) else {
-        return;
+fn compile_matcher(query: &str, case_sensitive: bool, use_regex: bool) -> Result<RegexMatcher> {
+    let pattern = if use_regex {
+        query.to_string()
+    } else {
+        regex::escape(query)
     };
-    for (idx, line) in content.lines().enumerate() {
-        if matches.len() >= MAX_GREP_MATCHES {
-            return;
-        }
-        let hit = if case_sensitive {
-            line.contains(needle)
-        } else {
-            line.to_ascii_lowercase().contains(needle)
-        };
-        if hit {
-            let trimmed: String = line.trim().chars().take(MAX_GREP_LINE_CHARS).collect();
-            matches.push(format!("{rel_str}:{}: {trimmed}", idx + 1));
-        }
-    }
+    RegexMatcherBuilder::new()
+        .case_insensitive(!case_sensitive)
+        .build(&pattern)
+        .map_err(|e| anyhow::anyhow!("Invalid grep pattern: {e}"))
 }
 
 #[cfg(test)]

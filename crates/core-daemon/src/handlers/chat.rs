@@ -65,7 +65,20 @@ async fn stream_chat_response(
         return;
     }
 
-    let mut augmented = Vec::with_capacity(params.messages.len() + 1);
+    let mut augmented = Vec::with_capacity(params.messages.len() + 2);
+    if let Some(root) = params.workspace_root.as_deref() {
+        let rules = tnexus_agent::rules::load_workspace_rules(std::path::Path::new(root));
+        if !rules.trim().is_empty() {
+            augmented.push(ChatMessage {
+                role: ChatRole::System,
+                content: rules,
+                tool_call_id: None,
+                tool_calls: None,
+                images: None,
+                reasoning_content: None,
+            });
+        }
+    }
     if !retrieved_hits.is_empty() {
         augmented.push(ChatMessage {
             role: ChatRole::System,
@@ -73,6 +86,7 @@ async fn stream_chat_response(
             tool_call_id: None,
             tool_calls: None,
             images: None,
+            reasoning_content: None,
         });
     }
     augmented.extend(params.messages.clone());
@@ -93,14 +107,7 @@ async fn stream_chat_response(
     }
 
     match result {
-        Ok(()) => emit_chunk(
-            &tx,
-            &params.session_id,
-            &params.request_id,
-            String::new(),
-            true,
-            None,
-        ),
+        Ok(()) => emit_done(&tx, &params, None, format_sources(&retrieved_hits)),
         Err(err) => {
             error!("LLM streaming error: {err:#}");
             emit_chunk(
@@ -189,25 +196,44 @@ async fn stream_mock_reply(
             _ = tokio::time::sleep(std::time::Duration::from_millis(20)) => {}
         }
     }
-    emit_chunk(
-        tx,
-        &params.session_id,
-        &params.request_id,
-        String::new(),
-        true,
-        None,
-    );
+    emit_done(tx, params, None, format_sources(hits));
+}
+
+fn format_sources(hits: &[tnexus_protocol::SearchHit]) -> Option<Vec<String>> {
+    if hits.is_empty() {
+        return None;
+    }
+    Some(
+        hits.iter()
+            .map(|h| {
+                format!(
+                    "{}:{}-{}",
+                    h.chunk.file_path, h.chunk.start_line, h.chunk.end_line
+                )
+            })
+            .collect(),
+    )
 }
 
 fn emit_cancelled_chunk(tx: &Outbox, params: &ChatSendParams) {
-    emit_chunk(
-        tx,
-        &params.session_id,
-        &params.request_id,
-        String::new(),
-        true,
-        Some("Cancelled".to_string()),
-    );
+    emit_done(tx, params, Some("Cancelled".to_string()), None);
+}
+
+fn emit_done(
+    tx: &Outbox,
+    params: &ChatSendParams,
+    error: Option<String>,
+    sources: Option<Vec<String>>,
+) {
+    let event = ChatChunkEvent {
+        session_id: params.session_id.clone(),
+        request_id: params.request_id.clone(),
+        delta: String::new(),
+        done: true,
+        error,
+        sources,
+    };
+    send_notification(tx, "chat/chunk", &event);
 }
 
 fn emit_chunk(
@@ -224,6 +250,7 @@ fn emit_chunk(
         delta,
         done,
         error,
+        sources: None,
     };
     send_notification(tx, "chat/chunk", &event);
 }

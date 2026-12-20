@@ -27,6 +27,8 @@ pub struct McpServerConfig {
     pub headers: HashMap<String, String>,
     #[serde(default)]
     pub disabled: bool,
+    #[serde(default, rename = "disabledTools")]
+    pub disabled_tools: Vec<String>,
 }
 
 /// Loads global `~/.t-nexus/mcp.json` and merges optional `<workspace>/.t-nexus/mcp.json`.
@@ -51,6 +53,13 @@ pub fn load_mcp_config(workspace_root: &Path) -> Result<Option<McpConfig>> {
         found = true;
     }
 
+    let cursor_path = workspace_root.join(".cursor/mcp.json");
+    if cursor_path.exists() {
+        let cfg = parse_mcp_file(&cursor_path)?;
+        merged.mcp_servers.extend(cfg.mcp_servers);
+        found = true;
+    }
+
     Ok(if found { Some(merged) } else { None })
 }
 
@@ -64,14 +73,23 @@ fn parse_mcp_file(path: &Path) -> Result<McpConfig> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    static HOME_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn returns_none_when_mcp_config_missing() {
+        let _guard = HOME_LOCK.lock().expect("home lock");
         let dir = std::env::temp_dir().join("tnexus-mcp-missing-test");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp dir");
+        let previous = std::env::var("HOME").ok();
+        std::env::set_var("HOME", &dir);
 
         let loaded = load_mcp_config(&dir).expect("load should succeed");
+        if let Some(home) = previous {
+            std::env::set_var("HOME", home);
+        }
         assert!(loaded.is_none());
 
         let _ = fs::remove_dir_all(&dir);
@@ -79,6 +97,7 @@ mod tests {
 
     #[test]
     fn parses_valid_mcp_config_json() {
+        let _guard = HOME_LOCK.lock().expect("home lock");
         let dir = std::env::temp_dir().join("tnexus-mcp-valid-test");
         let _ = fs::remove_dir_all(&dir);
         let cfg_dir = dir.join(".t-nexus");

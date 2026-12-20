@@ -1,0 +1,134 @@
+import React, { useEffect, useState } from 'react';
+import { formatDuration } from '../formatDuration';
+import { useT } from '../i18n';
+import { ChatMessage } from '../types';
+
+type TaskPhase = 'approval' | 'question' | 'tool' | 'thinking' | 'generating' | 'waiting';
+
+const STALE_AFTER_MS = 30_000;
+
+export const TaskStatus: React.FC<{ message: ChatMessage }> = ({ message }) => {
+  const t = useT();
+  const streaming = Boolean(message.streaming);
+  const now = useTick(streaming);
+  const startedAt = message.startedAt ?? message.reasoningStartedAt ?? message.lastActivityAt;
+
+  if (!streaming) {
+    const durationMs = finalDuration(message);
+    const text = formatDuration(durationMs);
+    if (!text) {
+      return null;
+    }
+    const breakdown = breakdownTitle(message, t);
+    return (
+      <div className="tnexus-task-status done">
+        <span className="tnexus-task-meta" title={breakdown}>
+          {t('taskTotal')} {text}
+        </span>
+      </div>
+    );
+  }
+
+  const phase = resolvePhase(message);
+  const phaseLabel = t(PHASE_KEYS[phase]);
+  const elapsed = formatDuration(startedAt ? Math.max(0, now - startedAt) : undefined);
+  const stale =
+    phase !== 'approval' &&
+    phase !== 'question' &&
+    Boolean(message.lastActivityAt) &&
+    now - (message.lastActivityAt ?? now) >= STALE_AFTER_MS;
+  return (
+    <div className="tnexus-live-wait tnexus-task-status live" role="status" aria-live="polite">
+      <span className="tnexus-wave-dots" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+      <span className="tnexus-thinking-shimmer">{phaseLabel}</span>
+      {elapsed && <span className="tnexus-wait-secs">{elapsed}</span>}
+      {stale && <span className="tnexus-task-stalled">{t('taskStalled')}</span>}
+    </div>
+  );
+};
+
+function useTick(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) {
+      setNow(Date.now());
+      return;
+    }
+    const id = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
+}
+
+const PHASE_KEYS: Record<
+  TaskPhase,
+  'taskWaiting' | 'taskThinking' | 'taskGenerating' | 'taskTool' | 'taskApproval' | 'taskQuestion'
+> = {
+  approval: 'taskApproval',
+  question: 'taskQuestion',
+  tool: 'taskTool',
+  thinking: 'taskThinking',
+  generating: 'taskGenerating',
+  waiting: 'taskWaiting',
+};
+
+function resolvePhase(message: ChatMessage): TaskPhase {
+  if ((message.approvals || []).some((a) => !a.decision)) {
+    return 'approval';
+  }
+  if ((message.questions || []).some((q) => !q.answer)) {
+    return 'question';
+  }
+  if ((message.tools || []).some((tool) => tool.success === undefined)) {
+    return 'tool';
+  }
+  const blocks = message.blocks || [];
+  const last = blocks[blocks.length - 1];
+  if (
+    (last?.kind === 'thinking' && !last.endedAt) ||
+    (message.reasoning && !message.reasoningEndedAt)
+  ) {
+    return 'thinking';
+  }
+  if (message.content || message.reasoning || blocks.length > 0) {
+    return 'generating';
+  }
+  return 'waiting';
+}
+
+function finalDuration(message: ChatMessage): number | undefined {
+  if (message.durationMs !== undefined) {
+    return message.durationMs;
+  }
+  const startedAt = message.startedAt ?? message.reasoningStartedAt;
+  if (startedAt && message.finishedAt) {
+    return Math.max(0, message.finishedAt - startedAt);
+  }
+  return undefined;
+}
+
+function breakdownTitle(message: ChatMessage, t: ReturnType<typeof useT>): string {
+  const thinkingMs = (message.blocks || [])
+    .filter((b) => b.kind === 'thinking' && b.endedAt)
+    .reduce(
+      (sum, b) => sum + (b.kind === 'thinking' ? Math.max(0, (b.endedAt ?? 0) - b.startedAt) : 0),
+      0
+    );
+  const toolMs = (message.tools || [])
+    .filter((tool) => tool.startedAt && tool.endedAt)
+    .reduce((sum, tool) => sum + Math.max(0, (tool.endedAt ?? 0) - (tool.startedAt ?? 0)), 0);
+  const parts: string[] = [];
+  const think = formatDuration(thinkingMs);
+  const tools = formatDuration(toolMs);
+  if (think && thinkingMs > 0) {
+    parts.push(t('taskThinkPart').replace('{d}', think));
+  }
+  if (tools && toolMs > 0) {
+    parts.push(t('taskToolPart').replace('{d}', tools));
+  }
+  return parts.join(' · ');
+}

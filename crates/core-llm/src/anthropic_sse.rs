@@ -29,7 +29,13 @@ where
     loop {
         let next_chunk = tokio::select! {
             _ = cancel.cancelled() => return Ok((state.content, Vec::new())),
-            item = stream.next() => item,
+            item = tokio::time::timeout(crate::STREAM_IDLE_TIMEOUT, stream.next()) => match item {
+                Ok(item) => item,
+                Err(_) => anyhow::bail!(
+                    "Anthropic stream timed out after {}s without data",
+                    crate::STREAM_IDLE_TIMEOUT.as_secs()
+                ),
+            },
         };
         let Some(chunk_res) = next_chunk else {
             break;

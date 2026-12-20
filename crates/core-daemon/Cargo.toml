@@ -10,6 +10,7 @@ tnexus-llm = { path = "../core-llm" }
 tnexus-index = { path = "../core-index" }
 tnexus-agent = { path = "../core-agent" }
 tnexus-checkpoint = { path = "../core-checkpoint" }
+tnexus-edit = { path = "../core-edit" }
 tokio.workspace = true
 tokio-util.workspace = true
 serde.workspace = true

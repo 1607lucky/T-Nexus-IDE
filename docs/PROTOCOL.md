@@ -1,6 +1,8 @@
 # T-Nexus IDE JSON-RPC 2.0 Protocol
 
 Transport: **Newline-delimited JSON (NDJSON)** over `stdin` / `stdout` of `tnexus-daemon`.
+When `TNEXUS_RPC_TCP=1`, the same NDJSON frames are spoken on a localhost TCP socket. The daemon binds `127.0.0.1:0` and writes the chosen port to `TNEXUS_RPC_PORT_FILE` (default `~/.t-nexus/daemon.port`) so the IDE can reconnect after a window reload. TCP mode does not write RPC frames to stdout.
+The standalone web host (`tnexus-web`) uses this TCP transport and a separate port file `~/.t-nexus/web-daemon.port`. Browser workspace APIs (`GET /api/workspace`, `POST /api/workspace/open|create|close`, `POST /api/file/open`, `/api/fs/*`, `/api/host`) are host HTTP/WS endpoints, not daemon JSON-RPC methods.
 All logs from `tnexus-daemon` MUST go to `stderr`.
 
 Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
@@ -9,28 +11,60 @@ Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
 
 ## Requests (Client -> Daemon)
 
-| Method | Params | Result | Notes |
-| :--- | :--- | :--- | :--- |
-| `system/health` | `{}` | `HealthStatus` | Verifies daemon liveness & version |
-| `index/build` | `IndexBuildParams` | `IndexStats` | Incremental `blake3` + Tantivy index update |
-| `index/search` | `IndexSearchParams` | `IndexSearchResult` | BM25 search across symbol, path, content |
-| `chat/send` | `ChatSendParams` | `{ accepted, request_id }` | Streams deltas via `chat/chunk` notifications |
-| `agent/run` | `AgentRunParams` | `{ accepted, request_id }` | Streams lifecycle via `agent/event` notifications (`plan_only`, `debug_mode`, `auto_run`) |
-| `agent/approve` | `AgentApprovalParams` | `AgentApprovalResult` | Resolves a pending command approval request by `approval_id` |
-| `agent/diagnostics` | `AgentDiagnosticsParams` | `AgentDiagnosticsResult` | Returns post-edit LSP diagnostics for a pending `diagnostics_requested` event |
-| `mcp/status` | `McpStatusParams` | `McpStatusResult` | Probes configured stdio & HTTP/SSE MCP servers and reports live connectivity + tool counts |
-| `request/cancel` | `RequestCancelParams` | `RequestCancelResult` | Cancels an active `chat/send` or `agent/run` request by `request_id` |
-| `checkpoint/list` | `CheckpointListParams` | `CheckpointSummary[]` | Lists shadow snapshots newest-first |
-| `checkpoint/restore` | `CheckpointRestoreParams` | `{ checkpoint_id, restored_files }` | Restores files to pre-edit state |
-| `checkpoint/original` | `CheckpointOriginalParams` | `CheckpointOriginalResult` | Returns pre-edit snapshot content for native Diff review |
-| `edit/inline` | `InlineEditParams` | `InlineEditResult` | Cmd+K selection rewrite |
-| `completion/inline` | `InlineCompletionParams` | `InlineCompletionResult` | Tab ghost-text FIM completion |
+| Method                | Params                             | Result                              | Notes                                                                                                                                                                                                                                               |
+| :-------------------- | :--------------------------------- | :---------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `system/health`       | `{}`                               | `HealthStatus`                      | Verifies daemon liveness & version                                                                                                                                                                                                                  |
+| `index/build`         | `IndexBuildParams`                 | `IndexStats`                        | Incremental `blake3` + Tantivy index update                                                                                                                                                                                                         |
+| `index/search`        | `IndexSearchParams`                | `IndexSearchResult`                 | BM25 search across symbol, path, content                                                                                                                                                                                                            |
+| `chat/send`           | `ChatSendParams`                   | `{ accepted, request_id }`          | Streams deltas via `chat/chunk`; injects workspace rules                                                                                                                                                                                            |
+| `chat/compact`        | `ChatCompactParams`                | `ChatCompactResult`                 | Model-written conversation summary                                                                                                                                                                                                                  |
+| `agent/run`           | `AgentRunParams`                   | `{ accepted, request_id }`          | Streams lifecycle via `agent/event`. Defaults: `max_steps=200`, `auto_run=false`. Supports `permission_mode` (`ask`/`auto`/`always`), `ask_only`, `plan_only`, `debug_mode`, `manual_mode`, `custom_prompt`, `pinned_skill`, `allow_commands`, `deny_commands`, `privacy_mode`. Agent mode includes intrinsic coordinator delegation (`delegate_subagent`, parallel workers up to 4) |
+| `agent/steer`         | `AgentSteerParams`                 | `AgentSteerResult`                  | Injects a follow-up at the next tool boundary                                                                                                                                                                                                       |
+| `agent/answer`        | `AgentAnswerParams`                | `AgentAnswerResult`                 | Resolves a pending `question_required` event                                                                                                                                                                                                        |
+| `agent/approve`       | `AgentApprovalParams`              | `AgentApprovalResult`               | Resolves a pending command/write/MCP approval by `approval_id` (optional `reason` when rejecting)                                                                                                                                                   |
+| `agent/diagnostics`   | `AgentDiagnosticsParams`           | `AgentDiagnosticsResult`            | Returns post-edit LSP diagnostics for a pending `diagnostics_requested` event                                                                                                                                                                       |
+| `editor/syncBuffers`  | `{ files: { [relPath]: string } }` | `{ ok: true }`                      | Pushes unsaved editor buffers for `read_file`                                                                                                                                                                                                       |
+| `edit/apply`          | `EditApplyParams`                  | `EditApplyResult`                   | Fast Apply a chat snippet into a target file with checkpoint                                                                                                                                                                                        |
+| `llm/probe`           | `LlmProbeParams`                   | `LlmProbeResult`                    | Connectivity test against the configured provider                                                                                                                                                                                                   |
+| `mcp/status`          | `McpStatusParams`                  | `McpStatusResult`                   | Probes configured stdio & HTTP/SSE MCP servers                                                                                                                                                                                                      |
+| `request/cancel`      | `RequestCancelParams`              | `RequestCancelResult`               | Cancels an active `chat/send` or `agent/run` request by `request_id`                                                                                                                                                                                |
+| `checkpoint/list`     | `CheckpointListParams`             | `CheckpointSummary[]`               | Lists shadow snapshots newest-first                                                                                                                                                                                                                 |
+| `checkpoint/restore`  | `CheckpointRestoreParams`          | `{ checkpoint_id, restored_files }` | Restores files to pre-edit state                                                                                                                                                                                                                    |
+| `checkpoint/original` | `CheckpointOriginalParams`         | `CheckpointOriginalResult`          | Returns pre-edit snapshot content for native Diff review                                                                                                                                                                                            |
+| `edit/inline`         | `InlineEditParams`                 | `InlineEditResult`                  | Palette/legacy selection rewrite. Default `Cmd+K` now adds the selection to Agent chat. Optional `request_id` streams `edit/inline_chunk` and supports `request/cancel`                                                                             |
+| `completion/inline`   | `InlineCompletionParams`           | `InlineCompletionResult`            | Tab ghost-text FIM completion; `replace_to_eol` asks the editor to replace the rest of the current line                                                                                                                                             |
+| `agent/commandResult` | `AgentCommandResultParams`         | `AgentCommandResult`                | Host reply for `command_execute_requested`                                                                                                                                                                                                          |
+| `agent/browserResult` | `AgentBrowserResultParams`         | `AgentBrowserResult`                | Host reply for `browser_action_requested`                                                                                                                                                                                                           |
+| `memory/extract`      | `MemoryExtractParams`              | `MemoryExtractResult`               | Model-extracted durable facts from recent chat                                                                                                                                                                                                      |
+| `jobs/list`           | `{}`                               | `{ jobs: JobSummary[] }`            | Lists background shell processes started via `run_background` with live output and exit status                                                                                                                                                      |
+| `jobs/kill`           | `{ job_id }`                       | `{ jobs: JobSummary[] }`            | Terminates a running background process                                                                                                                                                                                                             |
+| `jobs/stdin`          | `{ job_id, input }`                | `{ ok, message }`                   | Sends stdin input to a running background process                                                                                                                                                                                                   |
+
+### `LlmConfig` extra fields
+
+`temperature`, `max_tokens`, `max_mode`, `reasoning_effort` are optional.
+
+Chat 最终 `chat/chunk` 可带 `sources: string[]`（`file:start-end`）。
+
+### `AgentRunParams` defaults
+
+| Field                                                                    | Default                                                                     |
+| :----------------------------------------------------------------------- | :-------------------------------------------------------------------------- |
+| `max_steps`                                                              | `200` (clamped to `1..=2000`)                                               |
+| `auto_run`                                                               | `false`                                                                     |
+| `permission_mode`                                                        | `null` (falls back to `auto_run`; supports `"ask"` / `"auto"` / `"always"`) |
+| `ask_only` / `plan_only` / `debug_mode` / `manual_mode` / `privacy_mode` | `false`                                                                     |
 
 ---
 
 ## Notifications (Daemon -> Client)
 
-| Method | Payload | Description |
-| :--- | :--- | :--- |
-| `chat/chunk` | `ChatChunkEvent` | Streaming text delta (`done: true` marks completion; `error` on failure) |
-| `agent/event` | `AgentEvent` | Tagged `kind`: `tool_call`, `tool_result`, `checkpoint_created`, `command_approval_required`, `diagnostics_requested`, `reasoning_delta`, `text_delta`, `done`, `error` |
+| Method              | Payload                | Description                                                                                                                                                                                                                                                                                                                                                                                                         |
+| :------------------ | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `chat/chunk`        | `ChatChunkEvent`       | Streaming text delta (`done: true` marks completion; `error` on failure; optional `sources` lists retrieved `file:start-end` hits)                                                                                                                                                                                                                                                                                  |
+| `edit/inline_chunk` | `InlineEditChunkEvent` | Inline-edit streaming delta; final chunk sets `done` and `replacement`                                                                                                                                                                                                                                                                                                                                              |
+| `agent/event`       | `AgentEvent`           | Tagged `kind`: `tool_call` (with `tool_call_id`), `tool_result`, `tool_output_delta`, `question_required`, `todo_updated`, `plan_ready`, `usage`, `step_limit`, `checkpoint_created`, `command_approval_required` (optional `tool_call_id`, `cwd`, `preview`, `risk_reason`), `diagnostics_requested`, `command_execute_requested`, `browser_action_requested`, `reasoning_delta`, `text_delta`, `subagent_status`, `done`, `error` |
+
+When the extension starts the daemon it sets `TNEXUS_HOST_UI=1`. Agent `run_command` then runs in the VS Code integrated terminal, and browser tools operate the IDE browser panel. Headless daemon tests omit this env and keep the PTY / `web_fetch` fallback.
+
+Chat history sent on the next turn MUST include assistant `tool_calls` and subsequent `tool` role results so the model retains the previous tool trace. Assistant messages also carry optional `reasoning_content` (serialized as `reasoning` in the webview) so reasoning models such as `deepseek-reasoner` can receive their prior chain-of-thought back during multi-turn tool calling.

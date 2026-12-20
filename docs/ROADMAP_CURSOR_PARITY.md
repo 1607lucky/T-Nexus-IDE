@@ -1,5 +1,7 @@
 # T-Nexus IDE — Full Cursor Parity Master Checklist
 
+> **验收作废声明（2026-12-19）**：本文件大量条目标为 `[x]`，与当前代码不符。持续对齐、验收、提测一律以 [`docs/CURSOR_PARITY_GAPS.md`](./CURSOR_PARITY_GAPS.md) 为准。本清单仅保留为历史迭代记录。
+
 本清单完整对标 **Cursor** 的全部核心与进阶能力，按 **11 大能力域** 拆解为可执行、可验收的工程目标。
 所有迭代均须严格遵循 `AGENTS.md`（薄 UI 壳 + 厚 Rust 核、Spec-First、单文件 ≤ 400 行、9 项质量门禁 0 errors / 0 warnings）。
 

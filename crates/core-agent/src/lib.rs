@@ -2,17 +2,36 @@
 //! automatic shadow checkpoints, and safe workspace command execution.
 
 pub mod approval;
+pub mod buffers;
 mod context_budget;
 pub mod diagnostics;
+mod history;
+mod hooks;
+pub mod host_bridge;
+mod host_tools;
+pub mod jobs;
+mod loop_guard;
 pub mod mcp;
 mod mock;
 mod prompts;
+mod questions;
 pub mod rules;
 mod runner;
+pub mod safe_cmd;
 pub mod sandbox;
+mod skills;
+mod steer;
+mod subagent_pool;
+mod todos;
 mod tool_loop;
+mod tool_parallel;
+mod tool_support;
 mod tools;
 
 pub use approval::ApprovalRegistry;
+pub use buffers::BufferStore;
 pub use diagnostics::DiagnosticsRegistry;
+pub use host_bridge::HostRegistry;
+pub use questions::QuestionRegistry;
 pub use runner::AgentRunner;
+pub use steer::SteerRegistry;

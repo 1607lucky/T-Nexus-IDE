@@ -1,6 +1,7 @@
 import type { HealthStatus, IndexBuildParams, IndexStats } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { registerCheckpointDiffProvider } from './checkpointDiff';
+import { registerHunkReview } from './hunkReview';
 import { DaemonClient } from './daemonClient';
 import { ChatViewProvider } from './chatViewProvider';
 import { generateCommitMessage, reviewWorkspaceChanges } from './gitBridge';
@@ -15,18 +16,37 @@ import { registerTerminalAi } from './terminalAi';
 import { getLastFailedTerminalCommand, registerTerminalHistoryTracker } from './terminalHistory';
 import { registerWelcomeAndUpdates } from './welcomePanel';
 import { registerWorktreeCommands } from './worktreeManager';
+import { initSecretStorage } from './config';
+import { setPastChatByIdLoader, setPastChatLoader } from './contextBridge';
+import { setPastChatMentions } from './mentionsQuery';
+import { registerChatKeys } from './chatKeys';
+import { registerAgentsAndReviews } from './agentsWindow';
+import { registerEditorAi, registerIndexWatchers } from './editorAi';
+import { registerEditorExtras } from './editorExtras';
+import { registerHostBridge } from './hostBridge';
+import { registerMcpOauth } from './mcpOauth';
+import { watchCliPrompt } from './cliPrompt';
+import { registerLocalProduct, rememberBackgroundRun, resumeBackgroundRun } from './localProduct';
+import { readLastAgentDone } from './daemonSocket';
 
 let daemonClient: DaemonClient | undefined;
+let agentBusy = false;
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('T-Nexus IDE');
   daemonClient = new DaemonClient(context.extensionPath, output);
   daemonClient.start();
+  void initSecretStorage(context.secrets);
   initSettingsPanel(daemonClient);
   registerCheckpointDiffProvider(context, daemonClient);
+  registerHunkReview(context, daemonClient);
 
   const sessions = new SessionStore(context.workspaceState);
+  setPastChatLoader(() => sessions.recentPreview());
+  setPastChatByIdLoader((id) => sessions.previewById(id));
+  setPastChatMentions(() => sessions.mentionIds());
   const chatProvider = new ChatViewProvider(context.extensionUri, daemonClient, sessions);
+  registerChatKeys(context, chatProvider);
   registerInlineEdit(context, daemonClient);
   registerInlineCompletion(context, daemonClient);
   registerNextEditFeatures(context, daemonClient);
@@ -35,6 +55,29 @@ export function activate(context: vscode.ExtensionContext): void {
   registerTerminalHistoryTracker(context);
   registerWorktreeCommands(context);
   registerWelcomeAndUpdates(context);
+  registerEditorAi(context, chatProvider);
+  registerEditorExtras(context, chatProvider);
+  registerHostBridge(context, daemonClient, chatProvider);
+  registerMcpOauth(context);
+  registerAgentsAndReviews(context, daemonClient, chatProvider, sessions);
+  registerLocalProduct(context, chatProvider, sessions);
+  chatProvider.onAgentStart = (prompt) => {
+    agentBusy = true;
+    if (daemonClient) {
+      daemonClient.keepAlive = true;
+    }
+    rememberBackgroundRun(context, prompt, true);
+  };
+  chatProvider.onAgentIdle = () => {
+    agentBusy = false;
+    if (daemonClient) {
+      daemonClient.keepAlive = false;
+    }
+    rememberBackgroundRun(context, '', false);
+  };
+  resumeBackgroundRun(context, chatProvider);
+  notifyBackgroundDone(context);
+  watchCliPrompt(context, chatProvider);
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, chatProvider),
@@ -97,6 +140,13 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   setupAutoIndexing(context, daemonClient, chatProvider, output);
+  registerIndexWatchers(context, (root) => {
+    const params: IndexBuildParams = { workspace_root: root };
+    daemonClient!
+      .request<IndexStats>('index/build', params)
+      .then((stats) => chatProvider.postIndexStats(stats))
+      .catch((err) => output.appendLine(`[T-Nexus] Watcher index skipped: ${err}`));
+  });
 }
 
 function setupAutoIndexing(
@@ -139,7 +189,20 @@ function setupAutoIndexing(
 }
 
 export function deactivate(): void {
-  daemonClient?.dispose();
+  if (daemonClient) {
+    daemonClient.keepAlive = agentBusy;
+    daemonClient.dispose();
+  }
+}
+
+function notifyBackgroundDone(context: vscode.ExtensionContext): void {
+  const done = readLastAgentDone();
+  const seen = context.globalState.get<number>('tnexus.lastAgentDoneSeen', 0);
+  if (!done?.at || done.at <= seen) {
+    return;
+  }
+  void context.globalState.update('tnexus.lastAgentDoneSeen', done.at);
+  void vscode.window.showInformationMessage('T-Nexus Agent finished in the background.');
 }
 
 async function openSettingsQuickPick(): Promise<void> {

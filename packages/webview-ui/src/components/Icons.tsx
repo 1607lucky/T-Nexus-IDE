@@ -95,3 +95,63 @@ export const TrashIcon: React.FC<IconProps> = ({ size }) => (
     <path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" />
   </Svg>
 );
+
+export const AtIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <circle cx="8" cy="8" r="2.2" />
+    <path d="M10.2 8v.6A2.4 2.4 0 108 10.4" />
+    <path d="M12.4 8a4.4 4.4 0 11-1.2-3" />
+  </Svg>
+);
+
+export const AttachIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <path d="M6.2 8.8l3.8-3.8a2.1 2.1 0 113 3L7.4 13.6a3.2 3.2 0 11-4.5-4.5l5.2-5.2" />
+  </Svg>
+);
+
+export const VoiceIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <rect x="6" y="2.5" width="4" height="7" rx="2" />
+    <path d="M4 8.2a4 4 0 008 0M8 12.2v1.8" />
+  </Svg>
+);
+
+export const CopyIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <rect x="5.5" y="5.5" width="7" height="7" rx="1.2" />
+    <path d="M3.5 10.2V4.5A1 1 0 014.5 3.5h5.7" />
+  </Svg>
+);
+
+export const ContextRing: React.FC<{ pct: number; title: string }> = ({ pct, title }) => {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const radius = 6;
+  const circ = 2 * Math.PI * radius;
+  const dash = (clamped / 100) * circ;
+  return (
+    <span className="tnexus-context-ring" title={title} aria-label={title}>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r={radius} fill="none" stroke="currentColor" strokeOpacity="0.22" />
+        <circle
+          cx="8"
+          cy="8"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeDasharray={`${dash} ${circ - dash}`}
+          strokeLinecap="round"
+          transform="rotate(-90 8 8)"
+        />
+      </svg>
+    </span>
+  );
+};
+
+export const SettingsIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <circle cx="8" cy="8" r="2" />
+    <path d="M8 2.4v1.6M8 12v1.6M2.4 8h1.6M12 8h1.6M4.1 4.1l1.1 1.1M10.8 10.8l1.1 1.1M11.9 4.1l-1.1 1.1M5.2 10.8l-1.1 1.1" />
+  </Svg>
+);

@@ -56,6 +56,28 @@ pub async fn run_workspace_command_with_input(
     timeout_secs: u64,
     cancel: CancellationToken,
 ) -> Result<CommandResult> {
+    run_workspace_command_streaming(
+        workspace_root,
+        command,
+        stdin_input,
+        timeout_secs,
+        cancel,
+        |_| {},
+    )
+    .await
+}
+
+pub async fn run_workspace_command_streaming<F>(
+    workspace_root: &Path,
+    command: &str,
+    stdin_input: Option<&str>,
+    timeout_secs: u64,
+    cancel: CancellationToken,
+    mut on_delta: F,
+) -> Result<CommandResult>
+where
+    F: FnMut(String),
+{
     if cancel.is_cancelled() {
         return Ok(cancelled_result());
     }
@@ -73,47 +95,97 @@ pub async fn run_workspace_command_with_input(
         });
     }
 
-    let stdout_task = child.stdout.take().map(spawn_pipe_reader);
-    let stderr_task = child.stderr.take().map(spawn_pipe_reader);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let stdout_task = child
+        .stdout
+        .take()
+        .map(|r| spawn_pipe_reader(r, tx.clone()));
+    let stderr_task = child
+        .stderr
+        .take()
+        .map(|r| spawn_pipe_reader(r, tx.clone()));
+    drop(tx);
 
-    let dur = Duration::from_secs(timeout_secs.clamp(1, 300));
-    tokio::select! {
-        _ = cancel.cancelled() => {
-            terminate_child(&mut child, stdout_task, stderr_task).await;
-            Ok(cancelled_result())
+    let deadline = tokio::time::sleep(Duration::from_secs(timeout_secs.clamp(1, 300)));
+    tokio::pin!(deadline);
+
+    let exit_code = loop {
+        tokio::select! {
+            _ = cancel.cancelled() => {
+                terminate_child(&mut child, stdout_task, stderr_task).await;
+                return Ok(cancelled_result());
+            }
+            _ = &mut deadline => {
+                terminate_child(&mut child, stdout_task, stderr_task).await;
+                return Ok(CommandResult {
+                    exit_code: -1,
+                    output: format!("Command timed out after {}s", timeout_secs.clamp(1, 300)),
+                    timed_out: true,
+                    cancelled: false,
+                    detected_ports: Vec::new(),
+                });
+            }
+            Some(delta) = rx.recv() => {
+                on_delta(delta);
+            }
+            status_res = child.wait() => {
+                let status = status_res
+                    .with_context(|| format!("Failed while waiting for command: {command}"))?;
+                break status.code().unwrap_or(-1);
+            }
         }
-        _ = tokio::time::sleep(dur) => {
-            terminate_child(&mut child, stdout_task, stderr_task).await;
-            Ok(CommandResult {
-                exit_code: -1,
-                output: format!("Command timed out after {}s", dur.as_secs()),
-                timed_out: true,
-                cancelled: false,
-                detected_ports: Vec::new(),
-            })
-        }
-        status_res = child.wait() => {
-            let status = status_res
-                .with_context(|| format!("Failed while waiting for command: {command}"))?;
-            let stdout = collect_pipe(stdout_task).await;
-            let stderr = collect_pipe(stderr_task).await;
-            let clean = format_output(&stdout, &stderr);
-            let detected_ports = ansi::detect_listening_ports(&clean);
-            Ok(CommandResult {
-                exit_code: status.code().unwrap_or(-1),
-                output: clean,
-                timed_out: false,
-                cancelled: false,
-                detected_ports,
-            })
-        }
+    };
+    while let Ok(delta) = rx.try_recv() {
+        on_delta(delta);
     }
+    let stdout = collect_pipe(stdout_task).await;
+    let stderr = collect_pipe(stderr_task).await;
+    let clean = format_output(&stdout, &stderr);
+    let detected_ports = ansi::detect_listening_ports(&clean);
+    Ok(CommandResult {
+        exit_code,
+        output: clean,
+        timed_out: false,
+        cancelled: false,
+        detected_ports,
+    })
 }
 
 fn build_shell_command(workspace_root: &Path, command: &str, with_stdin: bool) -> Command {
-    let mut cmd = if cfg!(target_os = "windows") {
+    let sandbox = std::env::var("TNEXUS_SANDBOX").ok().as_deref() == Some("1");
+    let mut cmd = if sandbox && cfg!(target_os = "macos") {
+        let mut c = Command::new("sandbox-exec");
+        c.args([
+            "-p",
+            "(version 1)(allow default)(deny network*)",
+            "sh",
+            "-c",
+            command,
+        ]);
+        c
+    } else if sandbox && cfg!(target_os = "linux") && Path::new("/usr/bin/unshare").exists() {
+        let mut c = Command::new("unshare");
+        c.args(["--net", "--", "sh", "-c", command]);
+        c
+    } else if cfg!(target_os = "windows") {
         let mut c = Command::new("cmd");
         c.args(["/C", command]);
+        if sandbox {
+            c.env("HTTP_PROXY", "http://127.0.0.1:9");
+            c.env("HTTPS_PROXY", "http://127.0.0.1:9");
+            c.env("ALL_PROXY", "http://127.0.0.1:9");
+            c.env("http_proxy", "http://127.0.0.1:9");
+            c.env("https_proxy", "http://127.0.0.1:9");
+            c.env("all_proxy", "http://127.0.0.1:9");
+            c.env("FTP_PROXY", "http://127.0.0.1:9");
+            c.env("NO_PROXY", "");
+            c.env("no_proxy", "");
+            c.env("npm_config_proxy", "http://127.0.0.1:9");
+            c.env("npm_config_https_proxy", "http://127.0.0.1:9");
+            c.env("PIP_PROXY", "http://127.0.0.1:9");
+            c.env("FTP_PROXY", "http://127.0.0.1:9");
+            c.env("SOCKS_PROXY", "http://127.0.0.1:9");
+        }
         c
     } else {
         let mut c = Command::new("sh");
@@ -133,14 +205,29 @@ fn build_shell_command(workspace_root: &Path, command: &str, with_stdin: bool) -
     cmd
 }
 
-fn spawn_pipe_reader<R>(mut reader: R) -> JoinHandle<Vec<u8>>
+fn spawn_pipe_reader<R>(
+    mut reader: R,
+    tx: tokio::sync::mpsc::UnboundedSender<String>,
+) -> JoinHandle<Vec<u8>>
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
-        let mut buf = Vec::new();
-        let _ = reader.read_to_end(&mut buf).await;
-        buf
+        let mut all = Vec::new();
+        let mut chunk = [0u8; 2048];
+        loop {
+            match reader.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    all.extend_from_slice(&chunk[..n]);
+                    let text = ansi::strip_ansi_codes(&String::from_utf8_lossy(&chunk[..n]));
+                    if !text.is_empty() {
+                        let _ = tx.send(text);
+                    }
+                }
+            }
+        }
+        all
     })
 }
 

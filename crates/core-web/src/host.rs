@@ -1,0 +1,323 @@
+use std::sync::Arc;
+
+use anyhow::Result;
+use serde_json::{json, Value};
+use tokio::sync::{broadcast, Mutex};
+
+use crate::context;
+use crate::daemon::DaemonClient;
+use crate::files;
+use crate::host_sessions;
+use crate::sessions;
+use crate::settings::{add_allow_command, llm_config, load_settings};
+use crate::workspace::WorkspaceState;
+
+#[derive(Default, Clone)]
+pub struct RuntimeOpts {
+    pub max_mode: Option<bool>,
+    pub reasoning_effort: Option<String>,
+}
+
+pub struct HostState {
+    pub workspace: Mutex<WorkspaceState>,
+    pub daemon: Mutex<Option<Arc<DaemonClient>>>,
+    pub runtime: Mutex<RuntimeOpts>,
+    pub events: broadcast::Sender<Value>,
+}
+
+impl HostState {
+    pub fn new(workspace: WorkspaceState) -> Self {
+        let (events, _) = broadcast::channel(2048);
+        Self {
+            workspace: Mutex::new(workspace),
+            daemon: Mutex::new(None),
+            runtime: Mutex::new(RuntimeOpts::default()),
+            events,
+        }
+    }
+
+    pub async fn daemon(&self) -> Result<Arc<DaemonClient>> {
+        let mut slot = self.daemon.lock().await;
+        if let Some(client) = slot.as_ref() {
+            return Ok(Arc::clone(client));
+        }
+        let client = DaemonClient::connect().await?;
+        *slot = Some(Arc::clone(&client));
+        Ok(client)
+    }
+}
+
+pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Value>> {
+    let kind = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let payload = msg.get("payload").cloned().unwrap_or(Value::Null);
+    match kind {
+        "sessions/list" => Ok(vec![json!({
+            "type": "sessions/listResult",
+            "payload": { "sessions": sessions::list_summaries() }
+        })]),
+        "sessions/save" => host_sessions::save_session(payload).await,
+        "sessions/load" => Ok(host_sessions::load_session(&payload)),
+        "sessions/delete" => host_sessions::delete_session(&payload).await,
+        "sessions/rename" | "sessions/pin" => host_sessions::mutate_session(kind, &payload).await,
+        "tabs/load" => Ok(vec![
+            json!({ "type": "tabs/restored", "payload": sessions::load_tabs() }),
+        ]),
+        "tabs/save" => host_sessions::save_tabs(payload).await,
+        "config/getModels" => Ok(vec![context::models_message()]),
+        "config/setModel" => context::set_model(&payload),
+        "config/setPermissionMode" => context::set_permission_mode(&payload),
+        "config/allowCommand" => {
+            if let Some(cmd) = payload.get("command").and_then(|v| v.as_str()) {
+                add_allow_command(cmd)?;
+            }
+            Ok(vec![])
+        }
+        "config/runtime" => update_runtime(state, &payload).await,
+        "checkpoint/keep" => Ok(vec![]),
+        "commands/list" => {
+            let ws = state.workspace.lock().await.clone();
+            Ok(vec![crate::skills_cmd::slash_commands(&ws)])
+        }
+        "context/listFiles" => list_files(state, &payload).await,
+        "index/build" => index_build(state).await,
+        "agent/run" => run_agent(state, payload).await,
+        "chat/send" => send_chat(state, payload).await,
+        "request/cancel" => {
+            daemon_passthrough(state, "request/cancel", cancel_params(&payload)).await
+        }
+        "agent/approve" | "agent/steer" | "agent/answer" => {
+            handle_agent_control(state, kind, &payload).await
+        }
+        "checkpoint/restore" => restore_checkpoint(state, &payload).await,
+        "checkpoint/diff" => context::diff_checkpoint(state, &payload).await,
+        "editor/openFile" => open_editor_file(state, &payload).await,
+        "editor/readImage" => context::read_workspace_image(state, &payload).await,
+        "editor/openExternal" => Ok(vec![json!({
+            "type": "ui/openExternal",
+            "payload": { "url": payload.get("url") }
+        })]),
+        "editor/applyCode" | "terminal/runCode" => Ok(vec![]),
+        "settings/openTnexus" => Ok(vec![json!({ "type": "ui/openSettings", "payload": {} })]),
+        "review/findIssues" => Ok(vec![json!({
+            "type": "ui/resumePrompt",
+            "payload": { "text": "请审查本次会话中修改过的所有文件，排查潜在 Bug、边界条件和遗漏的测试。" }
+        })]),
+        "chat/compact" => context::compact_chat(state, &payload).await,
+        _ => Ok(vec![]),
+    }
+}
+
+async fn update_runtime(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
+    let mut rt = state.runtime.lock().await;
+    rt.max_mode = payload.get("maxMode").and_then(|v| v.as_bool());
+    rt.reasoning_effort = payload
+        .get("reasoning")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    Ok(vec![])
+}
+
+async fn list_files(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
+    let query = payload
+        .get("query")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let workspace = context::resolve_payload_workspace(state, payload).await;
+    let files =
+        tokio::task::spawn_blocking(move || context::collect_workspace_files(&workspace, &query))
+            .await
+            .unwrap_or_default();
+    Ok(vec![json!({
+        "type": "context/filesResult",
+        "payload": { "files": files }
+    })])
+}
+
+async fn index_build(state: &HostState) -> Result<Vec<Value>> {
+    let workspace = state.workspace.lock().await.clone();
+    let Some(root) = workspace.primary.clone() else {
+        return Ok(vec![json!({
+            "type": "index/status",
+            "payload": { "error": "No workspace folder open" }
+        })]);
+    };
+    let daemon = state.daemon().await?;
+    match daemon
+        .request("index/build", json!({ "workspace_root": root }))
+        .await
+    {
+        Ok(stats) => Ok(vec![json!({ "type": "index/status", "payload": stats })]),
+        Err(err) => Ok(vec![json!({
+            "type": "index/status",
+            "payload": { "error": err.to_string() }
+        })]),
+    }
+}
+
+async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
+    let target_path = payload
+        .get("targetPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let settings = load_settings();
+    let rt = state.runtime.lock().await.clone();
+    let mut cfg = llm_config(&settings);
+    cfg.max_mode = rt.max_mode;
+    cfg.reasoning_effort = rt.reasoning_effort;
+
+    let Some(target) = target_path else {
+        // Unbound session: strictly forbid filesystem/shell tool access; run pure text chat only.
+        let clean_messages = context::prepare_unbound_messages(
+            payload.get("messages").cloned().unwrap_or(json!([])),
+        );
+        let params = json!({
+            "session_id": payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or(""),
+            "request_id": payload.get("requestId").and_then(|v| v.as_str()).unwrap_or(""),
+            "messages": clean_messages,
+            "config": cfg,
+            "workspace_root": Value::Null,
+            "use_codebase_context": false
+        });
+        return daemon_passthrough(state, "chat/send", params).await;
+    };
+
+    let workspace = crate::workspace::open_workspace(std::path::Path::new(target))?;
+    let Some(root) = workspace.primary.clone() else {
+        return Ok(vec![chat_error(
+            "未绑定有效项目或工作空间，已拒绝访问本地路径",
+        )]);
+    };
+    let messages = context::inject_attachments(
+        &workspace,
+        payload.get("messages").cloned().unwrap_or(json!([])),
+        payload.get("attachments"),
+    );
+    let params = json!({
+        "session_id": payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or(""),
+        "request_id": payload.get("requestId").and_then(|v| v.as_str()).unwrap_or(""),
+        "workspace_root": root,
+        "workspace_roots": workspace.roots,
+        "messages": messages,
+        "config": cfg,
+        "plan_only": payload.get("planOnly").and_then(|v| v.as_bool()).unwrap_or(false),
+        "debug_mode": payload.get("debugMode").and_then(|v| v.as_bool()).unwrap_or(false),
+        "ask_only": payload.get("askOnly").and_then(|v| v.as_bool()).unwrap_or(false),
+        "manual_mode": payload.get("manualMode").and_then(|v| v.as_bool()).unwrap_or(false),
+        "auto_run": payload.get("autoRun").and_then(|v| v.as_bool()).unwrap_or(false),
+        "permission_mode": settings.permission_mode,
+        "allow_commands": settings.allow_commands,
+        "deny_commands": settings.deny_commands,
+        "custom_prompt": payload.get("customPrompt"),
+        "pinned_skill": payload.get("pinnedSkill"),
+        "privacy_mode": !settings.allow_network
+    });
+    daemon_passthrough(state, "agent/run", params).await
+}
+
+async fn send_chat(state: &HostState, payload: Value) -> Result<Vec<Value>> {
+    let target_path = payload
+        .get("targetPath")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let root = target_path
+        .and_then(|p| crate::workspace::open_workspace(std::path::Path::new(p)).ok())
+        .and_then(|ws| ws.primary);
+    let use_ctx = root.is_some()
+        && payload
+            .get("useCodebaseContext")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    let settings = load_settings();
+    let params = json!({
+        "session_id": payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or(""),
+        "request_id": payload.get("requestId").and_then(|v| v.as_str()).unwrap_or(""),
+        "messages": payload.get("messages").cloned().unwrap_or(json!([])),
+        "config": llm_config(&settings),
+        "workspace_root": root,
+        "use_codebase_context": use_ctx
+    });
+    daemon_passthrough(state, "chat/send", params).await
+}
+
+async fn restore_checkpoint(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
+    let workspace = context::resolve_payload_workspace(state, payload).await;
+    let Some(root) = workspace.primary else {
+        return Ok(vec![]);
+    };
+    daemon_passthrough(
+        state,
+        "checkpoint/restore",
+        json!({
+            "workspace_root": root,
+            "checkpoint_id": payload.get("checkpointId")
+        }),
+    )
+    .await
+}
+
+async fn open_editor_file(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
+    let path = payload
+        .get("filePath")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let workspace = state.workspace.lock().await.clone();
+    let abs = files::resolve_in_workspace(&workspace, path)
+        .or_else(|_| crate::paths::canonicalize_existing(std::path::Path::new(path)))?;
+    let line = payload.get("startLine").and_then(|v| v.as_u64());
+    let editor = load_settings().external_editor;
+    let target = match line {
+        Some(n) if editor == "cursor" || editor == "code" => format!("{}:{n}", abs.display()),
+        _ => abs.display().to_string(),
+    };
+    let mut cmd = std::process::Command::new(&editor);
+    if editor == "cursor" || editor == "code" {
+        cmd.arg("-g");
+    }
+    let _ = cmd.arg(&target).spawn();
+    Ok(vec![])
+}
+
+async fn handle_agent_control(
+    state: &HostState,
+    kind: &str,
+    payload: &Value,
+) -> Result<Vec<Value>> {
+    let params = match kind {
+        "agent/approve" => json!({
+            "approval_id": payload.get("approvalId"),
+            "approved": payload.get("approved").and_then(|v| v.as_bool()).unwrap_or(false),
+            "reason": payload.get("reason")
+        }),
+        "agent/steer" => json!({
+            "request_id": payload.get("requestId"),
+            "message": payload.get("message")
+        }),
+        _ => json!({
+            "question_id": payload.get("questionId"),
+            "answer": payload.get("answer").and_then(|v| v.as_str()).unwrap_or("")
+        }),
+    };
+    daemon_passthrough(state, kind, params).await
+}
+
+async fn daemon_passthrough(state: &HostState, method: &str, params: Value) -> Result<Vec<Value>> {
+    let daemon = state.daemon().await?;
+    daemon.request(method, params).await?;
+    Ok(vec![])
+}
+
+fn cancel_params(payload: &Value) -> Value {
+    json!({ "request_id": payload.get("requestId") })
+}
+
+fn chat_error(message: &str) -> Value {
+    json!({
+        "type": "agent/event",
+        "payload": { "event": { "kind": "error", "message": message } }
+    })
+}

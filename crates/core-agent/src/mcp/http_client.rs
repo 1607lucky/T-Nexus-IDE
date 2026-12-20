@@ -94,6 +94,28 @@ impl HttpMcpClient {
         Ok(extract_text_content(&result))
     }
 
+    pub async fn read_resource(&mut self, uri: &str, cancel: &CancellationToken) -> Result<String> {
+        let result = self
+            .rpc("resources/read", json!({ "uri": uri }), cancel)
+            .await?;
+        Ok(extract_text_content(&result))
+    }
+
+    pub async fn list_prompts(&mut self, cancel: &CancellationToken) -> Result<Vec<String>> {
+        let Ok(result) = self.rpc("prompts/list", json!({}), cancel).await else {
+            return Ok(Vec::new());
+        };
+        Ok(result
+            .get("prompts")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|r| r.get("name").and_then(Value::as_str).map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
     pub async fn list_resources(&mut self, cancel: &CancellationToken) -> Result<Vec<String>> {
         let Ok(result) = self.rpc("resources/list", json!({}), cancel).await else {
             return Ok(Vec::new());

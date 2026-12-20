@@ -74,12 +74,16 @@ export function readNotepadContent(nameWithPrefix: string): string | null {
 }
 
 export function collectRulesSummary(workspaceRoot: string | null): string {
-  const candidates: string[] = [
-    path.join(os.homedir(), '.t-nexus', 'memories.md'),
-    path.join(os.homedir(), '.t-nexus', 'rules', 'global.md'),
-  ];
+  const candidates: string[] = [path.join(os.homedir(), '.t-nexus', 'memories.md')];
+  collectRuleFiles(path.join(os.homedir(), '.t-nexus', 'rules'), candidates);
   if (workspaceRoot) {
-    candidates.push(path.join(workspaceRoot, 'AGENTS.md'), path.join(workspaceRoot, 'CLAUDE.md'));
+    candidates.push(
+      path.join(workspaceRoot, 'AGENTS.md'),
+      path.join(workspaceRoot, 'CLAUDE.md'),
+      path.join(workspaceRoot, '.cursorrules')
+    );
+    collectRuleFiles(path.join(workspaceRoot, '.t-nexus', 'rules'), candidates);
+    collectRuleFiles(path.join(workspaceRoot, '.cursor', 'rules'), candidates);
   }
   const parts: string[] = [];
   for (const file of candidates) {
@@ -90,7 +94,24 @@ export function collectRulesSummary(workspaceRoot: string | null): string {
   return parts.length > 0 ? parts.join('\n\n') : 'No rules or memories configured yet.';
 }
 
-export async function applyCodeToActiveEditor(code: string): Promise<void> {
+function collectRuleFiles(dir: string, out: string[]): void {
+  if (!fs.existsSync(dir)) {
+    return;
+  }
+  for (const name of fs.readdirSync(dir)) {
+    const full = path.join(dir, name);
+    if (fs.statSync(full).isDirectory()) {
+      collectRuleFiles(full, out);
+    } else if (/\.(md|mdc|txt)$/.test(name)) {
+      out.push(full);
+    }
+  }
+}
+
+export async function applyCodeToActiveEditor(
+  code: string,
+  _payload?: { fastApply?: boolean }
+): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
     vscode.window.showWarningMessage('Open a file in the editor first to apply this code block.');
@@ -110,7 +131,8 @@ export async function applyCodeToActiveEditor(code: string): Promise<void> {
 
 export async function openWorkspaceFile(
   workspaceRoot: string | null,
-  relPath: string
+  relPath: string,
+  startLine?: number
 ): Promise<void> {
   if (!workspaceRoot || !relPath) {
     return;
@@ -121,7 +143,12 @@ export async function openWorkspaceFile(
   }
   try {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));
-    await vscode.window.showTextDocument(doc, { preview: false });
+    const editor = await vscode.window.showTextDocument(doc, { preview: false });
+    if (startLine && startLine > 0) {
+      const pos = new vscode.Position(startLine - 1, 0);
+      editor.selection = new vscode.Selection(pos, pos);
+      editor.revealRange(new vscode.Range(pos, pos));
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     vscode.window.showErrorMessage(`Cannot open ${relPath}: ${message}`);
@@ -138,8 +165,10 @@ export async function readWorkspaceFileSafe(
     if (!abs.startsWith(path.resolve(workspaceRoot))) {
       return null;
     }
-    const bytes = await vscode.workspace.fs.readFile(vscode.Uri.file(abs));
-    const text = Buffer.from(bytes).toString('utf8');
+    const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === abs);
+    const text = open
+      ? open.getText()
+      : Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(abs))).toString('utf8');
     return text.length > maxChars ? `${text.slice(0, maxChars)}\n... [truncated]` : text;
   } catch (err) {
     console.debug('[T-Nexus IDE] Failed to read attached file:', relPath, err);

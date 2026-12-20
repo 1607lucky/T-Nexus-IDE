@@ -109,6 +109,43 @@ impl McpClient {
         Ok(out)
     }
 
+    pub async fn list_resources(&mut self, cancel: &CancellationToken) -> Result<Vec<String>> {
+        let Ok(result) = self.request("resources/list", json!({}), cancel).await else {
+            return Ok(Vec::new());
+        };
+        Ok(result
+            .get("resources")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|r| r.get("uri").and_then(Value::as_str).map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    pub async fn read_resource(&mut self, uri: &str, cancel: &CancellationToken) -> Result<String> {
+        let result = self
+            .request("resources/read", json!({ "uri": uri }), cancel)
+            .await?;
+        Ok(extract_tool_output(&result))
+    }
+
+    pub async fn list_prompts(&mut self, cancel: &CancellationToken) -> Result<Vec<String>> {
+        let Ok(result) = self.request("prompts/list", json!({}), cancel).await else {
+            return Ok(Vec::new());
+        };
+        Ok(result
+            .get("prompts")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|r| r.get("name").and_then(Value::as_str).map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
     pub async fn call_tool(
         &mut self,
         name: &str,

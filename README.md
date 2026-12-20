@@ -5,14 +5,14 @@
 ## Key Capabilities
 
 - **Thick Rust Core Engine (`crates/`)**:
-  - Multi-step autonomous **Agent / Plan / Debug / Chat** modes with streaming tool calls, reasoning/thinking blocks, context budget pruning, and `delegate_subagent` research subagent.
+  - Multi-step autonomous **Agent / Ask / Plan / Debug / Manual / Chat / Custom** modes with streaming tool calls, reasoning/thinking blocks, context budget pruning, steer/queue, and `delegate_subagent`.
   - **AST-aware Hybrid Codebase Search** (`core-index`): `blake3` incremental indexing + Tantivy BM25 + embedded 256-dim cosine RRF reranker + optional OpenAI/Ollama `/embeddings` API dense semantic vectors.
-  - **3-tier Fast Apply & Shadow Checkpoints** (`core-edit`, `core-checkpoint`): Atomic pre-edit snapshots stored cleanly under `~/.t-nexus/` (never polluting user Git repos), native VS Code Side-by-Side Diff review, and one-click dual-state (disk + chat) rollback.
+  - **3-tier Fast Apply & Shadow Checkpoints** (`core-edit`, `core-checkpoint`): Atomic pre-edit snapshots stored cleanly under `~/.t-nexus/` (never polluting user Git repos), native VS Code Side-by-Side Diff review, and file rollback that keeps the conversation.
   - **Direct Multi-Provider BYOK** (`core-llm`): Native Anthropic Messages API + OpenAI / Gemini / DeepSeek / Ollama / OpenRouter, multimodal image input, HTTP/SOCKS5 proxy, custom headers, secret redaction, and automatic `fallback_model` failover on `429`/`5xx`.
   - **MCP Client & Safe Execution** (`core-agent`, `core-pty`): Stdio + Streamable HTTP/SSE MCP servers, live MCP status probing, interactive `stdin_input` piping, ANSI stripping, listening port detection, and Human-in-the-Loop approval for high-risk commands.
 - **Cursor-Aligned IDE Experience (`packages/`)**:
-  - Right-side docked AI sidebar (`Cmd+L` / `Cmd+Shift+L`), **multi-tab concurrent Agents**, floating Past Chats search popover, `@Files` / `@Folders` / `@Symbols` / `@Git` / `@Terminal` / `@Diagnostics` / `@Docs` / `@Rules` / `@Notepads` mentions, and **简体中文 / English** UI switching.
-  - Inline `Cmd+K` generation/rewrite with Accept/Reject/Follow-up CodeLens, Terminal `Cmd+K` AI shell generator, Next Edit Prediction + Tab ghost-text completion + LSP auto-import, AI Commit Message, AI Code Review, Merge Conflict CodeLens, and Git Worktree parallel workspaces.
+  - Right-side docked AI sidebar (`Cmd+I` / `Cmd+L` / `Cmd+K`), **multi-tab concurrent Agents**, floating Past Chats search popover, `@Files` / `@Folders` / `@Chats` / `@Commit` / `@Branch` / `@Symbols` / `@Git` / `@Terminal` / `@Diagnostics` / `@Docs` / `@Rules` / `@Notepads` mentions, `/` skills, and **简体中文 / English** UI switching. Local stand-ins exist for Agents Window, CLI prompt queue, and browser URL open; hosted Cloud Agents / Slack / SSO are out of scope for this local build.
+  - `Cmd+K` / `Cmd+Shift+K` adds the current selection to a new Agent chat. Inline rewrite remains available from the command palette. Next Edit Prediction + Tab ghost-text completion + LSP auto-import, AI Commit Message, AI Code Review, Merge Conflict CodeLens, and Git Worktree parallel workspaces.
 
 ## Architecture
 
@@ -37,7 +37,13 @@ npm install
 npm run fmt
 npm run verify
 
-# 2. Build release Rust daemon
+# 2. Standalone web IDE (no VS Code runtime)
+cargo build -p tnexus-daemon -p tnexus-web
+npm run build:web
+./target/debug/tnexus-web
+# open http://127.0.0.1:3847
+
+# 3. Optional: build release Rust daemon
 cargo build --release -p tnexus-daemon
 
 # 3. Assemble / update standalone macOS T-Nexus IDE.app

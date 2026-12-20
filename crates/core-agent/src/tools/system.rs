@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use tnexus_index::{rerank_with_embeddings, CodebaseIndex};
 use tnexus_llm::LlmClient;
-use tnexus_protocol::LlmConfig;
-use tnexus_pty::run_workspace_command_with_input;
+use tnexus_protocol::{AgentEventKind, LlmConfig};
+use tnexus_pty::run_workspace_command_streaming;
 use tokio_util::sync::CancellationToken;
 
 use crate::sandbox::root_folder_name;
@@ -78,11 +78,16 @@ pub async fn search_codebase_semantic(
     Ok(CodebaseIndex::format_context_prompt(&hits))
 }
 
-pub async fn run_command(
+pub async fn run_command<F>(
     workspace_root: &Path,
+    tool_call_id: &str,
     args: &Value,
     cancel: CancellationToken,
-) -> Result<String> {
+    emit: &mut F,
+) -> Result<String>
+where
+    F: FnMut(AgentEventKind),
+{
     let command = args
         .get("command")
         .and_then(|v| v.as_str())
@@ -92,9 +97,21 @@ pub async fn run_command(
         .get("timeout_secs")
         .and_then(|v| v.as_u64())
         .unwrap_or(60);
-    let res =
-        run_workspace_command_with_input(workspace_root, command, stdin_input, timeout, cancel)
-            .await?;
+    let call_id = tool_call_id.to_string();
+    let res = run_workspace_command_streaming(
+        workspace_root,
+        command,
+        stdin_input,
+        timeout,
+        cancel,
+        |delta| {
+            emit(AgentEventKind::ToolOutputDelta {
+                tool_call_id: call_id.clone(),
+                delta,
+            });
+        },
+    )
+    .await?;
     let ports_note = if res.detected_ports.is_empty() {
         String::new()
     } else {

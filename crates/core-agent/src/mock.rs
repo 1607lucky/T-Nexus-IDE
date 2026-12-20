@@ -22,6 +22,7 @@ pub async fn run_mock_agent<F>(
     let args = json!({ "query": query, "top_k": 4 }).to_string();
 
     emit(AgentEventKind::ToolCall {
+        tool_call_id: "mock-1".to_string(),
         tool_name: "search_codebase".to_string(),
         arguments: args,
     });
@@ -59,6 +60,7 @@ pub async fn run_mock_agent<F>(
     };
 
     emit(AgentEventKind::ToolResult {
+        tool_call_id: "mock-1".to_string(),
         tool_name: "search_codebase".to_string(),
         success: true,
         output: summary.clone(),

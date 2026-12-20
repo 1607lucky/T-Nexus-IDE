@@ -1,15 +1,29 @@
 export interface ToolTrace {
   toolName: string;
+  toolCallId?: string;
   arguments?: string;
   output?: string;
   success?: boolean;
+  startedAt?: number;
+  endedAt?: number;
 }
+
+export type TimelineBlock =
+  | { kind: 'thinking'; text: string; startedAt: number; endedAt?: number }
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; toolCallId: string }
+  | { kind: 'approval'; approvalId: string }
+  | { kind: 'subagent'; name: string; detail: string }
+  | { kind: 'question'; questionId: string }
+  | { kind: 'todos' }
+  | { kind: 'plan' };
 
 export interface CheckpointBadge {
   checkpointId: string;
   summary: string;
   filePath?: string;
   restored?: boolean;
+  kept?: boolean;
 }
 
 export interface ContextAttachment {
@@ -24,7 +38,13 @@ export interface ContextAttachment {
     | 'notepad'
     | 'doc'
     | 'terminal'
-    | 'image';
+    | 'image'
+    | 'folder'
+    | 'web'
+    | 'pastChat'
+    | 'browser'
+    | 'codebase'
+    | 'blame';
   filePath: string;
   languageId?: string;
   startLine?: number;
@@ -35,9 +55,27 @@ export interface ContextAttachment {
 
 export interface PendingApproval {
   approvalId: string;
+  toolCallId?: string;
   command: string;
   dangerous: boolean;
+  cwd?: string;
+  preview?: string;
+  riskReason?: string;
   decision?: 'approved' | 'rejected';
+  output?: string;
+}
+
+export interface PendingQuestion {
+  questionId: string;
+  prompt: string;
+  options: string[];
+  answer?: string;
+}
+
+export interface TodoView {
+  id: string;
+  content: string;
+  status: string;
 }
 
 export interface ChatMessage {
@@ -45,16 +83,35 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   reasoning?: string;
+  reasoningStartedAt?: number;
+  reasoningEndedAt?: number;
+  startedAt?: number;
+  finishedAt?: number;
+  durationMs?: number;
+  lastActivityAt?: number;
   streaming?: boolean;
   error?: string;
   tools?: ToolTrace[];
   checkpoints?: CheckpointBadge[];
   approvals?: PendingApproval[];
+  questions?: PendingQuestion[];
+  todos?: TodoView[];
   attachments?: ContextAttachment[];
   images?: string[];
+  planMarkdown?: string;
+  usage?: { promptTokens: number; completionTokens: number };
+  stepLimit?: number;
+  sources?: string[];
+  blocks?: TimelineBlock[];
 }
 
-export type SessionMode = 'agent' | 'plan' | 'debug' | 'chat';
+export type SessionMode = 'agent' | 'ask' | 'plan' | 'debug' | 'manual' | 'chat' | 'custom';
+
+export interface SessionTarget {
+  kind: 'project' | 'workspace';
+  name: string;
+  path: string;
+}
 
 export interface SavedSessionSummary {
   id: string;
@@ -62,6 +119,9 @@ export interface SavedSessionSummary {
   mode: SessionMode;
   updatedAt: number;
   messageCount: number;
+  pinned?: boolean;
+  preview?: string;
+  target?: SessionTarget;
 }
 
 export interface SavedSession {
@@ -70,12 +130,21 @@ export interface SavedSession {
   mode: SessionMode;
   updatedAt: number;
   messages: ChatMessage[];
+  pinned?: boolean;
+  model?: string;
+  target?: SessionTarget;
 }
 
 export interface SlashCommandItem {
   name: string;
   description: string;
   template: string;
+}
+
+export interface QueuedPrompt {
+  text: string;
+  attachments: ContextAttachment[];
+  mode: SessionMode;
 }
 
 export interface OpenChatTab {
@@ -86,4 +155,22 @@ export interface OpenChatTab {
   attachments: ContextAttachment[];
   busy?: boolean;
   activeRequestId?: string | null;
+  unread?: boolean;
+  target?: SessionTarget;
+}
+
+export interface ChatStateSnapshot {
+  sessionId: string;
+  title: string;
+  mode: SessionMode;
+  busy: boolean;
+  messageCount: number;
+  tabs: OpenChatTab[];
+  sessions: SavedSessionSummary[];
+  target?: SessionTarget;
+  checkpoints: CheckpointBadge[];
+  todos: TodoView[];
+  indexing: boolean;
+  indexLabel: string;
+  activeModel: string;
 }

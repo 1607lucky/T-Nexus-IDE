@@ -25,6 +25,9 @@ fs.writeFileSync(process.argv[1], JSON.stringify(pkg, null, 2) + "\n");
 
 cp -R packages/extension/dist/* "$EXT_DIR/dist/"
 cp -R packages/webview-ui/dist/* "$EXT_DIR/webview-dist/"
+if [ -f packages/extension/headless-agent.mjs ]; then
+  cp packages/extension/headless-agent.mjs "$EXT_DIR/headless-agent.mjs"
+fi
 if [ -f target/release/tnexus-daemon ]; then
   cp target/release/tnexus-daemon "$EXT_DIR/bin/tnexus-daemon"
   chmod +x "$EXT_DIR/bin/tnexus-daemon"

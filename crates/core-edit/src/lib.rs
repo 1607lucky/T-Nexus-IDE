@@ -56,6 +56,55 @@ pub fn apply_search_replace(original: &str, blocks: &[SearchReplaceBlock]) -> Re
     })
 }
 
+/// Merges a model snippet into an existing file using Fast Apply heuristics.
+pub fn apply_snippet(original: &str, snippet: &str) -> Result<ApplyResult> {
+    let trimmed = snippet.trim();
+    if original.trim().is_empty() {
+        return Ok(ApplyResult {
+            content: snippet.to_string(),
+            match_strategy: "empty-file".to_string(),
+            diff_summary: simple_line_diff(original, snippet),
+        });
+    }
+    if original.contains(trimmed) {
+        return Ok(ApplyResult {
+            content: original.to_string(),
+            match_strategy: "already-present".to_string(),
+            diff_summary: String::new(),
+        });
+    }
+    if trimmed.lines().count() >= original.lines().count().saturating_sub(2)
+        && trimmed.lines().count() > 8
+    {
+        return Ok(ApplyResult {
+            content: snippet.to_string(),
+            match_strategy: "full-rewrite".to_string(),
+            diff_summary: simple_line_diff(original, snippet),
+        });
+    }
+    let first = trimmed.lines().next().unwrap_or("").trim();
+    if first.len() >= 8 {
+        if let Some(start) = original.lines().position(|l| l.trim() == first) {
+            let orig_lines: Vec<&str> = original.lines().collect();
+            let snip_lines: Vec<&str> = trimmed.lines().collect();
+            let end = (start + snip_lines.len()).min(orig_lines.len());
+            let search = orig_lines[start..end].join("\n");
+            return apply_search_replace(
+                original,
+                &[SearchReplaceBlock {
+                    search,
+                    replace: trimmed.to_string(),
+                }],
+            );
+        }
+    }
+    Ok(ApplyResult {
+        content: format!("{}\n{}\n", original.trim_end(), snippet),
+        match_strategy: "append".to_string(),
+        diff_summary: simple_line_diff(original, snippet),
+    })
+}
+
 fn try_exact_replace(content: &str, search: &str, replace: &str) -> Option<String> {
     if content.contains(search) {
         Some(content.replacen(search, replace, 1))

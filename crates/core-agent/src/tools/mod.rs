@@ -1,46 +1,92 @@
+pub mod defs;
 pub mod explore;
+pub mod fetch;
 pub mod fs;
+pub mod glob;
+pub mod image;
+pub mod ops;
+mod pdf;
 pub mod subagent;
 pub mod system;
 pub mod web;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use tnexus_protocol::AgentEventKind;
 use tokio_util::sync::CancellationToken;
 
+pub struct ToolExec<'a> {
+    pub roots: &'a [PathBuf],
+    pub session_id: &'a str,
+    pub tool_call_id: &'a str,
+    pub tool_name: &'a str,
+    pub args: &'a Value,
+}
+
 pub async fn execute_tool<F>(
-    roots: &[PathBuf],
-    session_id: &str,
-    tool_name: &str,
-    args: &Value,
+    req: ToolExec<'_>,
     cancel: CancellationToken,
     emit: &mut F,
 ) -> Result<String>
 where
     F: FnMut(AgentEventKind),
 {
+    let ToolExec {
+        roots,
+        session_id,
+        tool_call_id,
+        tool_name,
+        args,
+    } = req;
     match tool_name {
         "search_codebase" => system::search_codebase(roots, args).await,
         "list_dir" => explore::list_dir(roots, args),
         "grep_search" => explore::grep_search(roots, args).await,
         "web_search" => web::web_search(args, cancel).await,
-        "read_file" => fs::read_file(roots, args),
+        "web_fetch" | "browser_navigate" => fetch::web_fetch(args, cancel).await,
+        "glob_file_search" => glob::glob_file_search(roots, args),
+        "fetch_rules" => Ok(crate::rules::load_rules_for_path(
+            &roots[0],
+            args.get("path").and_then(Value::as_str),
+        )),
+        "read_file" => read_file_blocking(roots, args).await,
         "edit_file" => fs::edit_file(roots, session_id, args, emit),
+        "multi_edit" => fs::multi_edit(roots, session_id, args, emit),
         "write_file" => fs::write_file(roots, session_id, args, emit),
-        "run_command" => system::run_command(&roots[0], args, cancel).await,
+        "delete_file" => ops::delete_file(roots, session_id, args, emit),
+        "rename_file" => ops::rename_file(roots, session_id, args, emit),
+        "run_command" => system::run_command(&roots[0], tool_call_id, args, cancel, emit).await,
+        "run_background" => crate::jobs::start_job(&roots[0], args).await,
+        "await_job" => crate::jobs::await_job(args).await,
+        "write_job_stdin" => crate::jobs::write_job_stdin(args).await,
+        "generate_image" => fs::generate_image_placeholder(roots, session_id, args, emit),
         other => bail!("Unknown tool: {other}"),
     }
+}
+
+pub(crate) async fn read_file_blocking(roots: &[PathBuf], args: &Value) -> Result<String> {
+    let roots = roots.to_vec();
+    let args = args.clone();
+    tokio::task::spawn_blocking(move || fs::read_file(&roots, &args))
+        .await
+        .context("read_file task failed")?
 }
 
 pub fn tool_definitions() -> Vec<Value> {
     let mut defs = read_only_tool_definitions();
     defs.extend(write_tool_definitions());
+    defs.extend(defs::extra_write_tools());
     defs
 }
 
 pub fn read_only_tool_definitions() -> Vec<Value> {
+    let mut defs = builtin_read_tools();
+    defs.extend(defs::extra_read_tools());
+    defs
+}
+
+fn builtin_read_tools() -> Vec<Value> {
     vec![
         json!({
             "type": "function",
@@ -74,13 +120,15 @@ pub fn read_only_tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "grep_search",
-                "description": "Search exact text across workspace files, returning file:line matches.",
+                "description": "Search workspace files with substring or regex, optional glob filter.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "query": { "type": "string", "description": "Text to search for" },
+                        "query": { "type": "string", "description": "Text or regex to search for" },
                         "path": { "type": "string", "description": "Optional relative subdirectory to scope search" },
-                        "case_sensitive": { "type": "boolean", "description": "Case-sensitive match (default false)" }
+                        "case_sensitive": { "type": "boolean", "description": "Case-sensitive match (default false)" },
+                        "regex": { "type": "boolean", "description": "Treat query as a regular expression" },
+                        "glob": { "type": "string", "description": "Optional glob such as *.rs" }
                     },
                     "required": ["query"]
                 }
@@ -156,11 +204,13 @@ fn write_tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "delegate_subagent",
-                "description": "Spawn an isolated read-only research subagent to explore a subsystem and return a concise summary.",
+                "description": "Spawn a worker subagent. Emit multiple delegate_subagent calls in one step to run up to 4 in parallel. kind=explore (default) is read-only; kind=shell may run commands; kind=edit may write/edit files.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "task": { "type": "string", "description": "Specific research question or subsystem to investigate" }
+                        "name": { "type": "string", "description": "Short worker label shown in the UI and coordinator plan" },
+                        "task": { "type": "string", "description": "Specific research question, implementation task, or verification brief" },
+                        "kind": { "type": "string", "description": "explore | shell | edit" }
                     },
                     "required": ["task"]
                 }

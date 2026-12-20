@@ -7,21 +7,45 @@ import type {
 import * as vscode from 'vscode';
 import { getWorkspaceFolders, getWorkspaceRoot } from './config';
 import { DaemonClient } from './daemonClient';
-import { listIndexedDocs, readIndexedDoc } from './docsStore';
-import { collectGitContext } from './gitBridge';
+import { readIndexedDoc } from './docsStore';
+import {
+  collectGitBlame,
+  collectGitBranchDiff,
+  collectGitCommitDiff,
+  collectGitContext,
+} from './gitBridge';
+import { getBrowserContext } from './hostBrowser';
+import { findWorkspaceFiles } from './mentionsQuery';
 import { collectTerminalHistory } from './terminalHistory';
 import {
   collectActiveSymbols,
   collectRulesSummary,
-  listGlobalNotepads,
   readFolderSummary,
   readNotepadContent,
   readWorkspaceFileSafe,
 } from './symbolContext';
 
 const MAX_SNIPPET_CHARS = 16_000;
-const MAX_FILE_RESULTS = 12;
-const EXCLUDE_GLOB = '**/{node_modules,target,.git,dist,out,.t-nexus}/**';
+
+let pastChatLoader: () => string = () => 'No past chats.';
+let pastChatById: (id: string) => string = () => 'No past chats.';
+
+export function setPastChatLoader(loader: () => string): void {
+  pastChatLoader = loader;
+}
+
+export function setPastChatByIdLoader(loader: (id: string) => string): void {
+  pastChatById = loader;
+}
+
+function loadPastChatPreview(filePath: string): string {
+  if (filePath.startsWith('past:') && filePath !== 'past:recent') {
+    return pastChatById(filePath.slice('past:'.length));
+  }
+  return pastChatLoader();
+}
+
+export { findWorkspaceFiles };
 
 export interface SelectionSnippet {
   id: string;
@@ -35,7 +59,13 @@ export interface SelectionSnippet {
     | 'notepad'
     | 'doc'
     | 'terminal'
-    | 'image';
+    | 'image'
+    | 'folder'
+    | 'web'
+    | 'pastChat'
+    | 'browser'
+    | 'codebase'
+    | 'blame';
   filePath: string;
   languageId?: string;
   startLine?: number;
@@ -66,39 +96,6 @@ export function captureActiveSelection(): SelectionSnippet | null {
     endLine,
     content,
   };
-}
-
-const BUILTIN_MENTIONS: Array<{ name: string; aliases: string[] }> = [
-  { name: 'diagnostics', aliases: ['diagnostics', 'errors'] },
-  { name: 'git', aliases: ['git'] },
-  { name: 'symbols', aliases: ['symbols', 'code'] },
-  { name: 'rules', aliases: ['rules'] },
-  { name: 'terminal', aliases: ['terminal'] },
-];
-
-export async function findWorkspaceFiles(query: string): Promise<string[]> {
-  const uris = await vscode.workspace.findFiles('**/*', EXCLUDE_GLOB, 400);
-  const needle = query.trim().toLowerCase();
-  const relPaths = uris.map((u) => vscode.workspace.asRelativePath(u));
-  const folderSet = new Set<string>();
-  for (const p of relPaths) {
-    const slash = p.lastIndexOf('/');
-    if (slash > 0) {
-      folderSet.add(`${p.slice(0, slash)}/`);
-    }
-  }
-  const combined = [
-    ...listIndexedDocs(),
-    ...listGlobalNotepads(),
-    ...Array.from(folderSet),
-    ...relPaths,
-  ];
-  const filtered = needle ? combined.filter((p) => p.toLowerCase().includes(needle)) : combined;
-  filtered.sort((a, b) => a.length - b.length || a.localeCompare(b));
-  const builtins = BUILTIN_MENTIONS.filter(
-    (b) => !needle || b.aliases.some((a) => a.includes(needle))
-  ).map((b) => b.name);
-  return [...builtins, ...filtered].slice(0, MAX_FILE_RESULTS);
 }
 
 export async function formatAttachedContext(
@@ -132,6 +129,8 @@ async function formatSingleAttachment(
       return `Workspace Diagnostics (LSP Errors & Warnings):\n${collectWorkspaceDiagnostics()}`;
     case 'git':
       return `Git Context:\n${await collectGitContext(workspaceRoot)}`;
+    case 'blame':
+      return await collectGitBlame(workspaceRoot);
     case 'symbols':
       return `Active File Symbols:\n${await collectActiveSymbols()}`;
     case 'rules':
@@ -142,7 +141,23 @@ async function formatSingleAttachment(
       return readIndexedDoc(item.filePath);
     case 'terminal':
       return `Recent Terminal History:\n${collectTerminalHistory()}`;
+    case 'web':
+      return `Web mention: ${item.content || item.filePath}`;
+    case 'browser':
+      return `Browser context:\n${item.content || getBrowserContext()}`;
+    case 'codebase':
+      return 'Use codebase search for this question.';
+    case 'pastChat':
+      return item.content || loadPastChatPreview(item.filePath);
+    case 'folder':
+      return formatFileOrFolder(workspaceRoot, item.filePath);
     case 'file':
+      if (item.filePath === 'git:commit') {
+        return `Working tree diff (@Commit):\n${await collectGitCommitDiff(workspaceRoot)}`;
+      }
+      if (item.filePath === 'git:branch') {
+        return `Branch diff vs main (@Branch):\n${await collectGitBranchDiff(workspaceRoot)}`;
+      }
       return formatFileOrFolder(workspaceRoot, item.filePath);
     default:
       return null;
@@ -205,6 +220,8 @@ function collectActiveIdeState(): string {
     const rel = vscode.workspace.asRelativePath(editor.document.uri);
     const line = editor.selection.active.line + 1;
     lines.push(`Active file: ${rel} (cursor line ${line})`);
+    const preview = editor.document.getText().slice(0, 4000);
+    lines.push(`Active file unsaved/current buffer preview:\n${preview}`);
   }
   const openTabs = vscode.window.tabGroups.all
     .flatMap((g) => g.tabs)

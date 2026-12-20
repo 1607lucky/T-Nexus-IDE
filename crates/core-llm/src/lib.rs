@@ -1,10 +1,14 @@
 mod anthropic;
+mod anthropic_run;
 mod anthropic_sse;
 mod embeddings;
+mod openai_http;
 mod openai_payload;
 mod redact;
 mod retry;
 mod stream_tools;
+
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use reqwest::Client;
@@ -13,27 +17,36 @@ use tnexus_protocol::{ChatMessage, LlmConfig, ToolCall};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use crate::openai_payload::{
-    client_for_config, fallback_config, serialize_openai_messages, OpenAiChatRequest,
-    OpenAiFullResponse,
-};
-use crate::redact::redact_messages;
-use crate::retry::{
-    compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
-};
+use crate::openai_payload::{fallback_config, OpenAiFullResponse};
 use crate::stream_tools::consume_tool_sse_stream;
 
 pub use crate::stream_tools::StreamDelta;
 
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(90);
+pub(crate) const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+pub(crate) const BODY_TIMEOUT: Duration = Duration::from_secs(180);
+
 #[derive(Debug, Clone)]
 pub struct LlmToolResponse {
     pub content: String,
+    pub reasoning_content: String,
     pub tool_calls: Vec<ToolCall>,
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+}
+
+pub(crate) fn estimate_usage(content: &str, messages: &[ChatMessage]) -> (u32, u32) {
+    let prompt: usize = messages.iter().map(|m| m.content.len()).sum();
+    (
+        (prompt / 4).max(1) as u32,
+        (content.len() / 4).max(1) as u32,
+    )
 }
 
 /// OpenAI-compatible LLM client (works with OpenAI, DeepSeek, Ollama, vLLM, etc.)
 pub struct LlmClient {
-    http: Client,
+    pub(crate) http: Client,
 }
 
 impl Default for LlmClient {
@@ -44,9 +57,11 @@ impl Default for LlmClient {
 
 impl LlmClient {
     pub fn new() -> Self {
-        Self {
-            http: Client::new(),
-        }
+        let http = Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build()
+            .unwrap_or_default();
+        Self { http }
     }
 
     pub async fn embed_texts(&self, config: &LlmConfig, texts: &[String]) -> Result<Vec<Vec<f32>>> {
@@ -81,19 +96,42 @@ impl LlmClient {
         }
 
         if anthropic::is_anthropic_endpoint(&config.base_url) {
-            let client = client_for_config(&self.http, config)?;
-            let _ = anthropic::stream_messages(&client, config, messages, None, &cancel, |d| {
-                if let StreamDelta::Text(text) = d {
-                    on_delta(text);
+            if let Err(err) =
+                crate::anthropic_run::stream_chat(self, config, messages, &cancel, &mut on_delta)
+                    .await
+            {
+                if let Some(fb) = fallback_config(config) {
+                    warn!(
+                        "Primary model `{}` failed ({err:#}); falling back to `{}`",
+                        config.model, fb.model
+                    );
+                    crate::anthropic_run::stream_chat(self, &fb, messages, &cancel, &mut on_delta)
+                        .await?;
+                } else {
+                    return Err(err);
                 }
-            })
-            .await?;
+            }
             return Ok(());
         }
 
-        let resp = self
+        let resp = match self
             .send_chat_request(config, messages, true, None, &cancel)
-            .await?;
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => {
+                if let Some(fb) = fallback_config(config) {
+                    warn!(
+                        "Primary model `{}` failed ({err:#}); falling back to `{}`",
+                        config.model, fb.model
+                    );
+                    self.send_chat_request(&fb, messages, true, None, &cancel)
+                        .await?
+                } else {
+                    return Err(err);
+                }
+            }
+        };
         let Some(resp) = resp else {
             return Ok(());
         };
@@ -131,37 +169,65 @@ impl LlmClient {
 
         let tools_opt = if tools.is_empty() { None } else { Some(tools) };
         if anthropic::is_anthropic_endpoint(&config.base_url) {
-            let client = client_for_config(&self.http, config)?;
-            let (content, tool_calls) =
-                anthropic::stream_messages(&client, config, messages, tools_opt, &cancel, |_| {})
-                    .await?;
-            return Ok(LlmToolResponse {
-                content,
-                tool_calls,
-            });
+            return crate::anthropic_run::tools_with_fallback(
+                self, config, messages, tools_opt, &cancel,
+            )
+            .await;
         }
 
-        let resp = self
+        let resp = match self
             .send_chat_request(config, messages, false, tools_opt, &cancel)
-            .await?;
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => {
+                if let Some(fb) = fallback_config(config) {
+                    warn!(
+                        "Primary model `{}` failed ({err:#}); falling back to `{}`",
+                        config.model, fb.model
+                    );
+                    self.send_chat_request(&fb, messages, false, tools_opt, &cancel)
+                        .await?
+                } else {
+                    return Err(err);
+                }
+            }
+        };
         let Some(resp) = resp else {
             anyhow::bail!("Cancelled");
         };
 
         let parsed: OpenAiFullResponse = tokio::select! {
             _ = cancel.cancelled() => anyhow::bail!("Cancelled"),
-            res = resp.json() => res.context("Failed to deserialize LLM tool response")?,
+            res = tokio::time::timeout(BODY_TIMEOUT, resp.json()) => match res {
+                Ok(parsed) => parsed.context("Failed to deserialize LLM tool response")?,
+                Err(_) => anyhow::bail!(
+                    "LLM response body timed out after {}s",
+                    BODY_TIMEOUT.as_secs()
+                ),
+            },
         };
 
+        let usage_pair = parsed
+            .usage
+            .as_ref()
+            .map(|u| (u.prompt_tokens, u.completion_tokens));
         let first = parsed
             .choices
             .into_iter()
             .next()
             .context("LLM returned empty choices")?;
 
+        let content = first.message.content.unwrap_or_default();
+        let (prompt_tokens, completion_tokens) = usage_pair
+            .filter(|(p, c)| *p > 0 || *c > 0)
+            .unwrap_or_else(|| estimate_usage(&content, messages));
         Ok(LlmToolResponse {
-            content: first.message.content.unwrap_or_default(),
+            content,
+            reasoning_content: first.message.reasoning_content.unwrap_or_default(),
             tool_calls: first.message.tool_calls.unwrap_or_default(),
+            prompt_tokens,
+            completion_tokens,
         })
     }
 
@@ -183,14 +249,10 @@ impl LlmClient {
 
         let tools_opt = if tools.is_empty() { None } else { Some(tools) };
         if anthropic::is_anthropic_endpoint(&config.base_url) {
-            let client = client_for_config(&self.http, config)?;
-            let (content, tool_calls) =
-                anthropic::stream_messages(&client, config, messages, tools_opt, &cancel, on_delta)
-                    .await?;
-            return Ok(LlmToolResponse {
-                content,
-                tool_calls,
-            });
+            return crate::anthropic_run::tools_stream_fallback(
+                self, config, messages, tools_opt, &cancel, on_delta,
+            )
+            .await;
         }
 
         let resp = match self
@@ -218,14 +280,21 @@ impl LlmClient {
             }
         };
 
-        let (content, tool_calls) = consume_tool_sse_stream(resp, &cancel, on_delta).await?;
+        let result = consume_tool_sse_stream(resp, &cancel, on_delta).await?;
+        let (prompt_tokens, completion_tokens) = result
+            .usage
+            .filter(|(p, c)| *p > 0 || *c > 0)
+            .unwrap_or_else(|| estimate_usage(&result.content, messages));
         Ok(LlmToolResponse {
-            content,
-            tool_calls,
+            content: result.content,
+            reasoning_content: result.reasoning_content,
+            tool_calls: result.tool_calls,
+            prompt_tokens,
+            completion_tokens,
         })
     }
 
-    async fn send_chat_request(
+    pub(crate) async fn send_chat_request(
         &self,
         config: &LlmConfig,
         messages: &[ChatMessage],
@@ -233,57 +302,6 @@ impl LlmClient {
         tools: Option<&[Value]>,
         cancel: &CancellationToken,
     ) -> Result<Option<reqwest::Response>> {
-        let endpoint = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
-        let sanitized = redact_messages(messages);
-        let payload = OpenAiChatRequest {
-            model: &config.model,
-            messages: serialize_openai_messages(&sanitized),
-            stream,
-            tools,
-        };
-
-        let client = client_for_config(&self.http, config)?;
-        for attempt in 0..=MAX_TRANSIENT_RETRIES {
-            let mut req = client.post(&endpoint).json(&payload);
-            if !config.api_key.trim().is_empty() {
-                req = req.bearer_auth(config.api_key.trim());
-            }
-            if let Some(headers) = &config.extra_headers {
-                for (k, v) in headers {
-                    req = req.header(k.as_str(), v.as_str());
-                }
-            }
-
-            let resp = tokio::select! {
-                _ = cancel.cancelled() => return Ok(None),
-                res = req.send() => res.with_context(|| format!("Failed to reach LLM endpoint: {endpoint}"))?,
-            };
-
-            let status = resp.status();
-            if status.is_success() {
-                return Ok(Some(resp));
-            }
-
-            let retry_after = parse_retry_after(&resp);
-            let body = resp.text().await.unwrap_or_default();
-
-            if is_retryable_status(status) && attempt < MAX_TRANSIENT_RETRIES {
-                let delay = compute_retry_delay(attempt, retry_after);
-                warn!(
-                    "LLM returned {status} (attempt {}/{}), retrying in {}ms",
-                    attempt + 1,
-                    MAX_TRANSIENT_RETRIES,
-                    delay.as_millis()
-                );
-                tokio::select! {
-                    _ = cancel.cancelled() => return Ok(None),
-                    _ = tokio::time::sleep(delay) => continue,
-                }
-            }
-
-            anyhow::bail!("LLM request failed ({status}): {body}");
-        }
-
-        anyhow::bail!("LLM request exhausted retries")
+        crate::openai_http::send_chat_request(self, config, messages, stream, tools, cancel).await
     }
 }

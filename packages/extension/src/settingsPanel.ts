@@ -14,9 +14,21 @@ import {
   getUiLanguage,
   getWorkspaceRoot,
   isCompletionEnabled,
+  persistApiKey,
 } from './config';
 import { DaemonClient } from './daemonClient';
 import { renderSettingsHtml } from './settingsHtml';
+import {
+  globalTnexusPath,
+  listGlobalRules,
+  readTextFile,
+  setRuleEnabled,
+  toggleMcpServer,
+  readMcpFile,
+  toggleMcpTool,
+  writeTextFile,
+} from './settingsStore';
+import { readUsageSummary } from './usageLog';
 
 let activePanel: vscode.WebviewPanel | undefined;
 let sharedDaemon: DaemonClient | undefined;
@@ -29,10 +41,16 @@ interface SettingsPayload {
   model?: string;
   fallbackModel?: string;
   models?: string;
+  disabledModels?: string;
   autoRun?: boolean;
   completionEnabled?: boolean;
   completionModel?: string;
   embeddingModel?: string;
+  extraHeaders?: string;
+  privacyMode?: boolean;
+  commandSandbox?: boolean;
+  allowCommands?: string;
+  denyCommands?: string;
 }
 
 export function initSettingsPanel(daemon: DaemonClient): void {
@@ -44,12 +62,13 @@ export function openTnexusSettingsPanel(): void {
     activePanel.reveal(vscode.ViewColumn.Active);
     postCurrentState(activePanel.webview);
     void probeMcpServers(activePanel.webview);
+    postRulesPreview(activePanel.webview);
     return;
   }
 
   const panel = vscode.window.createWebviewPanel(
     't-nexus.settingsPanel',
-    'T-Nexus Settings',
+    'T-Nexus IDE Settings',
     vscode.ViewColumn.Active,
     { enableScripts: true, retainContextWhenHidden: true }
   );
@@ -63,6 +82,7 @@ export function openTnexusSettingsPanel(): void {
   activePanel = panel;
   postCurrentState(panel.webview);
   void probeMcpServers(panel.webview);
+  postRulesPreview(panel.webview);
 }
 
 function postCurrentState(webview: vscode.Webview): void {
@@ -80,10 +100,16 @@ function postCurrentState(webview: vscode.Webview): void {
       model: llm.model,
       fallbackModel: llm.fallback_model ?? '',
       models: models.join(', '),
+      disabledModels: (cfg.get<string[]>('llm.disabledModels', []) || []).join(', '),
       autoRun: cfg.get<boolean>('agent.autoRun', false),
       completionEnabled: isCompletionEnabled(),
       completionModel: cfg.get<string>('completion.model', ''),
       embeddingModel: cfg.get<string>('index.embeddingModel', ''),
+      extraHeaders: JSON.stringify(cfg.get('llm.extraHeaders', {})),
+      privacyMode: cfg.get<boolean>('privacy.mode', true),
+      commandSandbox: cfg.get<boolean>('agent.commandSandbox', false),
+      allowCommands: (cfg.get<string[]>('agent.allowCommands', []) || []).join('\n'),
+      denyCommands: (cfg.get<string[]>('agent.denyCommands', []) || []).join('\n'),
     },
   });
 }
@@ -96,7 +122,13 @@ async function probeMcpServers(webview: vscode.Webview): Promise<void> {
   try {
     const params: McpStatusParams = { workspace_root: workspaceRoot };
     const result = await sharedDaemon.request<McpStatusResult>('mcp/status', params);
-    void webview.postMessage({ type: 'mcpStatus', payload: result });
+    const disabled = readMcpFile().mcpServers ?? {};
+    const servers = result.servers.map((server) => ({
+      ...server,
+      tools: server.tools,
+      disabledTools: disabled[server.name]?.disabledTools ?? [],
+    }));
+    void webview.postMessage({ type: 'mcpStatus', payload: { servers } });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     void webview.postMessage({
@@ -115,6 +147,25 @@ async function probeMcpServers(webview: vscode.Webview): Promise<void> {
         ],
       },
     });
+  }
+}
+
+async function probeLlm(webview: vscode.Webview): Promise<void> {
+  if (!sharedDaemon) {
+    return;
+  }
+  try {
+    const res = await sharedDaemon.request<{ ok: boolean; message: string }>('llm/probe', {
+      config: getLlmConfig(),
+    });
+    void webview.postMessage({
+      type: 'probeStatus',
+      payload: { text: res.message },
+    });
+    vscode.window.showInformationMessage(res.message);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    vscode.window.showErrorMessage(`LLM probe failed: ${message}`);
   }
 }
 
@@ -149,7 +200,8 @@ async function saveSettingsPayload(p: SettingsPayload): Promise<void> {
     await cfg.update('ui.language', p.language, target);
   }
   await cfg.update('llm.baseUrl', p.baseUrl ?? '', target);
-  await cfg.update('llm.apiKey', p.apiKey ?? '', target);
+  await persistApiKey(p.apiKey ?? '');
+  await cfg.update('llm.apiKey', '', target);
   await cfg.update('llm.proxyUrl', (p.proxyUrl ?? '').trim(), target);
   await cfg.update('llm.model', p.model ?? 'mock', target);
   await cfg.update('llm.fallbackModel', (p.fallbackModel ?? '').trim(), target);
@@ -160,24 +212,100 @@ async function saveSettingsPayload(p: SettingsPayload): Promise<void> {
   if (list.length > 0) {
     await cfg.update('llm.models', list, target);
   }
+  await cfg.update(
+    'llm.disabledModels',
+    (p.disabledModels ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    target
+  );
   await cfg.update('agent.autoRun', Boolean(p.autoRun), target);
   await cfg.update('completion.enabled', Boolean(p.completionEnabled), target);
   await cfg.update('completion.model', (p.completionModel ?? '').trim(), target);
   await cfg.update('index.embeddingModel', (p.embeddingModel ?? '').trim(), target);
-  vscode.window.showInformationMessage('T-Nexus IDE settings saved.');
+  if (typeof p.privacyMode === 'boolean') {
+    await cfg.update('privacy.mode', p.privacyMode, target);
+  }
+  if (typeof p.commandSandbox === 'boolean') {
+    await cfg.update('agent.commandSandbox', p.commandSandbox, target);
+  }
+  if (typeof p.allowCommands === 'string') {
+    await cfg.update(
+      'agent.allowCommands',
+      p.allowCommands
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      target
+    );
+  }
+  if (typeof p.denyCommands === 'string') {
+    await cfg.update(
+      'agent.denyCommands',
+      p.denyCommands
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      target
+    );
+  }
+  if (p.extraHeaders?.trim()) {
+    try {
+      await cfg.update('llm.extraHeaders', JSON.parse(p.extraHeaders), target);
+    } catch (err) {
+      vscode.window.showErrorMessage(`Invalid extra headers JSON: ${String(err)}`);
+    }
+  }
+}
+
+function postRulesPreview(webview: vscode.Webview): void {
+  const rules = readTextFile(globalTnexusPath('rules', 'global.md'), 4000);
+  const memories = readTextFile(globalTnexusPath('memories.md'), 4000);
+  void webview.postMessage({
+    type: 'rulesPreview',
+    payload: { rules, memories, items: listGlobalRules() },
+  });
 }
 
 async function handleSettingsAction(
   webview: vscode.Webview,
-  msg: { type: string; payload?: SettingsPayload }
+  msg: {
+    type: string;
+    payload?: SettingsPayload & {
+      name?: string;
+      enabled?: boolean;
+      tool?: string;
+      rules?: string;
+      memories?: string;
+    };
+  }
 ): Promise<void> {
   if (msg.type === 'save' && msg.payload) {
     await saveSettingsPayload(msg.payload);
-    postCurrentState(webview);
+  } else if (msg.type === 'toggleMcp' && msg.payload?.name) {
+    toggleMcpServer(msg.payload.name, Boolean(msg.payload.enabled));
+    await probeMcpServers(webview);
+  } else if (msg.type === 'toggleMcpTool' && msg.payload?.name && msg.payload.tool) {
+    toggleMcpTool(msg.payload.name, msg.payload.tool, Boolean(msg.payload.enabled));
+    await probeMcpServers(webview);
+  } else if (msg.type === 'toggleRule' && msg.payload?.name) {
+    setRuleEnabled(msg.payload.name, Boolean(msg.payload.enabled));
+    postRulesPreview(webview);
+  } else if (msg.type === 'saveRules' && typeof msg.payload?.rules === 'string') {
+    writeTextFile(globalTnexusPath('rules', 'global.md'), msg.payload.rules);
+    postRulesPreview(webview);
+  } else if (msg.type === 'saveMemories' && typeof msg.payload?.memories === 'string') {
+    writeTextFile(globalTnexusPath('memories.md'), msg.payload.memories);
+    postRulesPreview(webview);
+  } else if (msg.type === 'mcpOauth') {
+    await vscode.commands.executeCommand('t-nexus.mcpOauthLogin');
   } else if (msg.type === 'refreshMcp') {
     await probeMcpServers(webview);
   } else if (msg.type === 'rebuildIndex') {
     await rebuildWorkspaceIndex(webview);
+  } else if (msg.type === 'probeLlm') {
+    await probeLlm(webview);
   } else if (msg.type === 'openMcp') {
     await openOrCreateGlobalConfig('mcp.json', '{\n  "mcpServers": {}\n}\n');
   } else if (msg.type === 'openRule') {
@@ -195,6 +323,13 @@ async function handleSettingsAction(
       'notepads/notes.md',
       '# Reusable Notepad\n\nWrite reusable specs or context snippets here. Reference with `@notepad:notes`.\n'
     );
+  } else if (msg.type === 'openIgnore') {
+    await openOrCreateGlobalConfig(
+      'ignore',
+      '# Global ignore patterns (one glob per line)\nnode_modules/\n.git/\n'
+    );
+  } else if (msg.type === 'showUsage') {
+    vscode.window.showInformationMessage(readUsageSummary());
   } else if (msg.type === 'migrateCursor') {
     await vscode.commands.executeCommand('t-nexus.migrateFromCursor');
   } else if (msg.type === 'openVscode') {

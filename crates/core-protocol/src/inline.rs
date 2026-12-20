@@ -13,6 +13,9 @@ pub struct InlineEditParams {
     pub suffix: String,
     pub instruction: String,
     pub config: LlmConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub request_id: Option<String>,
 }
 
 /// Result for `edit/inline`
@@ -35,4 +38,6 @@ pub struct InlineCompletionParams {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct InlineCompletionResult {
     pub completion: String,
+    #[serde(default)]
+    pub replace_to_eol: bool,
 }

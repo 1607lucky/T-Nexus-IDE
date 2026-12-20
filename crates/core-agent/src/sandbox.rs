@@ -32,7 +32,7 @@ pub fn resolve_safe_path(workspace_root: &Path, rel: &str) -> Result<PathBuf> {
         bail!("Access to protected or sensitive file is blocked: {rel}");
     }
     if is_ignored_by_workspace(workspace_root, trimmed) {
-        bail!("Access blocked by workspace .t-nexusignore: {rel}");
+        bail!("Access blocked by workspace ignore file: {rel}");
     }
 
     Ok(workspace_root.join(rel_path))
@@ -79,6 +79,12 @@ fn is_sensitive_path(rel: &str) -> bool {
     if segments.first().is_some_and(|s| *s == ".git") {
         return true;
     }
+    if segments
+        .last()
+        .is_some_and(|s| *s == ".t-nexusignore" || *s == ".cursorignore")
+    {
+        return true;
+    }
     let Some(file_name) = segments.last().copied() else {
         return false;
     };
@@ -95,8 +101,21 @@ fn is_sensitive_path(rel: &str) -> bool {
 }
 
 fn is_ignored_by_workspace(workspace_root: &Path, rel: &str) -> bool {
-    let ignore_file = workspace_root.join(".t-nexusignore");
-    let Ok(content) = fs::read_to_string(ignore_file) else {
+    for name in [".t-nexusignore", ".cursorignore", ".cursorindexingignore"] {
+        if file_ignores(&workspace_root.join(name), rel) {
+            return true;
+        }
+    }
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        if file_ignores(&PathBuf::from(home).join(".t-nexus/ignore"), rel) {
+            return true;
+        }
+    }
+    false
+}
+
+fn file_ignores(path: &Path, rel: &str) -> bool {
+    let Ok(content) = fs::read_to_string(path) else {
         return false;
     };
     for raw_line in content.lines() {

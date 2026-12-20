@@ -11,6 +11,7 @@ use crate::retry::{
     compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
 };
 use crate::stream_tools::StreamDelta;
+use crate::{BODY_TIMEOUT, RESPONSE_TIMEOUT};
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const DEFAULT_MAX_TOKENS: u32 = 8192;
@@ -45,9 +46,10 @@ pub fn build_anthropic_payload(
             }
             ChatRole::Tool => {
                 let id = msg.tool_call_id.clone().unwrap_or_default();
+                let content = convert_tool_result_content(&msg.content);
                 anth_msgs.push(json!({
                     "role": "user",
-                    "content": [{ "type": "tool_result", "tool_use_id": id, "content": msg.content }]
+                    "content": [{ "type": "tool_result", "tool_use_id": id, "content": content }]
                 }));
             }
         }
@@ -60,10 +62,18 @@ pub fn build_anthropic_payload(
         "messages": anth_msgs,
     });
     if !system_parts.is_empty() {
-        body["system"] = json!(system_parts.join("\n\n"));
+        body["system"] = json!([{
+            "type": "text",
+            "text": system_parts.join("\n\n"),
+            "cache_control": { "type": "ephemeral" }
+        }]);
     }
     if let Some(tool_defs) = tools.filter(|t| !t.is_empty()) {
-        body["tools"] = Value::Array(convert_tools(tool_defs));
+        let mut converted = convert_tools(tool_defs);
+        if let Some(last) = converted.last_mut().and_then(Value::as_object_mut) {
+            last.insert("cache_control".into(), json!({ "type": "ephemeral" }));
+        }
+        body["tools"] = Value::Array(converted);
     }
     body
 }
@@ -90,6 +100,20 @@ fn parse_data_url(url: &str) -> Option<(&str, &str)> {
     let (meta, data) = rest.split_once(',')?;
     let media_type = meta.strip_suffix(";base64")?;
     Some((media_type, data))
+}
+
+fn convert_tool_result_content(raw: &str) -> Value {
+    if let Some((header, data_url)) = raw.split_once('\n') {
+        if header.starts_with("IMAGE:") {
+            if let Some((media_type, data)) = parse_data_url(data_url.trim()) {
+                return json!([
+                    { "type": "text", "text": header },
+                    { "type": "image", "source": { "type": "base64", "media_type": media_type, "data": data } }
+                ]);
+            }
+        }
+    }
+    json!(raw)
 }
 
 fn convert_assistant_message(msg: &ChatMessage) -> Value {
@@ -150,7 +174,22 @@ where
     } else {
         format!("{base}/messages")
     };
-    let payload = build_anthropic_payload(&config.model, messages, tools, true);
+    let mut payload = build_anthropic_payload(&config.model, messages, tools, true);
+    if let Some(max_tokens) = config.max_tokens {
+        payload["max_tokens"] = json!(max_tokens);
+    } else if config.max_mode == Some(true) {
+        payload["max_tokens"] = json!(16_384);
+    }
+    if let Some(temp) = config.temperature {
+        payload["temperature"] = json!(temp);
+    }
+    if config
+        .reasoning_effort
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        payload["thinking"] = json!({ "type": "enabled", "budget_tokens": 4096 });
+    }
 
     let Some(resp) =
         send_with_retry(http, &endpoint, config.api_key.trim(), &payload, cancel).await?
@@ -175,14 +214,24 @@ async fn send_with_retry(
             .json(payload);
         let resp = tokio::select! {
             _ = cancel.cancelled() => return Ok(None),
-            res = req.send() => res.with_context(|| format!("Failed to reach Anthropic endpoint: {endpoint}"))?,
+            res = tokio::time::timeout(RESPONSE_TIMEOUT, req.send()) => match res {
+                Ok(sent) => sent.with_context(|| format!("Failed to reach Anthropic endpoint: {endpoint}"))?,
+                Err(_) => anyhow::bail!(
+                    "Anthropic request timed out after {}s waiting for response: {endpoint}",
+                    RESPONSE_TIMEOUT.as_secs()
+                ),
+            },
         };
         let status = resp.status();
         if status.is_success() {
             return Ok(Some(resp));
         }
         let retry_after = parse_retry_after(&resp);
-        let body = resp.text().await.unwrap_or_default();
+        let body = tokio::time::timeout(BODY_TIMEOUT, resp.text())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
         if (is_retryable_status(status) || status.as_u16() == 529)
             && attempt < MAX_TRANSIENT_RETRIES
         {
@@ -216,6 +265,7 @@ mod tests {
                 tool_call_id: None,
                 tool_calls: None,
                 images: None,
+                reasoning_content: None,
             },
             ChatMessage {
                 role: ChatRole::User,
@@ -223,6 +273,7 @@ mod tests {
                 tool_call_id: None,
                 tool_calls: None,
                 images: Some(vec!["data:image/png;base64,QUFB".to_string()]),
+                reasoning_content: None,
             },
         ];
         let tools = vec![json!({
@@ -230,8 +281,10 @@ mod tests {
             "function": { "name": "read_file", "description": "Read", "parameters": { "type": "object" } }
         })];
         let body = build_anthropic_payload("claude-sonnet-4-20250514", &msgs, Some(&tools), true);
-        assert_eq!(body["system"], "Be helpful.");
+        assert_eq!(body["system"][0]["text"], "Be helpful.");
+        assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
         assert_eq!(body["tools"][0]["name"], "read_file");
+        assert_eq!(body["tools"][0]["cache_control"]["type"], "ephemeral");
         assert!(body["tools"][0].get("input_schema").is_some());
         assert_eq!(body["messages"][0]["content"][0]["type"], "image");
         assert_eq!(

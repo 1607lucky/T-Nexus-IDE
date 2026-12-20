@@ -1,0 +1,862 @@
+:root {
+  --tnexus-transcript: 15px;
+  --tnexus-transcript-lh: 24px;
+  --tnexus-radius: 12px;
+  --tnexus-pane: #141414;
+  --tnexus-surface: #1a1a1a;
+  --tnexus-surface-raised: #1f1f1f;
+  --tnexus-code-bg: #1a1a1a;
+  --tnexus-muted: #9a9a9a;
+  --tnexus-text: #ececec;
+  --tnexus-text-secondary: #d0d0d0;
+  --tnexus-stroke: rgba(255, 255, 255, 0.08);
+  --tnexus-stroke-strong: rgba(255, 255, 255, 0.16);
+  --tnexus-fill: rgba(255, 255, 255, 0.06);
+  --tnexus-btn-primary-bg: #ececec;
+  --tnexus-btn-primary-fg: #161616;
+  --tnexus-hover-overlay: rgba(20, 20, 20, 0.88);
+  --tnexus-link: #7aa2ff;
+  --tnexus-shimmer-edge: #8a8a8a;
+  --tnexus-shimmer-mid: #f0f0f0;
+  --tnexus-danger: #f87171;
+  --tnexus-danger-soft: rgba(248, 113, 113, 0.14);
+  --tnexus-warning: #fbbf24;
+  --tnexus-warning-soft: rgba(251, 191, 36, 0.14);
+  --tnexus-success: #34d399;
+}
+
+html,
+body,
+#root,
+.tnexus-root {
+  background: var(--tnexus-pane);
+  color: var(--tnexus-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', var(--vscode-font-family, sans-serif);
+  font-size: var(--tnexus-transcript);
+  line-height: var(--tnexus-transcript-lh);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tnexus-header {
+  min-height: 36px;
+  padding: 6px 10px 4px;
+  border-bottom: none;
+  background: var(--tnexus-pane);
+}
+
+.tnexus-tab {
+  max-width: 180px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  opacity: 0.55;
+}
+
+.tnexus-tab.active {
+  opacity: 1;
+  background: var(--tnexus-fill);
+}
+
+.tnexus-icon-btn {
+  width: 22px;
+  height: 22px;
+  opacity: 0.65;
+  color: var(--tnexus-text-secondary);
+}
+
+.tnexus-icon-btn:hover,
+.tnexus-icon-btn.active {
+  opacity: 1;
+}
+
+.tnexus-scroll-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tnexus-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--tnexus-pane);
+  overflow-anchor: none;
+}
+
+.tnexus-jump-bottom {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 6;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--tnexus-stroke-strong);
+  background: var(--tnexus-surface-raised);
+  color: var(--tnexus-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+.tnexus-jump-bottom:hover {
+  border-color: var(--tnexus-btn-primary-bg);
+}
+
+.tnexus-messages {
+  padding: 12px 16px 20px;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.tnexus-empty {
+  display: none;
+}
+
+.tnexus-msg {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tnexus-msg-user {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.tnexus-msg-user .tnexus-msg-body {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--tnexus-radius);
+  border: 1px solid var(--tnexus-stroke);
+  background: var(--tnexus-fill);
+  color: var(--tnexus-text);
+  font-size: var(--tnexus-transcript);
+  line-height: var(--tnexus-transcript-lh);
+  white-space: pre-wrap;
+}
+
+.tnexus-msg-assistant {
+  font-size: var(--tnexus-transcript);
+  line-height: var(--tnexus-transcript-lh);
+  color: var(--tnexus-text);
+}
+
+.tnexus-msg-assistant .tnexus-msg-body:empty {
+  display: none;
+}
+
+.tnexus-msg-head {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+  min-height: 0;
+  z-index: 2;
+}
+
+.tnexus-msg-actions {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--tnexus-hover-overlay);
+  border: 1px solid var(--tnexus-stroke);
+  opacity: 0;
+}
+
+.tnexus-msg:hover .tnexus-msg-actions {
+  opacity: 1;
+}
+
+.tnexus-msg-body,
+.tnexus-markdown {
+  font-size: var(--tnexus-transcript);
+  line-height: var(--tnexus-transcript-lh);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.tnexus-thinking,
+.tnexus-tools,
+.tnexus-tool-card {
+  margin: 0;
+  font-size: var(--tnexus-transcript);
+  line-height: var(--tnexus-transcript-lh);
+}
+
+.tnexus-thinking {
+  margin: 0 0 8px;
+}
+
+.tnexus-thinking-toggle,
+.tnexus-tool-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--tnexus-muted);
+  font-size: var(--tnexus-transcript);
+  line-height: var(--tnexus-transcript-lh);
+  padding: 0;
+}
+
+.tnexus-thinking.live .tnexus-thinking-toggle,
+.tnexus-tool-card.running .tnexus-tool-title {
+  color: var(--tnexus-text-secondary);
+}
+
+.tnexus-tool-path {
+  color: var(--tnexus-text-secondary);
+}
+
+.tnexus-thinking-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--tnexus-shimmer-edge) 0%,
+    var(--tnexus-shimmer-mid) 50%,
+    var(--tnexus-shimmer-edge) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: tnexus-shimmer 1.4s linear infinite;
+}
+
+@keyframes tnexus-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.tnexus-live-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 22px;
+  color: var(--tnexus-muted);
+}
+
+.tnexus-wave-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.tnexus-wave-dots i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--tnexus-muted);
+  animation: tnexus-dot-wave 1.2s ease-in-out infinite;
+}
+
+.tnexus-wave-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.tnexus-wave-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.tnexus-wait-secs {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tnexus-muted);
+}
+
+.tnexus-task-status {
+  margin: 6px 0 2px;
+}
+
+.tnexus-task-status.done {
+  margin-top: 4px;
+}
+
+.tnexus-task-meta {
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--tnexus-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tnexus-task-stalled {
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--vscode-editorWarning-foreground, #d7a84a);
+}
+
+.tnexus-tool-duration {
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tnexus-muted);
+}
+
+@keyframes tnexus-dot-wave {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.tnexus-thinking-body {
+  margin: 6px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--tnexus-stroke);
+  color: var(--tnexus-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tnexus-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0 0 8px;
+}
+
+.tnexus-tool-card.failed .tnexus-tool-title {
+  color: var(--tnexus-danger);
+}
+
+.tnexus-tool-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.tnexus-tool-status.status-running {
+  color: var(--tnexus-warning);
+  animation: tnexus-dot-wave 1.2s ease-in-out infinite;
+}
+
+.tnexus-tool-status.status-done {
+  color: var(--tnexus-success);
+}
+
+.tnexus-tool-status.status-failed {
+  color: var(--tnexus-danger);
+}
+
+.tnexus-tool-pre {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--tnexus-code-bg);
+  color: var(--tnexus-text-secondary);
+  border: 1px solid var(--tnexus-stroke);
+  font-size: 12px;
+  line-height: 18px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.tnexus-composer {
+  flex: 0 0 auto;
+  padding: 8px 12px 12px;
+  background: var(--tnexus-pane);
+}
+
+.tnexus-composer-card {
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-radius: var(--tnexus-radius);
+  border: 1px solid var(--tnexus-stroke);
+  background: var(--tnexus-surface);
+  box-shadow: none;
+}
+
+.tnexus-composer-card:focus-within {
+  border-color: var(--tnexus-stroke-strong);
+}
+
+.tnexus-input {
+  min-height: 24px;
+  padding: 0;
+  font-size: var(--tnexus-transcript);
+  line-height: var(--tnexus-transcript-lh);
+  color: var(--tnexus-text);
+  background: transparent;
+}
+
+.tnexus-input::placeholder {
+  color: var(--tnexus-muted);
+}
+
+.tnexus-composer-bar {
+  min-height: 24px;
+  gap: 6px;
+}
+
+.tnexus-composer-right {
+  gap: 4px;
+}
+
+.tnexus-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--tnexus-text-secondary);
+}
+
+.tnexus-pill:hover,
+.tnexus-pill.open {
+  background: var(--tnexus-fill);
+}
+
+.tnexus-mode-pill.mode-plan,
+.tnexus-mode-pill.mode-debug,
+.tnexus-mode-pill.mode-ask,
+.tnexus-mode-pill.mode-chat {
+  background: transparent;
+  color: var(--tnexus-text-secondary);
+}
+
+.tnexus-local-label,
+.tnexus-token-pct {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--tnexus-muted);
+}
+
+.tnexus-context-ring {
+  width: 16px;
+  height: 16px;
+  opacity: 0.75;
+  color: var(--tnexus-text-secondary);
+}
+
+.tnexus-circle-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.tnexus-send-circle {
+  background: var(--tnexus-btn-primary-bg);
+  color: var(--tnexus-btn-primary-fg);
+}
+
+.tnexus-send-circle:disabled {
+  opacity: 0.28;
+}
+
+.tnexus-stop-circle {
+  background: var(--tnexus-fill);
+  color: var(--tnexus-text);
+}
+
+.tnexus-review-bar {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 44px;
+  max-height: min(32vh, 30%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-width: 796px;
+  width: calc(100% - 24px);
+  margin: 0 auto 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--tnexus-stroke);
+  border-radius: 10px;
+  background: var(--tnexus-surface);
+}
+
+.tnexus-review-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tnexus-text-secondary);
+  margin-bottom: 6px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: 0 0 auto;
+  background: var(--tnexus-surface);
+}
+
+.tnexus-review-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: visible;
+}
+
+.tnexus-review-head span {
+  margin-right: auto;
+}
+
+.tnexus-review-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.tnexus-review-row:hover {
+  background: var(--tnexus-fill);
+}
+
+.tnexus-review-row .tnexus-ghost-btn {
+  opacity: 0.72;
+}
+
+.tnexus-review-row:hover .tnexus-ghost-btn {
+  opacity: 1;
+}
+
+.tnexus-review-file {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--tnexus-text);
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tnexus-review-file:hover {
+  text-decoration: underline;
+  color: var(--tnexus-link);
+}
+
+.tnexus-ghost-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--tnexus-fill);
+  color: var(--tnexus-text-secondary);
+  font-size: 12px;
+}
+
+.tnexus-cmd-card,
+.tnexus-question-card,
+.tnexus-plan-card {
+  border: 1px solid var(--tnexus-stroke);
+  border-radius: 10px;
+  background: var(--tnexus-surface);
+  color: var(--tnexus-text);
+}
+
+.tnexus-chip {
+  border-radius: 6px;
+  background: var(--tnexus-fill);
+  color: var(--tnexus-text-secondary);
+  border: none;
+}
+
+.tnexus-mention-menu,
+.tnexus-pill-menu,
+.tnexus-more-menu {
+  border-radius: 10px;
+  border-color: var(--tnexus-stroke);
+  background: var(--tnexus-surface-raised);
+  color: var(--tnexus-text);
+}
+
+.tnexus-cmd-run {
+  background: var(--tnexus-btn-primary-bg);
+  color: var(--tnexus-btn-primary-fg);
+}
+
+.tnexus-history-search,
+.tnexus-find-wrap input {
+  font-size: 13px;
+}
+
+/* ===== Grok Build Style Docked Approval Banner ===== */
+.tnexus-approval-dock {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 72px;
+  max-height: min(38vh, 40%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  max-width: 796px;
+  width: calc(100% - 24px);
+  margin: 0 auto 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--tnexus-stroke-strong);
+  background: var(--tnexus-surface);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tnexus-approval-dock.dangerous {
+  border-color: var(--tnexus-danger);
+}
+
+/* Command/preview body scrolls; head and action buttons stay pinned so
+   "允许运行 / 拒绝" are always reachable no matter how long the payload is. */
+.tnexus-dock-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tnexus-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: 0 0 auto;
+  background: var(--tnexus-surface);
+}
+
+.tnexus-dock-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--tnexus-text);
+}
+
+.tnexus-dock-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tnexus-warning);
+  box-shadow: 0 0 0 2px var(--tnexus-warning-soft);
+}
+
+.tnexus-approval-dock.dangerous .tnexus-dock-dot {
+  background: var(--tnexus-danger);
+  box-shadow: 0 0 0 2px var(--tnexus-danger-soft);
+}
+
+.tnexus-dock-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--tnexus-fill);
+  color: var(--tnexus-text-secondary);
+}
+
+.tnexus-dock-risk {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--tnexus-danger-soft);
+  color: var(--tnexus-danger);
+}
+
+.tnexus-dock-count {
+  font-size: 11px;
+  color: var(--tnexus-muted);
+}
+
+.tnexus-dock-cmd {
+  /* Never let flex shrink the payload; overflow belongs to .tnexus-dock-body. */
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--tnexus-code-bg);
+  border: 1px solid var(--tnexus-stroke);
+  color: var(--tnexus-text);
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.tnexus-dock-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+
+.tnexus-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  border: 1px solid var(--tnexus-stroke);
+  background: var(--tnexus-fill);
+  color: var(--tnexus-text);
+}
+
+.tnexus-dock-btn:hover {
+  border-color: var(--tnexus-stroke-strong);
+}
+
+.tnexus-dock-btn.primary {
+  background: var(--tnexus-btn-primary-bg);
+  color: var(--tnexus-btn-primary-fg);
+  border-color: transparent;
+}
+
+.tnexus-dock-btn.danger {
+  color: var(--tnexus-danger);
+  border-color: var(--tnexus-danger-soft);
+  background: var(--tnexus-danger-soft);
+}
+
+.tnexus-dock-meta {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--tnexus-muted);
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tnexus-dock-preview {
+  /* Single scroll container: the dock body scrolls, so drop the nested
+     120px cap that used to create a second scrollbar and squeeze buttons. */
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--tnexus-code-bg);
+  border: 1px solid var(--tnexus-stroke);
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 11.5px;
+  line-height: 17px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tnexus-dock-preview .diff-add {
+  color: var(--tnexus-success);
+}
+
+.tnexus-dock-preview .diff-del {
+  color: var(--tnexus-danger);
+}
+
+.tnexus-dock-preview .diff-ctx {
+  color: var(--tnexus-muted);
+}
+
+.tnexus-dock-reason-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.tnexus-dock-reason-row input {
+  flex: 1;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--tnexus-stroke-strong);
+  background: var(--tnexus-pane);
+  color: var(--tnexus-text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.tnexus-context-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tnexus-context-btn:hover:not(:disabled) {
+  background: var(--tnexus-hover);
+}
+
+.tnexus-context-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.tnexus-context-btn.warn .tnexus-token-pct {
+  color: #f59e0b;
+  font-weight: 600;
+}
+
+.tnexus-composer-card.dragging {
+  border-color: var(--vscode-focusBorder, #6366f1);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.22);
+}

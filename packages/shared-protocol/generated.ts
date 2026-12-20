@@ -17,7 +17,7 @@ export type RequestCancelParams = { request_id: string, };
 
 export type RequestCancelResult = { request_id: string, cancelled: boolean, };
 
-export type LlmConfig = { base_url: string, api_key: string, model: string, proxy_url?: string, extra_headers?: { [key in string]?: string }, fallback_model?: string, embedding_model?: string, };
+export type LlmConfig = { base_url: string, api_key: string, model: string, proxy_url?: string, extra_headers?: { [key in string]?: string }, fallback_model?: string, embedding_model?: string, temperature?: number, max_tokens?: number, max_mode?: boolean, reasoning_effort?: string, };
 
 export type ChatRole = "system" | "user" | "assistant" | "tool";
 
@@ -25,15 +25,37 @@ export type ToolCallFunction = { name: string, arguments: string, };
 
 export type ToolCall = { id: string, type: string, function: ToolCallFunction, };
 
-export type ChatMessage = { role: ChatRole, content: string, tool_call_id?: string, tool_calls?: Array<ToolCall>, images?: Array<string>, };
+export type ChatMessage = { role: ChatRole, content: string, tool_call_id?: string, tool_calls?: Array<ToolCall>, reasoning_content?: string, images?: Array<string>, };
 
 export type ChatSendParams = { session_id: string, request_id: string, messages: Array<ChatMessage>, config: LlmConfig, workspace_root?: string, use_codebase_context: boolean, };
 
-export type ChatChunkEvent = { session_id: string, request_id: string, delta: string, done: boolean, error?: string, };
+export type ChatChunkEvent = { session_id: string, request_id: string, delta: string, done: boolean, error?: string, sources?: Array<string>, };
 
-export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, workspace_roots: Array<string>, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, plan_only: boolean, debug_mode: boolean, auto_run: boolean, };
+export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, workspace_roots: Array<string>, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, plan_only: boolean, debug_mode: boolean, auto_run: boolean, ask_only: boolean, manual_mode: boolean, custom_prompt?: string, pinned_skill?: string, allow_commands: Array<string>, deny_commands: Array<string>, privacy_mode: boolean, permission_mode?: string, };
 
-export type AgentApprovalParams = { approval_id: string, approved: boolean, };
+export type AgentSteerParams = { request_id: string, message: string, };
+
+export type AgentSteerResult = { request_id: string, accepted: boolean, };
+
+export type AgentAnswerParams = { question_id: string, answer: string, };
+
+export type AgentAnswerResult = { question_id: string, resolved: boolean, };
+
+export type ChatCompactParams = { messages: Array<ChatMessage>, config: LlmConfig, };
+
+export type ChatCompactResult = { summary: string, };
+
+export type EditApplyParams = { workspace_root: string, file_path: string, snippet: string, };
+
+export type EditApplyResult = { file_path: string, applied: boolean, diff_summary: string, };
+
+export type LlmProbeParams = { config: LlmConfig, };
+
+export type LlmProbeResult = { ok: boolean, message: string, };
+
+export type TodoItem = { id: string, content: string, status: string, };
+
+export type AgentApprovalParams = { approval_id: string, approved: boolean, reason?: string, };
 
 export type AgentApprovalResult = { approval_id: string, resolved: boolean, };
 
@@ -41,7 +63,15 @@ export type AgentDiagnosticsParams = { diag_id: string, diagnostics: string, };
 
 export type AgentDiagnosticsResult = { diag_id: string, resolved: boolean, };
 
-export type AgentEventKind = { "kind": "tool_call", tool_name: string, arguments: string, } | { "kind": "tool_result", tool_name: string, success: boolean, output: string, } | { "kind": "checkpoint_created", checkpoint_id: string, summary: string, file_path?: string, } | { "kind": "command_approval_required", approval_id: string, command: string, dangerous: boolean, } | { "kind": "diagnostics_requested", diag_id: string, file_path: string, } | { "kind": "reasoning_delta", delta: string, } | { "kind": "text_delta", delta: string, } | { "kind": "done" } | { "kind": "error", message: string, };
+export type AgentCommandResultParams = { command_id: string, exit_code: number, output: string, };
+
+export type AgentCommandResult = { command_id: string, resolved: boolean, };
+
+export type AgentBrowserResultParams = { action_id: string, output: string, };
+
+export type AgentBrowserResult = { action_id: string, resolved: boolean, };
+
+export type AgentEventKind = { "kind": "tool_call", tool_call_id: string, tool_name: string, arguments: string, } | { "kind": "tool_result", tool_call_id: string, tool_name: string, success: boolean, output: string, } | { "kind": "tool_output_delta", tool_call_id: string, delta: string, } | { "kind": "question_required", question_id: string, prompt: string, options: Array<string>, } | { "kind": "todo_updated", items: Array<TodoItem>, } | { "kind": "plan_ready", markdown: string, } | { "kind": "usage", prompt_tokens: number, completion_tokens: number, } | { "kind": "step_limit", max_steps: number, } | { "kind": "checkpoint_created", checkpoint_id: string, summary: string, file_path?: string, } | { "kind": "command_approval_required", approval_id: string, command: string, dangerous: boolean, tool_call_id?: string, cwd?: string, preview?: string, risk_reason?: string, } | { "kind": "diagnostics_requested", diag_id: string, file_path: string, } | { "kind": "command_execute_requested", command_id: string, command: string, cwd: string, timeout_secs: bigint, } | { "kind": "browser_action_requested", action_id: string, action: string, payload: string, } | { "kind": "reasoning_delta", delta: string, } | { "kind": "text_delta", delta: string, } | { "kind": "subagent_status", name: string, detail: string, } | { "kind": "done" } | { "kind": "error", message: string, };
 
 export type AgentEvent = { session_id: string, request_id: string, event: AgentEventKind, };
 
@@ -69,13 +99,19 @@ export type SearchHit = { chunk: CodeChunk, score: number, };
 
 export type IndexSearchResult = { hits: Array<SearchHit>, };
 
-export type InlineEditParams = { file_path: string, language_id: string, prefix: string, selection: string, suffix: string, instruction: string, config: LlmConfig, };
+export type InlineEditParams = { file_path: string, language_id: string, prefix: string, selection: string, suffix: string, instruction: string, config: LlmConfig, request_id?: string, };
 
 export type InlineEditResult = { replacement: string, };
 
+export type InlineEditChunkEvent = { request_id: string, delta: string, done: boolean, replacement?: string, error?: string, };
+
 export type InlineCompletionParams = { file_path: string, language_id: string, prefix: string, suffix: string, config: LlmConfig, };
 
-export type InlineCompletionResult = { completion: string, };
+export type InlineCompletionResult = { completion: string, replace_to_eol: boolean, };
+
+export type MemoryExtractParams = { messages: Array<ChatMessage>, config: LlmConfig, };
+
+export type MemoryExtractResult = { facts: Array<string>, };
 
 export type McpStatusParams = { workspace_root: string, };
 

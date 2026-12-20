@@ -126,6 +126,9 @@ pub async fn handle_run(
 
     agent_runner
         .run_cancellable(params, guard.token(), move |kind| {
+            if matches!(kind, tnexus_protocol::AgentEventKind::Done) {
+                crate::transport::persist_agent_done(&session_id, &request_id);
+            }
             let payload = AgentEvent {
                 session_id: session_id.clone(),
                 request_id: request_id.clone(),

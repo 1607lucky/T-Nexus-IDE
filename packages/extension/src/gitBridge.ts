@@ -2,6 +2,7 @@ import * as cp from 'child_process';
 import type { InlineEditParams, InlineEditResult } from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig, getWorkspaceRoot } from './config';
+import { showReviewFindings } from './reviewPanel';
 import { DaemonClient } from './daemonClient';
 
 const MAX_GIT_DIFF_CHARS = 12_000;
@@ -30,6 +31,25 @@ function runGit(workspaceRoot: string, args: string[]): Promise<string> {
   });
 }
 
+export async function collectGitBlame(
+  workspaceRoot: string | null,
+  relPath?: string
+): Promise<string> {
+  if (!workspaceRoot) {
+    return 'No workspace folder open.';
+  }
+  const file =
+    relPath ||
+    (vscode.window.activeTextEditor
+      ? vscode.workspace.asRelativePath(vscode.window.activeTextEditor.document.uri)
+      : '');
+  if (!file) {
+    return 'Open a file to collect git blame.';
+  }
+  const blame = await runGit(workspaceRoot, ['blame', '--date=short', '-L', '1,80', file]);
+  return blame ? `git blame ${file}:\n${blame}` : `No blame output for ${file}.`;
+}
+
 export async function collectGitContext(workspaceRoot: string | null): Promise<string> {
   if (!workspaceRoot) {
     return 'No workspace folder open.';
@@ -37,8 +57,16 @@ export async function collectGitContext(workspaceRoot: string | null): Promise<s
   const status = await runGit(workspaceRoot, ['status', '--short']);
   const staged = await runGit(workspaceRoot, ['diff', '--cached']);
   const unstaged = await runGit(workspaceRoot, ['diff']);
+  const branch = await runGit(workspaceRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const log = await runGit(workspaceRoot, ['log', '--oneline', '-12']);
 
   const parts: string[] = [];
+  if (branch) {
+    parts.push(`branch: ${branch}`);
+  }
+  if (log) {
+    parts.push(`recent commits:\n${log}`);
+  }
   if (status) {
     parts.push(`git status --short:\n${status}`);
   }
@@ -53,6 +81,36 @@ export async function collectGitContext(workspaceRoot: string | null): Promise<s
   return combined.length > MAX_GIT_DIFF_CHARS
     ? `${combined.slice(0, MAX_GIT_DIFF_CHARS)}\n... [git diff truncated]`
     : combined;
+}
+
+export async function collectGitCommitDiff(workspaceRoot: string | null): Promise<string> {
+  if (!workspaceRoot) {
+    return 'No workspace folder open.';
+  }
+  const staged = await runGit(workspaceRoot, ['diff', '--cached']);
+  const unstaged = await runGit(workspaceRoot, ['diff']);
+  const combined = [staged && `staged:\n${staged}`, unstaged && `unstaged:\n${unstaged}`]
+    .filter(Boolean)
+    .join('\n\n');
+  return clipGit(combined || 'Working tree is clean.');
+}
+
+export async function collectGitBranchDiff(workspaceRoot: string | null): Promise<string> {
+  if (!workspaceRoot) {
+    return 'No workspace folder open.';
+  }
+  const hasMain = Boolean(await runGit(workspaceRoot, ['rev-parse', '--verify', 'main']));
+  const hasMaster = Boolean(await runGit(workspaceRoot, ['rev-parse', '--verify', 'master']));
+  const base = hasMain ? 'main' : hasMaster ? 'master' : 'HEAD';
+  const diff = await runGit(workspaceRoot, ['diff', `${base}...HEAD`]);
+  const unstaged = await runGit(workspaceRoot, ['diff']);
+  return clipGit([diff, unstaged].filter(Boolean).join('\n\n') || 'No branch diff.');
+}
+
+function clipGit(text: string): string {
+  return text.length > MAX_GIT_DIFF_CHARS
+    ? `${text.slice(0, MAX_GIT_DIFF_CHARS)}\n... [git diff truncated]`
+    : text;
 }
 
 export async function generateCommitMessage(daemon: DaemonClient): Promise<void> {
@@ -107,7 +165,10 @@ export async function generateCommitMessage(daemon: DaemonClient): Promise<void>
   }
 }
 
-export async function reviewWorkspaceChanges(daemon: DaemonClient): Promise<void> {
+export async function reviewWorkspaceChanges(
+  daemon: DaemonClient,
+  kind: 'review' | 'issues' | 'security' = 'review'
+): Promise<void> {
   const workspaceRoot = getWorkspaceRoot();
   if (!workspaceRoot) {
     vscode.window.showWarningMessage('Open a git workspace to run AI Code Review.');
@@ -133,8 +194,7 @@ export async function reviewWorkspaceChanges(daemon: DaemonClient): Promise<void
         prefix: '',
         selection: diff,
         suffix: '',
-        instruction:
-          'Perform a thorough Bugbot-style code review of this git diff. Group findings by severity ([CRITICAL], [HIGH], [MEDIUM], [LOW]) with exact `file:line` references, focusing on bugs, security vulnerabilities, race conditions, and performance issues. Conclude with a concise summary. Return clean Markdown.',
+        instruction: reviewInstruction(kind),
         config: getLlmConfig(),
       };
       const res = await daemon.request<InlineEditResult>('edit/inline', params);
@@ -142,9 +202,16 @@ export async function reviewWorkspaceChanges(daemon: DaemonClient): Promise<void
     }
   );
 
-  const doc = await vscode.workspace.openTextDocument({
-    language: 'markdown',
-    content: `# T-Nexus AI Code Review\n\n${report}\n`,
-  });
-  await vscode.window.showTextDocument(doc, { preview: true });
+  const title = `T-Nexus ${kind === 'security' ? 'Security Review' : kind === 'issues' ? 'Find Issues' : 'AI Code Review'}`;
+  await showReviewFindings(title, report);
+}
+
+function reviewInstruction(kind: 'review' | 'issues' | 'security'): string {
+  if (kind === 'issues') {
+    return 'Find likely bugs, broken edge cases, and logic errors in this git diff. Ignore style nits. Group by severity with exact `file:line` references. Return clean Markdown.';
+  }
+  if (kind === 'security') {
+    return 'Perform a security review of this git diff. Focus on injection, authz, secrets, unsafe deserialization, path traversal, SSRF, and crypto misuse. Group by severity with exact `file:line` references. Return clean Markdown.';
+  }
+  return 'Perform a thorough Bugbot-style code review of this git diff. Group findings by severity ([CRITICAL], [HIGH], [MEDIUM], [LOW]) with exact `file:line` references, focusing on bugs, security vulnerabilities, race conditions, and performance issues. Conclude with a concise summary. Return clean Markdown.';
 }

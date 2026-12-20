@@ -1,7 +1,13 @@
-import type { InlineEditParams, InlineEditResult } from '@t-nexus/shared-protocol';
+import type {
+  InlineEditChunkEvent,
+  InlineEditParams,
+  InlineEditResult,
+} from '@t-nexus/shared-protocol';
 import * as vscode from 'vscode';
 import { getLlmConfig } from './config';
 import { DaemonClient } from './daemonClient';
+import { promptInlineInstruction, registerInlinePrompt } from './inlinePrompt';
+import { addedDeco, clearInlineDiff, paintInlineDiff, removedDeco } from './inlinePreview';
 
 interface PendingInlineHunk {
   uri: vscode.Uri;
@@ -15,16 +21,9 @@ class InlineHunkReviewManager implements vscode.CodeLensProvider {
   private readonly hunks = new Map<string, PendingInlineHunk>();
   private readonly emitter = new vscode.EventEmitter<void>();
   public readonly onDidChangeCodeLenses = this.emitter.event;
-  private readonly decoration = vscode.window.createTextEditorDecorationType({
-    backgroundColor: 'rgba(46, 160, 67, 0.20)',
-    isWholeLine: true,
-    overviewRulerColor: 'rgba(46, 160, 67, 0.8)',
-    overviewRulerLane: vscode.OverviewRulerLane.Right,
-  });
-
   public setHunk(editor: vscode.TextEditor, hunk: PendingInlineHunk): void {
     this.hunks.set(hunk.uri.toString(), hunk);
-    editor.setDecorations(this.decoration, [hunk.insertedRange]);
+    paintInlineDiff(editor, hunk.insertedRange, hunk.originalText);
     this.emitter.fire();
   }
 
@@ -34,11 +33,7 @@ class InlineHunkReviewManager implements vscode.CodeLensProvider {
 
   public clearHunk(uri: vscode.Uri): void {
     this.hunks.delete(uri.toString());
-    for (const ed of vscode.window.visibleTextEditors) {
-      if (ed.document.uri.toString() === uri.toString()) {
-        ed.setDecorations(this.decoration, []);
-      }
-    }
+    clearInlineDiff(uri);
     this.emitter.fire();
   }
 
@@ -69,17 +64,21 @@ class InlineHunkReviewManager implements vscode.CodeLensProvider {
   }
 
   public dispose(): void {
-    this.decoration.dispose();
     this.emitter.dispose();
   }
 }
 
 export function registerInlineEdit(context: vscode.ExtensionContext, daemon: DaemonClient): void {
   const manager = new InlineHunkReviewManager();
+  const prompt = registerInlinePrompt(context);
   context.subscriptions.push(
     manager,
+    addedDeco,
+    removedDeco,
     vscode.languages.registerCodeLensProvider({ scheme: 'file' }, manager),
-    vscode.commands.registerCommand('t-nexus.inlineEdit', () => executeInlineEdit(manager, daemon)),
+    vscode.commands.registerCommand('t-nexus.inlineEdit', (opts?: { askOnly?: boolean }) =>
+      executeInlineEdit(manager, daemon, prompt, Boolean(opts?.askOnly))
+    ),
     vscode.commands.registerCommand('t-nexus.inlineAccept', (uri: vscode.Uri) =>
       manager.clearHunk(uri)
     ),
@@ -94,7 +93,9 @@ export function registerInlineEdit(context: vscode.ExtensionContext, daemon: Dae
 
 async function executeInlineEdit(
   manager: InlineHunkReviewManager,
-  daemon: DaemonClient
+  daemon: DaemonClient,
+  prompt: vscode.CommentController,
+  askOnly: boolean
 ): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
@@ -102,24 +103,37 @@ async function executeInlineEdit(
     return;
   }
 
-  const isEmpty = editor.selection.isEmpty;
-  const instruction = await vscode.window.showInputBox({
-    prompt: isEmpty
-      ? 'T-Nexus IDE: Generate code at cursor (Cmd+K)'
-      : 'T-Nexus IDE: Edit selection (Cmd+K)',
-    placeHolder: isEmpty
-      ? 'Describe what code to generate here...'
-      : 'Describe how to modify the selected code...',
-  });
+  const instruction = await promptInlineInstruction(prompt, editor);
   if (!instruction?.trim()) {
     return;
   }
+  if (askOnly || instruction.trim().startsWith('?')) {
+    const answer = await requestReplacement(
+      editor.document,
+      editor.selection.isEmpty
+        ? new vscode.Range(editor.selection.active, editor.selection.active)
+        : new vscode.Range(editor.selection.start, editor.selection.end),
+      `Answer this question without rewriting code: ${instruction.trim().replace(/^\?/, '')}`,
+      daemon,
+      false
+    );
+    void vscode.window.showInformationMessage(answer.slice(0, 400) || 'No answer returned.');
+    return;
+  }
 
-  const targetRange = isEmpty
-    ? new vscode.Range(editor.selection.active, editor.selection.active)
-    : new vscode.Range(editor.selection.start, editor.selection.end);
-
-  await applyInlineGeneration(editor, targetRange, instruction.trim(), manager, daemon);
+  const ranges =
+    editor.selections.length > 0
+      ? editor.selections.map((s) =>
+          s.isEmpty ? new vscode.Range(s.active, s.active) : new vscode.Range(s.start, s.end)
+        )
+      : [
+          editor.selection.isEmpty
+            ? new vscode.Range(editor.selection.active, editor.selection.active)
+            : new vscode.Range(editor.selection.start, editor.selection.end),
+        ];
+  for (const targetRange of ranges) {
+    await applyInlineGeneration(editor, targetRange, instruction.trim(), manager, daemon);
+  }
 }
 
 async function applyInlineGeneration(
@@ -131,25 +145,40 @@ async function applyInlineGeneration(
 ): Promise<void> {
   const doc = editor.document;
   const originalText = doc.getText(targetRange);
-  const replacement = await requestReplacement(doc, targetRange, instruction, daemon);
-  const startOffset = doc.offsetAt(targetRange.start);
-
-  const edit = new vscode.WorkspaceEdit();
-  edit.replace(doc.uri, targetRange, replacement);
-  if (!(await vscode.workspace.applyEdit(edit))) {
-    return;
-  }
-
-  const updatedDoc = editor.document;
-  const endPos = updatedDoc.positionAt(startOffset + replacement.length);
-  const insertedRange = new vscode.Range(targetRange.start, endPos);
+  let liveRange = targetRange;
+  const replacement = await requestReplacement(
+    doc,
+    targetRange,
+    instruction,
+    daemon,
+    true,
+    async (preview) => {
+      liveRange = await replaceLive(doc.uri, liveRange, preview);
+    }
+  );
+  liveRange = await replaceLive(doc.uri, liveRange, replacement || originalText);
+  const insertedRange = liveRange;
   manager.setHunk(editor, {
     uri: doc.uri,
     startLine: targetRange.start.line,
-    endLine: endPos.line,
+    endLine: insertedRange.end.line,
     originalText,
     insertedRange,
   });
+  await vscode.window.showTextDocument(doc, { preview: false, preserveFocus: false });
+}
+
+async function replaceLive(
+  uri: vscode.Uri,
+  range: vscode.Range,
+  text: string
+): Promise<vscode.Range> {
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(uri, range, text);
+  await vscode.workspace.applyEdit(edit);
+  const doc = await vscode.workspace.openTextDocument(uri);
+  const startOffset = doc.offsetAt(range.start);
+  return new vscode.Range(range.start, doc.positionAt(startOffset + text.length));
 }
 
 async function rejectInlineHunk(manager: InlineHunkReviewManager, uri: vscode.Uri): Promise<void> {
@@ -194,7 +223,9 @@ async function requestReplacement(
   doc: vscode.TextDocument,
   targetRange: vscode.Range,
   instruction: string,
-  daemon: DaemonClient
+  daemon: DaemonClient,
+  previewInEditor: boolean,
+  onPreview?: (text: string) => Promise<void>
 ): Promise<string> {
   const prefixStartLine = Math.max(0, targetRange.start.line - 40);
   const suffixEndLine = Math.min(doc.lineCount - 1, targetRange.end.line + 40);
@@ -212,24 +243,52 @@ async function requestReplacement(
     )
   );
 
+  const requestId = `inline-${Date.now()}`;
   return vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: 'T-Nexus IDE: Generating inline edit...',
-      cancellable: false,
+      cancellable: true,
     },
-    async () => {
-      const params: InlineEditParams = {
-        file_path: vscode.workspace.asRelativePath(doc.uri),
-        language_id: doc.languageId,
-        prefix,
-        selection,
-        suffix,
-        instruction,
-        config: getLlmConfig(),
+    async (_progress, token) => {
+      if (token.isCancellationRequested) {
+        return '';
+      }
+      let streamed = '';
+      const onNote = (method: string, payload: unknown) => {
+        if (method !== 'edit/inline_chunk') {
+          return;
+        }
+        const chunk = payload as InlineEditChunkEvent;
+        if (chunk.request_id !== requestId) {
+          return;
+        }
+        streamed += chunk.delta;
+        const preview = chunk.replacement ?? streamed;
+        if (previewInEditor && preview && onPreview) {
+          void onPreview(preview);
+        }
       };
-      const res = await daemon.request<InlineEditResult>('edit/inline', params);
-      return res.replacement;
+      daemon.on('notification', onNote);
+      token.onCancellationRequested(() => {
+        void daemon.request('request/cancel', { request_id: requestId });
+      });
+      try {
+        const params: InlineEditParams = {
+          file_path: vscode.workspace.asRelativePath(doc.uri),
+          language_id: doc.languageId,
+          prefix,
+          selection,
+          suffix,
+          instruction,
+          config: getLlmConfig(),
+          request_id: requestId,
+        };
+        const res = await daemon.request<InlineEditResult>('edit/inline', params);
+        return res.replacement;
+      } finally {
+        daemon.off('notification', onNote);
+      }
     }
   );
 }

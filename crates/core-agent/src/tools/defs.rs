@@ -1,0 +1,247 @@
+use serde_json::{json, Value};
+
+pub fn extra_read_tools() -> Vec<Value> {
+    let mut defs = search_read_tools();
+    defs.extend(inspect_read_tools());
+    defs
+}
+
+fn search_read_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "glob_file_search",
+            "Find files by glob pattern such as **/*.rs or src/**/*.ts.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "pattern": { "type": "string" },
+                    "path": { "type": "string", "description": "Optional relative directory" }
+                },
+                "required": ["pattern"]
+            }),
+        ),
+        tool(
+            "web_fetch",
+            "Fetch a URL and return readable text for documentation or pages.",
+            json!({
+                "type": "object",
+                "properties": { "url": { "type": "string" } },
+                "required": ["url"]
+            }),
+        ),
+        tool(
+            "fetch_rules",
+            "Load workspace rules, including glob/alwaysApply filtered rules.",
+            json!({
+                "type": "object",
+                "properties": { "path": { "type": "string", "description": "Optional file path to match globs" } }
+            }),
+        ),
+        tool(
+            "ask_question",
+            "Ask the user a clarifying question and wait for the answer.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "prompt": { "type": "string" },
+                    "options": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["prompt"]
+            }),
+        ),
+        tool(
+            "todo_write",
+            "Replace the Agent todo list. Each item needs content and optional status.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "items": { "type": "array", "items": { "type": "object" } }
+                },
+                "required": ["items"]
+            }),
+        ),
+    ]
+}
+
+fn inspect_read_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "todo_read",
+            "Read the current Agent todo list.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool(
+            "read_lints",
+            "Request current LSP diagnostics for a file or the workspace.",
+            json!({
+                "type": "object",
+                "properties": { "path": { "type": "string" } }
+            }),
+        ),
+        tool(
+            "mcp_list_resources",
+            "List MCP resources from connected servers.",
+            json!({ "type": "object", "properties": { "server": { "type": "string" } } }),
+        ),
+        tool(
+            "mcp_read_resource",
+            "Read one MCP resource by URI.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "server": { "type": "string" },
+                    "uri": { "type": "string" }
+                },
+                "required": ["uri"]
+            }),
+        ),
+        tool(
+            "mcp_list_prompts",
+            "List MCP prompts from connected servers.",
+            json!({ "type": "object", "properties": { "server": { "type": "string" } } }),
+        ),
+        tool(
+            "browser_navigate",
+            "Open a URL in the IDE browser panel and return page text.",
+            json!({
+                "type": "object",
+                "properties": { "url": { "type": "string" } },
+                "required": ["url"]
+            }),
+        ),
+        tool(
+            "browser_snapshot",
+            "Return visible text and a compact outline of the current browser page.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+    ]
+}
+
+pub fn extra_write_tools() -> Vec<Value> {
+    let mut defs = file_write_tools();
+    defs.extend(browser_write_tools());
+    defs
+}
+
+fn file_write_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "multi_edit",
+            "Atomically apply multiple search/replace edits to a single file with one checkpoint.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "edits": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "search": { "type": "string" },
+                                "replace": { "type": "string" }
+                            },
+                            "required": ["search", "replace"]
+                        }
+                    }
+                },
+                "required": ["path", "edits"]
+            }),
+        ),
+        tool(
+            "delete_file",
+            "Delete a workspace file after creating a checkpoint.",
+            json!({
+                "type": "object",
+                "properties": { "path": { "type": "string" } },
+                "required": ["path"]
+            }),
+        ),
+        tool(
+            "rename_file",
+            "Rename or move a workspace file after creating a checkpoint.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "from": { "type": "string" },
+                    "to": { "type": "string" }
+                },
+                "required": ["from", "to"]
+            }),
+        ),
+        tool(
+            "run_background",
+            "Start a long-running command and return a job id.",
+            json!({
+                "type": "object",
+                "properties": { "command": { "type": "string" } },
+                "required": ["command"]
+            }),
+        ),
+        tool(
+            "await_job",
+            "Read output or exit status of a background job.",
+            json!({
+                "type": "object",
+                "properties": { "job_id": { "type": "string" } },
+                "required": ["job_id"]
+            }),
+        ),
+        tool(
+            "write_job_stdin",
+            "Send stdin to a running background job.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string" },
+                    "input": { "type": "string" }
+                },
+                "required": ["job_id", "input"]
+            }),
+        ),
+    ]
+}
+
+fn browser_write_tools() -> Vec<Value> {
+    vec![
+        tool(
+            "browser_click",
+            "Click an element in the IDE browser by CSS selector.",
+            json!({
+                "type": "object",
+                "properties": { "selector": { "type": "string" } },
+                "required": ["selector"]
+            }),
+        ),
+        tool(
+            "browser_type",
+            "Type text into an element in the IDE browser by CSS selector.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "selector": { "type": "string" },
+                    "text": { "type": "string" }
+                },
+                "required": ["selector", "text"]
+            }),
+        ),
+        tool(
+            "generate_image",
+            "Generate an image file from a prompt when the provider supports images.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "prompt": { "type": "string" },
+                    "path": { "type": "string" }
+                },
+                "required": ["prompt", "path"]
+            }),
+        ),
+    ]
+}
+
+fn tool(name: &str, description: &str, parameters: Value) -> Value {
+    json!({
+        "type": "function",
+        "function": { "name": name, "description": description, "parameters": parameters }
+    })
+}

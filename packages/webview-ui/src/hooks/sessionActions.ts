@@ -1,21 +1,22 @@
 import React from 'react';
 import { postToExtension } from '../services/vscode';
-import { ChatMessage, ContextAttachment, SessionMode } from '../types';
-import {
-  buildCompactedMessages,
-  formatSessionMarkdown,
-  markApprovalDecision,
-} from './sessionEvents';
+import { ChatMessage, ContextAttachment, SessionMode, ToolTrace } from '../types';
+import { extractTypedMentions, mentionKind } from '../mentions';
+import { formatSessionMarkdown, markApprovalDecision } from './sessionEvents';
 
 export interface ActionDeps {
   indexing: boolean;
   busy: boolean;
   mode: SessionMode;
   sessionId: string;
+  targetPath?: string;
   messages: ChatMessage[];
   attachments: ContextAttachment[];
-  useCodebase: boolean;
   autoRun: boolean;
+  maxMode?: boolean;
+  reasoning?: string;
+  customPrompt?: string;
+  pinnedSkill?: string;
   activeReqIdRef: React.MutableRefObject<string | null>;
   setIndexing: React.Dispatch<React.SetStateAction<boolean>>;
   setIndexLabel: React.Dispatch<React.SetStateAction<string>>;
@@ -37,14 +38,18 @@ export function createSessionActions(d: ActionDeps) {
     },
     restoreCheckpoint: (checkpointId: string) =>
       postToExtension('checkpoint/restore', { checkpointId }),
-    resolveApproval: (approvalId: string, approved: boolean) => {
-      postToExtension('agent/approve', { approvalId, approved });
+    resolveApproval: (approvalId: string, approved: boolean, reason?: string) => {
+      postToExtension('agent/approve', { approvalId, approved, reason });
       d.setMessages((prev) => markApprovalDecision(prev, approvalId, approved));
     },
     cancelActiveRequest: () => {
       if (d.activeReqIdRef.current) {
         postToExtension('request/cancel', { requestId: d.activeReqIdRef.current });
       }
+      d.setBusy(false);
+      d.activeReqIdRef.current = null;
+      const finishedAt = Date.now();
+      d.setMessages((prev) => prev.map((m) => finalizeInterrupted(m, finishedAt)));
     },
     addFileAttachment: (filePath: string) => {
       const kind = resolveAttachmentKind(filePath);
@@ -53,6 +58,17 @@ export function createSessionActions(d: ActionDeps) {
           ? prev
           : [...prev, { id: `${kind}-${Date.now()}-${filePath}`, kind, filePath }]
       );
+    },
+    addPasteAttachment: (content: string) => {
+      d.setAttachments((prev) => [
+        ...prev,
+        {
+          id: `paste-${Date.now()}`,
+          kind: 'snippet',
+          filePath: 'clipboard',
+          content: content.slice(0, 16_000),
+        },
+      ]);
     },
     addImageAttachment: (name: string, dataUrl: string) => {
       d.setAttachments((prev) =>
@@ -77,8 +93,34 @@ export function createSessionActions(d: ActionDeps) {
     deleteSession: (id: string) => postToExtension('sessions/delete', { sessionId: id }),
     compactSession: () => {
       if (!d.busy && d.messages.length >= 4) {
-        d.setMessages((prev) => buildCompactedMessages(prev));
+        postToExtension('chat/compact', {
+          messages: serializeHistory(d.messages),
+        });
       }
+    },
+    answerQuestion: (questionId: string, answer: string) => {
+      postToExtension('agent/answer', { questionId, answer });
+      d.setMessages((prev) =>
+        prev.map((m) => ({
+          ...m,
+          questions: m.questions?.map((q) => (q.questionId === questionId ? { ...q, answer } : q)),
+        }))
+      );
+    },
+    keepCheckpoint: (checkpointId: string) => {
+      postToExtension('checkpoint/keep', { checkpointId });
+      d.setMessages((prev) =>
+        prev.map((m) => ({
+          ...m,
+          checkpoints: m.checkpoints?.map((cp) =>
+            cp.checkpointId === checkpointId ? { ...cp, kept: true } : cp
+          ),
+        }))
+      );
+    },
+    buildPlan: (markdown: string) => {
+      postToExtension('ui/setMode', { mode: 'agent' });
+      sendUserPrompt(d, `Build this approved plan:\n\n${markdown}`);
     },
     editMessage: (messageId: string, nextContent: string) =>
       editAndResendMessage(d, messageId, nextContent),
@@ -92,7 +134,14 @@ export function createSessionActions(d: ActionDeps) {
       await navigator.clipboard.writeText(md);
       return true;
     },
-    sendPrompt: (text: string) => sendUserPrompt(d, text),
+    sendPrompt: (text: string, attachments?: ContextAttachment[]) =>
+      sendUserPrompt(d, text, attachments),
+    steerPrompt: (text: string) => {
+      const requestId = d.activeReqIdRef.current;
+      if (requestId && text.trim()) {
+        postToExtension('agent/steer', { requestId, message: text.trim() });
+      }
+    },
   };
 }
 
@@ -109,21 +158,36 @@ function runHistoryTurn(
   dispatchPrompt(
     d.mode,
     d.sessionId,
+    d.targetPath,
     requestId,
     nextHistory,
     attachments,
-    d.useCodebase,
-    d.autoRun
+    d.autoRun,
+    d.maxMode,
+    d.reasoning,
+    d.customPrompt,
+    d.pinnedSkill
   );
 }
 
-function sendUserPrompt(d: ActionDeps, text: string): void {
+function sendUserPrompt(d: ActionDeps, text: string, queued?: ContextAttachment[]): void {
   const trimmed = text.trim();
-  const currentAttachments = [...d.attachments];
+  const currentAttachments = [...(queued ?? d.attachments)];
+  for (const token of extractTypedMentions(trimmed)) {
+    const filePath = mentionKind(token);
+    if (!currentAttachments.some((a) => a.filePath === filePath)) {
+      currentAttachments.push({
+        id: `typed-${filePath}`,
+        kind: resolveAttachmentKind(filePath),
+        filePath,
+      });
+    }
+  }
   const images = currentAttachments
     .filter((a) => a.kind === 'image' && a.dataUrl)
     .map((a) => a.dataUrl as string);
-  if ((!trimmed && images.length === 0) || d.busy) {
+  const hasPaste = currentAttachments.some((a) => a.kind === 'snippet' && a.content);
+  if (!trimmed && images.length === 0 && !hasPaste) {
     return;
   }
   const nextHistory: ChatMessage[] = [
@@ -131,7 +195,7 @@ function sendUserPrompt(d: ActionDeps, text: string): void {
     {
       id: `user-${Date.now()}`,
       role: 'user',
-      content: trimmed || 'Inspect the attached image(s).',
+      content: trimmed || (hasPaste ? 'Use the pasted context.' : 'Inspect the attached image(s).'),
       attachments: currentAttachments,
       images: images.length > 0 ? images : undefined,
     },
@@ -187,8 +251,24 @@ function resolveAttachmentKind(filePath: string): ContextAttachment['kind'] {
   if (filePath === 'diagnostics' || filePath === 'git' || filePath === 'symbols') {
     return filePath;
   }
-  if (filePath === 'rules' || filePath === 'terminal') {
+  if (
+    filePath === 'rules' ||
+    filePath === 'terminal' ||
+    filePath === 'web' ||
+    filePath === 'browser' ||
+    filePath === 'codebase' ||
+    filePath === 'blame'
+  ) {
     return filePath;
+  }
+  if (filePath.startsWith('past:')) {
+    return 'pastChat';
+  }
+  if (filePath === 'git:commit' || filePath === 'git:branch') {
+    return 'file';
+  }
+  if (filePath.endsWith('/')) {
+    return 'folder';
   }
   if (filePath.startsWith('doc:')) {
     return 'doc';
@@ -196,12 +276,26 @@ function resolveAttachmentKind(filePath: string): ContextAttachment['kind'] {
   return filePath.startsWith('notepad:') ? 'notepad' : 'file';
 }
 
+function finalizeInterrupted(msg: ChatMessage, finishedAt: number): ChatMessage {
+  const startedAt = msg.startedAt ?? msg.reasoningStartedAt;
+  return {
+    ...msg,
+    streaming: false,
+    finishedAt: msg.finishedAt ?? finishedAt,
+    durationMs: msg.durationMs ?? (startedAt ? Math.max(0, finishedAt - startedAt) : undefined),
+    approvals: msg.approvals?.map((a) => (a.decision ? a : { ...a, decision: 'rejected' })),
+  };
+}
+
 function createAssistantMessage(requestId: string): ChatMessage {
+  const now = Date.now();
   return {
     id: requestId,
     role: 'assistant',
     content: '',
     streaming: true,
+    startedAt: now,
+    lastActivityAt: now,
     tools: [],
     checkpoints: [],
   };
@@ -210,32 +304,77 @@ function createAssistantMessage(requestId: string): ChatMessage {
 function dispatchPrompt(
   mode: SessionMode,
   sessionId: string,
+  targetPath: string | undefined,
   requestId: string,
   history: ChatMessage[],
   attachments: ContextAttachment[],
-  useCodebaseContext: boolean,
-  autoRun: boolean
+  autoRun: boolean,
+  maxMode?: boolean,
+  reasoning?: string,
+  customPrompt?: string,
+  pinnedSkill?: string
 ): void {
-  const serialized = history
-    .filter((m) => !(m.role === 'assistant' && !m.content.trim() && m.error))
-    .map((m) => ({ role: m.role, content: m.content, ...(m.images ? { images: m.images } : {}) }));
-  if (mode === 'agent' || mode === 'plan' || mode === 'debug') {
-    postToExtension('agent/run', {
-      sessionId,
-      requestId,
-      messages: serialized,
-      attachments,
-      planOnly: mode === 'plan',
-      debugMode: mode === 'debug',
-      autoRun,
-    });
-  } else {
-    postToExtension('chat/send', {
-      sessionId,
-      requestId,
-      messages: serialized,
-      attachments,
-      useCodebaseContext,
+  postToExtension('config/runtime', { maxMode, reasoning });
+  const serialized = serializeHistory(history);
+  postToExtension('agent/run', {
+    sessionId,
+    targetPath: targetPath ?? null,
+    requestId,
+    messages: serialized,
+    attachments,
+    planOnly: mode === 'plan',
+    debugMode: mode === 'debug',
+    askOnly: mode === 'ask' || mode === 'chat',
+    manualMode: mode === 'manual',
+    autoRun,
+    customPrompt: mode === 'custom' ? customPrompt : undefined,
+    pinnedSkill: pinnedSkill || undefined,
+  });
+}
+
+export function serializeHistory(history: ChatMessage[]): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const m of history) {
+    if (m.role === 'assistant' && !m.content.trim() && m.error) {
+      continue;
+    }
+    if (m.role === 'assistant' && m.tools && m.tools.length > 0) {
+      const completed = m.tools.filter((t) => t.output !== undefined && t.success !== undefined);
+      const traces =
+        completed.length > 0 ? completed : m.tools.filter((t) => t.output !== undefined);
+      if (traces.length === 0) {
+        out.push({ role: 'assistant', content: m.content });
+        continue;
+      }
+      out.push({
+        role: 'assistant',
+        content: m.content,
+        ...(m.reasoning ? { reasoning_content: m.reasoning } : {}),
+        tool_calls: traces.map((t, idx) => toolCallFromTrace(t, idx)),
+      });
+      for (const [idx, tool] of traces.entries()) {
+        out.push({
+          role: 'tool',
+          content: tool.output ?? '',
+          tool_call_id: tool.toolCallId || `call-${idx}`,
+        });
+      }
+      continue;
+    }
+    out.push({
+      role: m.role,
+      content: m.content,
+      ...(m.role === 'assistant' && m.reasoning ? { reasoning_content: m.reasoning } : {}),
+      ...(m.images ? { images: m.images } : {}),
     });
   }
+  return out;
+}
+
+function toolCallFromTrace(tool: ToolTrace, idx: number): Record<string, unknown> {
+  return {
+    id: tool.toolCallId || `call-${idx}`,
+    type: 'function',
+    function: { name: tool.toolName, arguments: tool.arguments || '{}' },
+  };
 }

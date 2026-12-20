@@ -1,6 +1,7 @@
 pub mod client;
 pub mod config;
 pub mod http_client;
+mod resources;
 pub mod status;
 
 use std::collections::HashMap;
@@ -37,6 +38,27 @@ impl ConnectedMcpClient {
         match self {
             Self::Stdio(c) => c.call_tool(name, args, cancel).await,
             Self::Http(c) => c.call_tool(name, args, cancel).await,
+        }
+    }
+
+    async fn list_resources(&mut self, cancel: &CancellationToken) -> Vec<String> {
+        match self {
+            Self::Stdio(c) => c.list_resources(cancel).await.unwrap_or_default(),
+            Self::Http(c) => c.list_resources(cancel).await.unwrap_or_default(),
+        }
+    }
+
+    async fn read_resource(&mut self, uri: &str, cancel: &CancellationToken) -> Result<String> {
+        match self {
+            Self::Stdio(c) => c.read_resource(uri, cancel).await,
+            Self::Http(c) => c.read_resource(uri, cancel).await,
+        }
+    }
+
+    async fn list_prompts(&mut self, cancel: &CancellationToken) -> Vec<String> {
+        match self {
+            Self::Stdio(c) => c.list_prompts(cancel).await.unwrap_or_default(),
+            Self::Http(c) => c.list_prompts(cancel).await.unwrap_or_default(),
         }
     }
 }
@@ -95,30 +117,10 @@ impl McpToolManager {
         server_cfg: &config::McpServerConfig,
         cancel: &CancellationToken,
     ) {
-        let mut client = if let Some(url) = server_cfg
-            .url
-            .as_deref()
-            .map(str::trim)
-            .filter(|u| !u.is_empty())
-        {
-            match HttpMcpClient::connect(url, server_cfg.headers.clone(), cancel).await {
-                Ok(mut c) => {
-                    let _ = c.list_resources(cancel).await;
-                    ConnectedMcpClient::Http(c)
-                }
-                Err(err) => {
-                    warn!("Failed to connect remote MCP server `{server_name}`: {err:#}");
-                    return;
-                }
-            }
-        } else {
-            match McpClient::connect(workspace_root, server_cfg, cancel).await {
-                Ok(c) => ConnectedMcpClient::Stdio(c),
-                Err(err) => {
-                    warn!("Failed to connect MCP server `{server_name}`: {err:#}");
-                    return;
-                }
-            }
+        let Some(mut client) =
+            connect_mcp_client(workspace_root, server_name, server_cfg, cancel).await
+        else {
+            return;
         };
 
         let listed = match client.list_tools(cancel).await {
@@ -133,8 +135,24 @@ impl McpToolManager {
             "Connected MCP server `{server_name}` ({} tool(s))",
             listed.len()
         );
+        self.register_listed_tools(server_name, server_cfg, listed);
+        self.clients.insert(server_name.to_string(), client);
+    }
 
+    fn register_listed_tools(
+        &mut self,
+        server_name: &str,
+        server_cfg: &config::McpServerConfig,
+        listed: Vec<McpToolInfo>,
+    ) {
         for tool in listed {
+            if server_cfg
+                .disabled_tools
+                .iter()
+                .any(|name| name == &tool.name)
+            {
+                continue;
+            }
             let qualified = qualify_tool_name(server_name, &tool.name);
             if !self.tools.contains_key(&qualified) {
                 self.ordered_names.push(qualified.clone());
@@ -148,7 +166,6 @@ impl McpToolManager {
                 },
             );
         }
-        self.clients.insert(server_name.to_string(), client);
     }
 
     pub fn tool_definitions(&self) -> Vec<Value> {
@@ -213,6 +230,35 @@ fn sanitize_ident(raw: &str) -> String {
             }
         })
         .collect()
+}
+
+async fn connect_mcp_client(
+    workspace_root: &Path,
+    server_name: &str,
+    server_cfg: &config::McpServerConfig,
+    cancel: &CancellationToken,
+) -> Option<ConnectedMcpClient> {
+    if let Some(url) = server_cfg
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+    {
+        return match HttpMcpClient::connect(url, server_cfg.headers.clone(), cancel).await {
+            Ok(c) => Some(ConnectedMcpClient::Http(c)),
+            Err(err) => {
+                warn!("Failed to connect remote MCP server `{server_name}`: {err:#}");
+                None
+            }
+        };
+    }
+    match McpClient::connect(workspace_root, server_cfg, cancel).await {
+        Ok(c) => Some(ConnectedMcpClient::Stdio(c)),
+        Err(err) => {
+            warn!("Failed to connect MCP server `{server_name}`: {err:#}");
+            None
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,225 @@
+use std::collections::HashMap;
+
+use serde_json::Value;
+use tnexus_protocol::ToolCall;
+
+use crate::safe_cmd::is_readonly_shell_command;
+use crate::tool_support::parse_tool_args;
+
+const EXPLORATION_TOOLS: &[&str] = &[
+    "search_codebase",
+    "read_file",
+    "list_dir",
+    "grep_search",
+    "glob_file_search",
+    "fetch_rules",
+    "web_search",
+    "web_fetch",
+    "browser_snapshot",
+    "todo_read",
+    "read_lints",
+    "mcp_list_resources",
+    "mcp_list_prompts",
+];
+
+const MAX_IDENTICAL_READ_STEPS: usize = 6;
+
+/// Detects repeated identical read-only exploration calls so the agent does not loop
+/// re-reading the same file/query, while allowing write/shell verification loops.
+#[derive(Default)]
+pub struct ToolLoopGuard {
+    read_counts: HashMap<String, usize>,
+    last_step_signature: Option<String>,
+    identical_steps: usize,
+}
+
+impl ToolLoopGuard {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_exploration_tool(tool_name: &str) -> bool {
+        EXPLORATION_TOOLS.contains(&tool_name)
+    }
+
+    /// Read-only shell exploration counts too, so repeated `sed`/`grep`/`cat` loops are caught.
+    fn is_exploration_call(tool_name: &str, arguments: &str) -> bool {
+        if Self::is_exploration_tool(tool_name) {
+            return true;
+        }
+        tool_name == "run_command" && readonly_shell_command(arguments).is_some()
+    }
+
+    /// Records a call and returns how many times the identical call was seen since the last mutation.
+    pub fn note_tool(&mut self, tool_name: &str, arguments: &str) -> usize {
+        if !Self::is_exploration_call(tool_name, arguments) {
+            self.read_counts.clear();
+            return 0;
+        }
+        let key = if tool_name == "run_command" {
+            format!(
+                "run_command\u{1f}{}",
+                readonly_shell_command(arguments).unwrap_or_default().trim()
+            )
+        } else {
+            format!("{tool_name}\u{1f}{}", arguments.trim())
+        };
+        let count = self.read_counts.entry(key).or_insert(0);
+        *count += 1;
+        *count
+    }
+
+    /// Appends actionable hints for empty results, shell misuse, and repeated identical calls.
+    pub fn annotate(
+        &self,
+        tool_name: &str,
+        arguments: &str,
+        success: bool,
+        repeats: usize,
+        output: &mut String,
+    ) {
+        if success && output.trim().is_empty() && Self::is_exploration_call(tool_name, arguments) {
+            output.push_str(&format!(
+                "\n\n[Hint] `{tool_name}` returned an empty result. Do not repeat the same call; verify the path/query or use a different tool."
+            ));
+        }
+        if tool_name == "run_command" && readonly_shell_command(arguments).is_some() {
+            output.push_str(
+                "\n\n[Hint] Prefer dedicated read_file / grep_search / glob_file_search / list_dir tools over shell cat/sed/grep for inspecting files.",
+            );
+        }
+        if repeats >= 2 {
+            output.push_str(&format!(
+                "\n\n[Hint] Identical `{tool_name}` call repeated {repeats} times with the same arguments. Reuse the previous result instead of calling it again; change your approach if the result was not useful."
+            ));
+        }
+    }
+
+    /// Returns a stop reason when the model repeats the exact same all-read-only step too many times.
+    pub fn observe_step(&mut self, calls: &[ToolCall]) -> Option<String> {
+        let all_read_only = !calls.is_empty()
+            && calls
+                .iter()
+                .all(|c| Self::is_exploration_call(&c.function.name, &c.function.arguments));
+        if !all_read_only {
+            self.last_step_signature = None;
+            self.identical_steps = 0;
+            return None;
+        }
+        let mut parts: Vec<String> = calls
+            .iter()
+            .map(|c| format!("{}\u{1f}{}", c.function.name, c.function.arguments.trim()))
+            .collect();
+        parts.sort();
+        let sig = parts.join("\u{1e}");
+        if self.last_step_signature.as_deref() == Some(sig.as_str()) {
+            self.identical_steps += 1;
+        } else {
+            self.last_step_signature = Some(sig);
+            self.identical_steps = 1;
+        }
+        if self.identical_steps >= MAX_IDENTICAL_READ_STEPS {
+            return Some(format!(
+                "Agent stopped: repeated the exact same read-only tool calls {} times. Please refine the request or tell the agent what to do next.",
+                self.identical_steps
+            ));
+        }
+        None
+    }
+}
+
+fn readonly_shell_command(arguments: &str) -> Option<String> {
+    let parsed = parse_tool_args(arguments).ok()?;
+    let cmd = parsed.get("command").and_then(Value::as_str)?.trim();
+    is_readonly_shell_command(cmd).then(|| cmd.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tnexus_protocol::ToolCallFunction;
+
+    fn call(name: &str, args: &str) -> ToolCall {
+        ToolCall {
+            id: "c1".to_string(),
+            call_type: "function".to_string(),
+            function: ToolCallFunction {
+                name: name.to_string(),
+                arguments: args.to_string(),
+            },
+        }
+    }
+
+    #[test]
+    fn repeated_read_calls_are_counted_and_hinted() {
+        let mut guard = ToolLoopGuard::new();
+        assert_eq!(guard.note_tool("read_file", r#"{"path":"a.ts"}"#), 1);
+        assert_eq!(guard.note_tool("read_file", r#"{"path":"a.ts"}"#), 2);
+        assert_eq!(guard.note_tool("read_file", r#"{"path":"b.ts"}"#), 1);
+        let mut out = "contents".to_string();
+        guard.annotate("read_file", "{}", true, 2, &mut out);
+        assert!(out.contains("repeated 2 times"));
+    }
+
+    #[test]
+    fn empty_exploration_result_gets_retry_hint() {
+        let guard = ToolLoopGuard::new();
+        let mut out = String::new();
+        guard.annotate("read_file", "{}", true, 1, &mut out);
+        assert!(out.contains("empty result"));
+    }
+
+    #[test]
+    fn mutation_resets_repeat_counts() {
+        let mut guard = ToolLoopGuard::new();
+        assert_eq!(guard.note_tool("read_file", "{}"), 1);
+        assert_eq!(guard.note_tool("read_file", "{}"), 2);
+        assert_eq!(guard.note_tool("edit_file", "{}"), 0);
+        assert_eq!(guard.note_tool("read_file", "{}"), 1);
+    }
+
+    #[test]
+    fn repeated_identical_read_steps_trigger_abort() {
+        let mut guard = ToolLoopGuard::new();
+        let calls = vec![call("read_file", r#"{"path":"a.ts"}"#)];
+        for _ in 0..(MAX_IDENTICAL_READ_STEPS - 1) {
+            assert!(guard.observe_step(&calls).is_none());
+        }
+        assert!(guard.observe_step(&calls).is_some());
+    }
+
+    #[test]
+    fn readonly_shell_exploration_is_guarded_and_hinted() {
+        let mut guard = ToolLoopGuard::new();
+        assert_eq!(
+            guard.note_tool("run_command", r#"{"command":"sed -n '1,20p' Cargo.toml"}"#),
+            1
+        );
+        assert_eq!(
+            guard.note_tool("run_command", r#"{"command":"sed -n '1,20p' Cargo.toml"}"#),
+            2
+        );
+        let mut out = "content".to_string();
+        guard.annotate(
+            "run_command",
+            r#"{"command":"sed -n '1,20p' Cargo.toml"}"#,
+            true,
+            2,
+            &mut out,
+        );
+        assert!(out.contains("Prefer dedicated read_file"));
+        assert_eq!(
+            guard.note_tool("run_command", r#"{"command":"rm -rf /tmp/x"}"#),
+            0
+        );
+    }
+
+    #[test]
+    fn shell_and_job_steps_are_not_aborted() {
+        let mut guard = ToolLoopGuard::new();
+        let calls = vec![call("run_command", r#"{"command":"npm test"}"#)];
+        for _ in 0..(MAX_IDENTICAL_READ_STEPS + 2) {
+            assert!(guard.observe_step(&calls).is_none());
+        }
+    }
+}

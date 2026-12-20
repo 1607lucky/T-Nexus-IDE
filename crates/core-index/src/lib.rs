@@ -162,6 +162,8 @@ fn scan_and_index(
         .git_global(true)
         .git_exclude(true)
         .add_custom_ignore_filename(".t-nexusignore")
+        .add_custom_ignore_filename(".cursorignore")
+        .add_custom_ignore_filename(".cursorindexingignore")
         .filter_entry(|entry| {
             let name = entry.file_name().to_string_lossy();
             !is_excluded_entry(&name)

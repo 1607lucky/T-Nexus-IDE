@@ -8,8 +8,9 @@ This file governs **all human developers, autonomous agents, and AI IDEs** (Anti
 
 1. **Thin UI Shell + Thick Rust Core**:
    - **Rust (`crates/`)** owns all heavy logic: LLM streaming, codebase indexing, AST/chunking, Tantivy/vector search, Agent loop, Fast Apply, checkpoints, and command execution.
-   - **VS Code Extension (`packages/extension/`)** is strictly a thin bridge (process lifecycle, VS Code editor APIs, LSP diagnostics, Webview message relay). **Never implement indexing, diffing, or agent loops in TypeScript.**
-   - **Webview UI (`packages/webview-ui/`)** is pure presentation (React + Vite). It must never touch the filesystem or call LLM APIs directly.
+   - **Standalone Web IDE (`packages/web-ide/` + `crates/core-web`)** is the primary shell: browser UI plus a localhost host. It must never implement indexing, diffing, or agent loops in TypeScript.
+   - **VS Code Extension (`packages/extension/`)** remains an optional thin bridge. **Never implement indexing, diffing, or agent loops in TypeScript.**
+   - **Chat UI (`packages/webview-ui/`)** is pure presentation (React + Vite). It must never touch the filesystem or call LLM APIs directly.
 2. **Strict Stdout Discipline in `core-daemon`**:
    - `stdout` is reserved **exclusively** for newline-delimited JSON-RPC 2.0 frames.
    - **NEVER** use `println!` or write logs to `stdout` in any Rust crate. All diagnostics must go through `tracing` (configured to write to `stderr`).

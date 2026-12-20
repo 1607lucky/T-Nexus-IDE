@@ -40,6 +40,47 @@ async function runAutoImportAfterTab(): Promise<void> {
   } catch (err) {
     console.debug('[T-Nexus IDE] Auto-import skipped:', err);
   }
+  void jumpToNextSimilarEdit(editor);
+}
+
+async function jumpToNextSimilarEdit(editor: vscode.TextEditor): Promise<void> {
+  const needle = editor.document.lineAt(editor.selection.active.line).text.trim();
+  if (needle.length < 4) {
+    return;
+  }
+  const key = needle.slice(0, 24);
+  for (let line = editor.selection.active.line + 1; line < editor.document.lineCount; line++) {
+    if (editor.document.lineAt(line).text.includes(key)) {
+      const pos = new vscode.Position(line, 0);
+      editor.selection = new vscode.Selection(pos, pos);
+      editor.revealRange(new vscode.Range(pos, pos));
+      return;
+    }
+  }
+  await jumpToOtherFile(editor.document.uri, key);
+}
+
+async function jumpToOtherFile(current: vscode.Uri, key: string): Promise<void> {
+  const files = await vscode.workspace.findFiles(
+    '**/*.{ts,tsx,js,jsx,rs,py,go}',
+    '**/node_modules/**',
+    40
+  );
+  for (const uri of files) {
+    if (uri.toString() === current.toString()) {
+      continue;
+    }
+    const doc = await vscode.workspace.openTextDocument(uri);
+    for (let line = 0; line < doc.lineCount; line++) {
+      if (doc.lineAt(line).text.includes(key)) {
+        const editor = await vscode.window.showTextDocument(doc, { preview: false });
+        const pos = new vscode.Position(line, 0);
+        editor.selection = new vscode.Selection(pos, pos);
+        editor.revealRange(new vscode.Range(pos, pos));
+        return;
+      }
+    }
+  }
 }
 
 async function runNextEditPrediction(daemon: DaemonClient): Promise<void> {
@@ -106,12 +147,31 @@ async function runNextEditPrediction(daemon: DaemonClient): Promise<void> {
   }
 }
 
+let nextEditTimer: NodeJS.Timeout | undefined;
+
+function maybeSuggestNextEdit(daemon: DaemonClient, e: vscode.TextDocumentChangeEvent): void {
+  if (e.document.uri.scheme !== 'file' || e.contentChanges.length === 0) {
+    return;
+  }
+  if (nextEditTimer) {
+    clearTimeout(nextEditTimer);
+  }
+  nextEditTimer = setTimeout(() => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.toString() !== e.document.uri.toString()) {
+      return;
+    }
+    void runNextEditPrediction(daemon);
+  }, 1400);
+}
+
 export function registerNextEditFeatures(
   context: vscode.ExtensionContext,
   daemon: DaemonClient
 ): void {
   context.subscriptions.push(
     vscode.workspace.onDidChangeTextDocument((e) => {
+      maybeSuggestNextEdit(daemon, e);
       if (e.document.uri.scheme !== 'file' || e.contentChanges.length === 0) {
         return;
       }

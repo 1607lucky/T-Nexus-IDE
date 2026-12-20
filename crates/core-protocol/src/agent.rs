@@ -21,14 +21,33 @@ pub struct AgentRunParams {
     pub debug_mode: bool,
     #[serde(default = "default_auto_run")]
     pub auto_run: bool,
+    #[serde(default)]
+    pub ask_only: bool,
+    #[serde(default)]
+    pub manual_mode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub custom_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pinned_skill: Option<String>,
+    #[serde(default)]
+    pub allow_commands: Vec<String>,
+    #[serde(default)]
+    pub deny_commands: Vec<String>,
+    #[serde(default)]
+    pub privacy_mode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub permission_mode: Option<String>,
 }
 
 fn default_max_steps() -> usize {
-    12
+    200
 }
 
 fn default_auto_run() -> bool {
-    true
+    false
 }
 
 /// Streaming notification payload for `agent/event`
@@ -36,13 +55,39 @@ fn default_auto_run() -> bool {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentEventKind {
     ToolCall {
+        #[serde(default)]
+        tool_call_id: String,
         tool_name: String,
         arguments: String,
     },
     ToolResult {
+        #[serde(default)]
+        tool_call_id: String,
         tool_name: String,
         success: bool,
         output: String,
+    },
+    ToolOutputDelta {
+        tool_call_id: String,
+        delta: String,
+    },
+    QuestionRequired {
+        question_id: String,
+        prompt: String,
+        options: Vec<String>,
+    },
+    TodoUpdated {
+        items: Vec<TodoItem>,
+    },
+    PlanReady {
+        markdown: String,
+    },
+    Usage {
+        prompt_tokens: u32,
+        completion_tokens: u32,
+    },
+    StepLimit {
+        max_steps: usize,
     },
     CheckpointCreated {
         checkpoint_id: String,
@@ -55,16 +100,43 @@ pub enum AgentEventKind {
         approval_id: String,
         command: String,
         dangerous: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        tool_call_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        cwd: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        preview: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        risk_reason: Option<String>,
     },
     DiagnosticsRequested {
         diag_id: String,
         file_path: String,
+    },
+    CommandExecuteRequested {
+        command_id: String,
+        command: String,
+        cwd: String,
+        timeout_secs: u64,
+    },
+    BrowserActionRequested {
+        action_id: String,
+        action: String,
+        payload: String,
     },
     ReasoningDelta {
         delta: String,
     },
     TextDelta {
         delta: String,
+    },
+    SubagentStatus {
+        name: String,
+        detail: String,
     },
     Done,
     Error {
@@ -79,11 +151,92 @@ pub struct AgentEvent {
     pub event: AgentEventKind,
 }
 
+/// One todo item tracked by the Agent.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct TodoItem {
+    pub id: String,
+    pub content: String,
+    pub status: String,
+}
+
+/// Params for `agent/steer`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentSteerParams {
+    pub request_id: String,
+    pub message: String,
+}
+
+/// Result for `agent/steer`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentSteerResult {
+    pub request_id: String,
+    pub accepted: bool,
+}
+
+/// Params for `agent/answer`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentAnswerParams {
+    pub question_id: String,
+    pub answer: String,
+}
+
+/// Result for `agent/answer`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentAnswerResult {
+    pub question_id: String,
+    pub resolved: bool,
+}
+
+/// Params for `chat/compact`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ChatCompactParams {
+    pub messages: Vec<crate::chat::ChatMessage>,
+    pub config: crate::chat::LlmConfig,
+}
+
+/// Result for `chat/compact`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ChatCompactResult {
+    pub summary: String,
+}
+
+/// Params for `edit/apply`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct EditApplyParams {
+    pub workspace_root: String,
+    pub file_path: String,
+    pub snippet: String,
+}
+
+/// Result for `edit/apply`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct EditApplyResult {
+    pub file_path: String,
+    pub applied: bool,
+    pub diff_summary: String,
+}
+
+/// Params for `llm/probe`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct LlmProbeParams {
+    pub config: crate::chat::LlmConfig,
+}
+
+/// Result for `llm/probe`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct LlmProbeResult {
+    pub ok: bool,
+    pub message: String,
+}
+
 /// Params for `agent/approve`
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct AgentApprovalParams {
     pub approval_id: String,
     pub approved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reason: Option<String>,
 }
 
 /// Result for `agent/approve`

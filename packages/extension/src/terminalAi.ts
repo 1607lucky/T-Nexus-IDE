@@ -6,13 +6,10 @@ import * as vscode from 'vscode';
 import { getLlmConfig } from './config';
 import { addDocUrlCommand } from './docsStore';
 import { DaemonClient } from './daemonClient';
+import { promptTerminalInstruction } from './terminalPrompt';
 
 async function runTerminalAiCommand(daemon: DaemonClient): Promise<void> {
-  const instruction = await vscode.window.showInputBox({
-    title: 'T-Nexus IDE: Terminal AI Command (Cmd+K)',
-    prompt: 'Describe the shell command you want to generate',
-    placeHolder: 'e.g. find all .rs files modified in the last 24 hours',
-  });
+  const instruction = await promptTerminalInstruction();
   if (!instruction?.trim()) {
     return;
   }
@@ -21,9 +18,13 @@ async function runTerminalAiCommand(daemon: DaemonClient): Promise<void> {
     {
       location: vscode.ProgressLocation.Notification,
       title: 'T-Nexus IDE: Generating shell command...',
-      cancellable: false,
+      cancellable: true,
     },
-    async () => {
+    async (_progress, token) => {
+      const requestId = `term-${Date.now()}`;
+      token.onCancellationRequested(() => {
+        void daemon.request('request/cancel', { request_id: requestId });
+      });
       const params: InlineEditParams = {
         file_path: 'terminal.sh',
         language_id: 'shellscript',
@@ -32,6 +33,7 @@ async function runTerminalAiCommand(daemon: DaemonClient): Promise<void> {
         suffix: '',
         instruction: `Generate a single safe shell command for: ${instruction.trim()}. Return ONLY the command line, with no markdown fences, explanations, or quotes.`,
         config: getLlmConfig(),
+        request_id: requestId,
       };
       const res = await daemon.request<InlineEditResult>('edit/inline', params);
       return cleanShellOutput(res.replacement);
@@ -60,6 +62,16 @@ async function runTerminalAiCommand(daemon: DaemonClient): Promise<void> {
   terminal.sendText(command, picked.action === 'run');
 }
 
+function resolveAppPath(): string {
+  if (process.env.TNEXUS_APP_PATH) {
+    return process.env.TNEXUS_APP_PATH;
+  }
+  if (process.platform === 'darwin') {
+    return '/Applications/T-Nexus IDE.app';
+  }
+  return 'T-Nexus IDE';
+}
+
 function cleanShellOutput(raw: string): string {
   const trimmed = raw.trim();
   const fenced = /^```[a-zA-Z0-9_-]*\n([\s\S]*?)\n```$/.exec(trimmed);
@@ -68,8 +80,38 @@ function cleanShellOutput(raw: string): string {
 }
 
 async function installCliCommand(): Promise<void> {
-  const appPath = '/Users/1607hi/data/mycode/VSCode-darwin-arm64/T-Nexus IDE.app';
-  const script = `#!/bin/sh\nexec env -u ELECTRON_RUN_AS_NODE open -a "${appPath}" "$@"\n`;
+  const appPath = resolveAppPath();
+  const scriptSrc = path.join(__dirname, '..', 'headless-agent.mjs');
+  const scriptDst = path.join(os.homedir(), '.t-nexus', 'headless-agent.mjs');
+  fs.mkdirSync(path.dirname(scriptDst), { recursive: true });
+  if (fs.existsSync(scriptSrc)) {
+    fs.copyFileSync(scriptSrc, scriptDst);
+  }
+  const daemonGuess = path.join(
+    __dirname,
+    '..',
+    'bin',
+    process.platform === 'win32' ? 'tnexus-daemon.exe' : 'tnexus-daemon'
+  );
+  if (fs.existsSync(daemonGuess)) {
+    fs.writeFileSync(path.join(os.homedir(), '.t-nexus', 'daemon-path'), daemonGuess);
+  }
+  const script = `#!/bin/sh
+# Launch T-Nexus IDE. Headless agent: t-nexus agent "prompt" | tui | acp
+if [ "$1" = "agent" ] || [ "$1" = "tui" ] || [ "$1" = "acp" ]; then
+  if [ "$1" = "tui" ] || [ "$1" = "acp" ]; then
+    set -- agent "$1"
+  fi
+  shift
+  SCRIPT="$HOME/.t-nexus/headless-agent.mjs"
+  if [ -f "$SCRIPT" ]; then
+    exec node "$SCRIPT" "$@"
+  fi
+  echo "Headless agent script missing. Reinstall the CLI from T-Nexus IDE."
+  exit 1
+fi
+exec env -u ELECTRON_RUN_AS_NODE open -a "${appPath}" "$@"
+`;
   const candidates = ['/usr/local/bin/t-nexus', path.join(os.homedir(), '.local/bin/t-nexus')];
 
   for (const target of candidates) {
@@ -125,11 +167,33 @@ async function migrateFromCursorCommand(): Promise<void> {
     }
   }
 
+  imported += copyDirIfExists(path.join(cursorDir, 'skills'), path.join(nexusDir, 'skills'));
+  imported += copyDirIfExists(path.join(cursorDir, 'commands'), path.join(nexusDir, 'commands'));
+
   vscode.window.showInformationMessage(
     imported > 0
       ? `Imported ${imported} item(s) from ~/.cursor/ into ~/.t-nexus/.`
       : 'No ~/.cursor/mcp.json or ~/.cursor/rules/ files found to import.'
   );
+}
+
+function copyDirIfExists(src: string, dest: string): number {
+  if (!fs.existsSync(src)) {
+    return 0;
+  }
+  fs.mkdirSync(dest, { recursive: true });
+  let count = 0;
+  for (const file of fs.readdirSync(src)) {
+    const from = path.join(src, file);
+    const to = path.join(dest, file);
+    if (fs.statSync(from).isDirectory()) {
+      count += copyDirIfExists(from, to);
+    } else {
+      fs.copyFileSync(from, to);
+      count++;
+    }
+  }
+  return count;
 }
 
 export function registerTerminalAi(context: vscode.ExtensionContext, daemon: DaemonClient): void {
