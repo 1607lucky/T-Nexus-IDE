@@ -292,6 +292,7 @@ fn spawn_daemon_forwarder(host: Arc<HostState>) {
                     Ok(event) => {
                         if let Some(method) = event.get("method").and_then(|v| v.as_str()) {
                             let payload = event.get("params").cloned().unwrap_or(Value::Null);
+                            host.active.note_daemon_event(method, &payload);
                             let _ = host
                                 .events
                                 .send(json!({ "type": method, "payload": payload }));
@@ -304,7 +305,10 @@ fn spawn_daemon_forwarder(host: Arc<HostState>) {
                             "payload": {}
                         }));
                     }
-                    Err(_) => break,
+                    Err(_) => {
+                        host.active.clear();
+                        break;
+                    }
                 }
             }
         }

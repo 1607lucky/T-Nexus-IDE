@@ -19,8 +19,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
-  extension-and-ui:
-    name: Extension & Webview UI (typecheck, build, fmt)
+  web-ui:
+    name: Web UI (typecheck, build, fmt)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,8 +31,8 @@ jobs:
       - run: npm install
       - run: npm run check:limits
       - run: npm run lint:ts
-      - run: npm --workspace=@t-nexus/extension run typecheck
       - run: npx --workspace=@t-nexus/webview-ui tsc --noEmit
+      - run: npm --workspace=@t-nexus/web-ide run typecheck
       - run: npm run build:webview
-      - run: npm run build:ext
-      - run: npx prettier --check "packages/**/*.{ts,tsx,css,json}" "branding/*.json"
+      - run: npm run build:web
+      - run: npx prettier --check "packages/**/*.{ts,tsx,css,json}"

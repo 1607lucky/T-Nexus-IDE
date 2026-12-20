@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { CheckpointBadge, SessionMode, SessionTarget } from '../types';
 
 export interface ChatActionDetail {
@@ -72,7 +72,7 @@ function dispatchAction(detail: ChatActionDetail, h: ChatActionHandlers): void {
     case 'renameSession':
       if (detail.id && detail.title) {
         h.renameTab(detail.id, detail.title);
-        postToExtension('sessions/rename', { sessionId: detail.id, title: detail.title });
+        postToHost('sessions/rename', { sessionId: detail.id, title: detail.title });
       }
       break;
     case 'bindTarget':
@@ -82,7 +82,7 @@ function dispatchAction(detail: ChatActionDetail, h: ChatActionHandlers): void {
       break;
     case 'pinSession':
       if (detail.id) {
-        postToExtension('sessions/pin', { sessionId: detail.id });
+        postToHost('sessions/pin', { sessionId: detail.id });
       }
       break;
     case 'compact':

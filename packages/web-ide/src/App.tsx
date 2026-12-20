@@ -1,7 +1,7 @@
 import React from 'react';
 import { App as ChatApp } from '@chat/App';
 import { I18nProvider } from '@chat/i18n';
-import { postToExtension } from '@chat/services/vscode';
+import { postToHost } from '@chat/services/host';
 import { dispatchChatAction } from './chatActions';
 import { CommandPalette } from './CommandPalette';
 import { ContextHeader } from './ContextHeader';
@@ -156,7 +156,7 @@ export const WebIdeApp: React.FC = () => {
         onClose={() => wb.setActiveDiff(null)}
         onSelectCheckpoint={(cp) => {
           if (cp.filePath) {
-            postToExtension('checkpoint/diff', {
+            postToHost('checkpoint/diff', {
               checkpointId: cp.checkpointId,
               filePath: cp.filePath,
             });

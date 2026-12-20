@@ -4,6 +4,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, Mutex};
 
+use crate::active_requests::ActiveRequests;
 use crate::context;
 use crate::daemon::DaemonClient;
 use crate::files;
@@ -23,6 +24,7 @@ pub struct HostState {
     pub daemon: Mutex<Option<Arc<DaemonClient>>>,
     pub runtime: Mutex<RuntimeOpts>,
     pub events: broadcast::Sender<Value>,
+    pub active: ActiveRequests,
 }
 
 impl HostState {
@@ -33,6 +35,7 @@ impl HostState {
             daemon: Mutex::new(None),
             runtime: Mutex::new(RuntimeOpts::default()),
             events,
+            active: ActiveRequests::default(),
         }
     }
 
@@ -56,11 +59,16 @@ pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Va
             "payload": { "sessions": sessions::list_summaries() }
         })]),
         "sessions/save" => host_sessions::save_session(payload).await,
-        "sessions/load" => Ok(host_sessions::load_session(&payload)),
+        "sessions/load" => Ok(host_sessions::load_session(
+            &payload,
+            &state.active.snapshot(),
+        )),
         "sessions/delete" => host_sessions::delete_session(&payload).await,
-        "sessions/rename" | "sessions/pin" => host_sessions::mutate_session(kind, &payload).await,
+        "sessions/rename" | "sessions/pin" => {
+            host_sessions::mutate_session(kind, &payload, &state.active.snapshot()).await
+        }
         "tabs/load" => Ok(vec![
-            json!({ "type": "tabs/restored", "payload": sessions::load_tabs() }),
+            json!({ "type": "tabs/restored", "payload": sessions::load_tabs(&state.active.snapshot()) }),
         ]),
         "tabs/save" => host_sessions::save_tabs(payload).await,
         "config/getModels" => Ok(vec![context::models_message()]),
@@ -158,6 +166,11 @@ async fn index_build(state: &HostState) -> Result<Vec<Value>> {
 }
 
 async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
+    let request_id = payload
+        .get("requestId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let target_path = payload
         .get("targetPath")
         .and_then(|v| v.as_str())
@@ -182,7 +195,7 @@ async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
             "workspace_root": Value::Null,
             "use_codebase_context": false
         });
-        return daemon_passthrough(state, "chat/send", params).await;
+        return daemon_passthrough_active(state, "chat/send", params, &request_id).await;
     };
 
     let workspace = crate::workspace::open_workspace(std::path::Path::new(target))?;
@@ -215,10 +228,15 @@ async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
         "pinned_skill": payload.get("pinnedSkill"),
         "privacy_mode": !settings.allow_network
     });
-    daemon_passthrough(state, "agent/run", params).await
+    daemon_passthrough_active(state, "agent/run", params, &request_id).await
 }
 
 async fn send_chat(state: &HostState, payload: Value) -> Result<Vec<Value>> {
+    let request_id = payload
+        .get("requestId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let target_path = payload
         .get("targetPath")
         .and_then(|v| v.as_str())
@@ -241,7 +259,7 @@ async fn send_chat(state: &HostState, payload: Value) -> Result<Vec<Value>> {
         "workspace_root": root,
         "use_codebase_context": use_ctx
     });
-    daemon_passthrough(state, "chat/send", params).await
+    daemon_passthrough_active(state, "chat/send", params, &request_id).await
 }
 
 async fn restore_checkpoint(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
@@ -303,6 +321,24 @@ async fn handle_agent_control(
         }),
     };
     daemon_passthrough(state, kind, params).await
+}
+
+async fn daemon_passthrough_active(
+    state: &HostState,
+    method: &str,
+    params: Value,
+    request_id: &str,
+) -> Result<Vec<Value>> {
+    if !request_id.is_empty() {
+        state.active.mark_active(request_id);
+    }
+    match daemon_passthrough(state, method, params).await {
+        Ok(replies) => Ok(replies),
+        Err(err) => {
+            state.active.mark_done(request_id);
+            Err(err)
+        }
+    }
 }
 
 async fn daemon_passthrough(state: &HostState, method: &str, params: Value) -> Result<Vec<Value>> {

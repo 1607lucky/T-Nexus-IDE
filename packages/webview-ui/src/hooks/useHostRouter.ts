@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { postToExtension } from '../services/vscode';
-import { routeExtensionMessage, RouterSetters } from './sessionEvents';
+import { postToHost } from '../services/host';
+import { routeHostMessage, RouterSetters } from './sessionEvents';
 
 interface HostFrame {
   type?: string;
@@ -22,13 +22,13 @@ function isStreamingFrame(frame: HostFrame): boolean {
   return false;
 }
 
-export function useExtensionSync(setters: RouterSetters): void {
+export function useHostSync(setters: RouterSetters): void {
   const settersRef = useRef(setters);
   settersRef.current = setters;
   useEffect(() => {
-    postToExtension('sessions/list');
-    postToExtension('config/getModels');
-    postToExtension('tabs/load');
+    postToHost('sessions/list');
+    postToHost('config/getModels');
+    postToHost('tabs/load');
     let queue: HostFrame[] = [];
     let raf: number | null = null;
     const flush = () => {
@@ -76,5 +76,5 @@ function route(frame: HostFrame, setters: RouterSetters): void {
   if (!frame.type) {
     return;
   }
-  routeExtensionMessage({ type: frame.type, payload: frame.payload ?? {} }, setters);
+  routeHostMessage({ type: frame.type, payload: frame.payload ?? {} }, setters);
 }

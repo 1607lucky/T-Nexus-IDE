@@ -29,15 +29,11 @@ jobs:
           components: rustfmt, clippy
       - run: npm ci
       - run: ./scripts/verify.sh
-      - name: Upload Webview & Extension dist
+      - name: Upload Web IDE dist
         uses: actions/upload-artifact@v4
         with:
-          name: ui-extension-dist
-          path: |
-            packages/extension/package.json
-            packages/extension/dist/
-            packages/webview-ui/dist/
-            packages/web-ide/dist/
+          name: web-dist
+          path: packages/web-ide/dist/
 
   build-bundle:
     name: Build ${{ matrix.platform }}
@@ -72,17 +68,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
         with:
-          name: ui-extension-dist
+          name: web-dist
+          path: packages/web-ide/dist
       - name: Build release tnexus-daemon & tnexus-web
         run: cargo build --release -p tnexus-daemon -p tnexus-web
       - name: Package portable bundle (Unix)
         if: runner.os != 'Windows'
         run: |
           STAGE="release-stage/t-nexus-ide-${{ matrix.platform }}"
-          mkdir -p "$STAGE/bin" "$STAGE/dist" "$STAGE/webview-dist" "$STAGE/web-dist"
-          cp packages/extension/package.json "$STAGE/"
-          cp -R packages/extension/dist/* "$STAGE/dist/"
-          cp -R packages/webview-ui/dist/* "$STAGE/webview-dist/"
+          mkdir -p "$STAGE/bin" "$STAGE/web-dist"
           cp -R packages/web-ide/dist/* "$STAGE/web-dist/"
           cp "target/release/${{ matrix.bin }}" "$STAGE/bin/"
           cp "target/release/${{ matrix.webbin }}" "$STAGE/bin/"
@@ -96,10 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $stage = "release-stage/t-nexus-ide-${{ matrix.platform }}"
-          New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/dist", "$stage/webview-dist", "$stage/web-dist", "dist-release" | Out-Null
-          Copy-Item packages/extension/package.json "$stage/"
-          Copy-Item -Recurse packages/extension/dist/* "$stage/dist/"
-          Copy-Item -Recurse packages/webview-ui/dist/* "$stage/webview-dist/"
+          New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/web-dist", "dist-release" | Out-Null
           Copy-Item -Recurse packages/web-ide/dist/* "$stage/web-dist/"
           Copy-Item "target/release/${{ matrix.bin }}" "$stage/bin/"
           Copy-Item "target/release/${{ matrix.webbin }}" "$stage/bin/"
@@ -111,42 +102,9 @@ jobs:
           name: release-${{ matrix.platform }}
           path: dist-release/*
 
-  build-macos-dmg:
-    name: Package macOS ARM64 DMG
-    needs: verify
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/download-artifact@v4
-        with:
-          name: ui-extension-dist
-      - name: Build release tnexus-daemon
-        run: cargo build --release -p tnexus-daemon
-      - name: Fetch VSCodium Darwin ARM64 base shell
-        env:
-          VSCODIUM_VERSION: 1.96.4.25017
-        run: |
-          mkdir -p .base-shell
-          curl -fSL "https://github.com/VSCodium/vscodium/releases/download/${VSCODIUM_VERSION}/VSCodium-darwin-arm64-${VSCODIUM_VERSION}.zip" -o .base-shell/vscodium.zip
-          unzip -q .base-shell/vscodium.zip -d .base-shell/
-          mv ".base-shell/VSCodium.app" ".base-shell/T-Nexus IDE.app"
-      - name: Assemble & Package DMG
-        run: |
-          chmod +x scripts/build-app.sh scripts/package-dmg.sh
-          ./scripts/build-app.sh ".base-shell/T-Nexus IDE.app"
-          ./scripts/package-dmg.sh ".base-shell/T-Nexus IDE.app" "dist-dmg/T-Nexus-IDE-darwin-arm64.dmg"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-macos-dmg
-          path: dist-dmg/*
-
   publish-release:
     name: Publish GitHub Release
-    needs: [build-bundle, build-macos-dmg]
+    needs: [build-bundle]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

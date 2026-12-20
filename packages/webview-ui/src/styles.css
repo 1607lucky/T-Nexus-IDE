@@ -10,7 +10,8 @@ body,
   height: 100%;
   background: #141414;
   color: #e8e8e8;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', var(--vscode-font-family, sans-serif);
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', var(--tnexus-ui-font-family, sans-serif);
   font-size: 15px;
   line-height: 24px;
 }
@@ -30,7 +31,7 @@ body,
   gap: 8px;
   padding: 4px 8px 4px 6px;
   min-height: 35px;
-  border-bottom: 1px solid var(--vscode-panel-border, #2b2b2b);
+  border-bottom: 1px solid var(--tnexus-ui-panel-border, #2b2b2b);
   flex-shrink: 0;
 }
 
@@ -66,13 +67,13 @@ body,
 
 .tnexus-tab:hover {
   opacity: 0.9;
-  background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.22));
+  background: var(--tnexus-ui-toolbar-hoverBackground, rgba(90, 93, 94, 0.22));
 }
 
 .tnexus-tab.active {
   opacity: 1;
   font-weight: 500;
-  background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.08));
+  background: var(--tnexus-ui-toolbar-hoverBackground, rgba(255, 255, 255, 0.08));
   border-color: transparent;
 }
 
@@ -90,7 +91,7 @@ body,
   height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: var(--vscode-testing-iconPassed, #3fb950);
+  background: var(--tnexus-ui-testing-iconPassed, #3fb950);
   animation: tnexus-pulse 1.2s ease-in-out infinite;
 }
 
@@ -132,9 +133,9 @@ body,
   font-size: 11px;
   border-radius: 6px;
   cursor: pointer;
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  border: 1px solid var(--tnexus-ui-panel-border, #3c3c3c);
   background: transparent;
-  color: var(--vscode-foreground, #cccccc);
+  color: var(--tnexus-ui-foreground, #cccccc);
 }
 
 .tnexus-scroll {
@@ -159,15 +160,15 @@ body,
   padding: 4px 12px;
   font-size: 11px;
   opacity: 0.8;
-  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  border-bottom: 1px solid var(--tnexus-ui-panel-border, #333);
 }
 
 .tnexus-badge {
   font-size: 11px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: var(--vscode-badge-background, #4d4d4d);
-  color: var(--vscode-badge-foreground, #fff);
+  background: var(--tnexus-ui-badge-background, #4d4d4d);
+  color: var(--tnexus-ui-badge-foreground, #fff);
 }
 
 .tnexus-settings-wrap {
@@ -185,14 +186,14 @@ body,
   cursor: pointer;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--vscode-foreground, #cccccc);
+  color: var(--tnexus-ui-foreground, #cccccc);
   opacity: 0.78;
 }
 
 .tnexus-icon-btn:hover,
 .tnexus-icon-btn.active {
   opacity: 1;
-  background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
+  background: var(--tnexus-ui-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
 }
 
 .tnexus-icon-sm {
@@ -210,13 +211,13 @@ body,
   border-radius: 50%;
   border: none;
   cursor: pointer;
-  background: var(--vscode-button-secondaryBackground, #3a3d41);
-  color: var(--vscode-button-secondaryForeground, #ffffff);
+  background: var(--tnexus-ui-button-secondaryBackground, #3a3d41);
+  color: var(--tnexus-ui-button-secondaryForeground, #ffffff);
 }
 
 .tnexus-send-circle {
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #ffffff);
+  background: var(--tnexus-ui-button-background, #0e639c);
+  color: var(--tnexus-ui-button-foreground, #ffffff);
 }
 
 .tnexus-send-circle:disabled {
@@ -225,7 +226,7 @@ body,
 }
 
 .tnexus-stop-circle {
-  background: var(--vscode-inputValidation-errorBorder, #be1100);
+  background: var(--tnexus-ui-inputValidation-errorBorder, #be1100);
   color: #ffffff;
 }
 
@@ -236,9 +237,9 @@ body,
   min-width: 156px;
   padding: 4px;
   border-radius: 6px;
-  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, #454545));
-  background: var(--vscode-menu-background, var(--vscode-editor-background, #252526));
-  box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  border: 1px solid var(--tnexus-ui-menu-border, var(--tnexus-ui-panel-border, #454545));
+  background: var(--tnexus-ui-menu-background, var(--tnexus-ui-editor-background, #252526));
+  box-shadow: 0 4px 12px var(--tnexus-ui-widget-shadow, rgba(0, 0, 0, 0.36));
   z-index: 100;
   display: flex;
   flex-direction: column;
@@ -254,12 +255,12 @@ body,
   border-radius: 4px;
   cursor: pointer;
   background: transparent;
-  color: var(--vscode-menu-foreground, var(--vscode-foreground, #cccccc));
+  color: var(--tnexus-ui-menu-foreground, var(--tnexus-ui-foreground, #cccccc));
 }
 
 .tnexus-settings-item:hover {
-  background: var(--vscode-menu-selectionBackground, #094771);
-  color: var(--vscode-menu-selectionForeground, #ffffff);
+  background: var(--tnexus-ui-menu-selectionBackground, #094771);
+  color: var(--tnexus-ui-menu-selectionForeground, #ffffff);
 }
 
 .tnexus-messages {
@@ -302,7 +303,7 @@ body,
   text-align: left;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid var(--vscode-panel-border, #333);
+  border: 1px solid var(--tnexus-ui-panel-border, #333);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -310,7 +311,7 @@ body,
 }
 
 .tnexus-suggest-btn:hover {
-  background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.06));
+  background: var(--tnexus-ui-toolbar-hoverBackground, rgba(255, 255, 255, 0.06));
 }
 
 .tnexus-msg {
@@ -325,7 +326,7 @@ body,
   max-width: 100%;
   padding: 10px 12px;
   border-radius: 10px;
-  background: var(--vscode-input-background, #222222);
+  background: var(--tnexus-ui-input-background, #222222);
 }
 
 .tnexus-msg-assistant {
@@ -344,7 +345,7 @@ body,
 
 .tnexus-msg-error {
   margin-top: 6px;
-  color: var(--vscode-errorForeground, #f48771);
+  color: var(--tnexus-ui-errorForeground, #f48771);
   font-size: 12px;
 }
 
@@ -370,7 +371,7 @@ body,
   width: 100%;
   border: none;
   background: transparent;
-  color: var(--vscode-descriptionForeground, #9d9d9d);
+  color: var(--tnexus-ui-descriptionForeground, #9d9d9d);
   cursor: pointer;
   padding: 2px 0;
   font-size: 12px;
@@ -426,9 +427,9 @@ body,
   padding: 3px 6px;
   font-size: 12px;
   border-radius: 4px;
-  border: 1px solid var(--vscode-input-border, #3c3c3c);
-  background: var(--vscode-dropdown-background, #3c3c3c);
-  color: var(--vscode-dropdown-foreground, #cccccc);
+  border: 1px solid var(--tnexus-ui-input-border, #3c3c3c);
+  background: var(--tnexus-ui-dropdown-background, #3c3c3c);
+  color: var(--tnexus-ui-dropdown-foreground, #cccccc);
 }
 
 .tnexus-model-select {
@@ -451,8 +452,8 @@ body,
   gap: 6px;
   padding: 8px 8px 6px;
   border-radius: 12px;
-  border: 1px solid var(--vscode-input-border, #3c3c3c);
-  background: var(--vscode-input-background, #1f1f1f);
+  border: 1px solid var(--tnexus-ui-input-border, #3c3c3c);
+  background: var(--tnexus-ui-input-background, #1f1f1f);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.02);
 }
 
@@ -465,7 +466,7 @@ body,
   border: none;
   outline: none;
   background: transparent;
-  color: var(--vscode-input-foreground, #cccccc);
+  color: var(--tnexus-ui-input-foreground, #cccccc);
   font-family: inherit;
   font-size: 13px;
   line-height: 1.45;
@@ -492,8 +493,8 @@ body,
   border: none;
   border-radius: 4px;
   cursor: pointer;
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #ffffff);
+  background: var(--tnexus-ui-button-background, #0e639c);
+  color: var(--tnexus-ui-button-foreground, #ffffff);
 }
 
 .tnexus-send:disabled {
@@ -503,11 +504,11 @@ body,
 
 .tnexus-stop {
   padding: 6px 14px;
-  border: 1px solid var(--vscode-errorForeground, #f48771);
+  border: 1px solid var(--tnexus-ui-errorForeground, #f48771);
   border-radius: 4px;
   cursor: pointer;
-  background: var(--vscode-button-secondaryBackground, #3a3d41);
-  color: var(--vscode-errorForeground, #f48771);
+  background: var(--tnexus-ui-button-secondaryBackground, #3a3d41);
+  color: var(--tnexus-ui-errorForeground, #f48771);
   font-weight: 600;
 }
 
@@ -529,9 +530,9 @@ body,
   padding: 2px 6px;
   font-size: 11px;
   border-radius: 4px;
-  border: 1px solid var(--vscode-panel-border, #444);
-  background: var(--vscode-badge-background, #3a3d41);
-  color: var(--vscode-badge-foreground, #ffffff);
+  border: 1px solid var(--tnexus-ui-panel-border, #444);
+  background: var(--tnexus-ui-badge-background, #3a3d41);
+  color: var(--tnexus-ui-badge-foreground, #ffffff);
 }
 
 .tnexus-chip-label {
@@ -564,8 +565,8 @@ body,
   overflow-y: auto;
   z-index: 35;
   border-radius: 7px;
-  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, #454545));
-  background: var(--vscode-menu-background, var(--vscode-editor-background, #252526));
+  border: 1px solid var(--tnexus-ui-menu-border, var(--tnexus-ui-panel-border, #454545));
+  background: var(--tnexus-ui-menu-background, var(--tnexus-ui-editor-background, #252526));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   padding: 4px;
   display: flex;
@@ -584,15 +585,15 @@ body,
   border-radius: 4px;
   cursor: pointer;
   background: transparent;
-  color: var(--vscode-menu-foreground, var(--vscode-foreground, #cccccc));
+  color: var(--tnexus-ui-menu-foreground, var(--tnexus-ui-foreground, #cccccc));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .tnexus-mention-item:hover {
-  background: var(--vscode-menu-selectionBackground, #094771);
-  color: var(--vscode-menu-selectionForeground, #ffffff);
+  background: var(--tnexus-ui-menu-selectionBackground, #094771);
+  color: var(--tnexus-ui-menu-selectionForeground, #ffffff);
 }
 
 .tnexus-history-popover {
@@ -605,15 +606,15 @@ body,
   display: flex;
   flex-direction: column;
   border-radius: 8px;
-  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, #454545));
-  background: var(--vscode-menu-background, var(--vscode-editor-background, #252526));
+  border: 1px solid var(--tnexus-ui-menu-border, var(--tnexus-ui-panel-border, #454545));
+  background: var(--tnexus-ui-menu-background, var(--tnexus-ui-editor-background, #252526));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   overflow: hidden;
 }
 
 .tnexus-history-search-wrap {
   padding: 8px;
-  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  border-bottom: 1px solid var(--tnexus-ui-panel-border, #333);
 }
 
 .tnexus-history-search {
@@ -621,9 +622,9 @@ body,
   padding: 5px 8px;
   font-size: 12px;
   border-radius: 5px;
-  border: 1px solid var(--vscode-input-border, #3c3c3c);
-  background: var(--vscode-input-background, #1e1e1e);
-  color: var(--vscode-input-foreground, #cccccc);
+  border: 1px solid var(--tnexus-ui-input-border, #3c3c3c);
+  background: var(--tnexus-ui-input-background, #1e1e1e);
+  color: var(--tnexus-ui-input-foreground, #cccccc);
   outline: none;
 }
 
@@ -663,7 +664,7 @@ body,
 
 .tnexus-history-del:hover {
   opacity: 1 !important;
-  background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.1));
+  background: var(--tnexus-ui-toolbar-hoverBackground, rgba(255, 255, 255, 0.1));
 }
 
 .tnexus-history-item {
@@ -678,8 +679,8 @@ body,
 
 .tnexus-history-item.active,
 .tnexus-history-item:hover {
-  background: var(--vscode-list-hoverBackground, rgba(255, 255, 255, 0.06));
-  border-color: var(--vscode-panel-border, #3c3c3c);
+  background: var(--tnexus-ui-list-hoverBackground, rgba(255, 255, 255, 0.06));
+  border-color: var(--tnexus-ui-panel-border, #3c3c3c);
 }
 
 .tnexus-history-open {
@@ -740,16 +741,16 @@ body,
 .tnexus-inline-code {
   padding: 1px 4px;
   border-radius: 3px;
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--tnexus-ui-editor-font-family, monospace);
   font-size: 12px;
-  background: var(--vscode-textCodeBlock-background, rgba(0, 0, 0, 0.25));
+  background: var(--tnexus-ui-textCodeBlock-background, rgba(0, 0, 0, 0.25));
 }
 
 .tnexus-code-card {
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  border: 1px solid var(--tnexus-ui-panel-border, #3c3c3c);
   border-radius: 6px;
   overflow: hidden;
-  background: var(--vscode-editor-background, #1e1e1e);
+  background: var(--tnexus-ui-editor-background, #1e1e1e);
 }
 
 .tnexus-code-header {
@@ -758,13 +759,13 @@ body,
   justify-content: space-between;
   padding: 4px 8px;
   font-size: 11px;
-  border-bottom: 1px solid var(--vscode-panel-border, #333);
-  background: var(--vscode-editorGroupHeader-tabsBackground, #252526);
+  border-bottom: 1px solid var(--tnexus-ui-panel-border, #333);
+  background: var(--tnexus-ui-editorGroupHeader-tabsBackground, #252526);
 }
 
 .tnexus-code-lang {
   opacity: 0.75;
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--tnexus-ui-editor-font-family, monospace);
 }
 
 .tnexus-code-actions {
@@ -777,14 +778,14 @@ body,
   font-size: 11px;
   border-radius: 3px;
   cursor: pointer;
-  border: 1px solid var(--vscode-panel-border, #454545);
+  border: 1px solid var(--tnexus-ui-panel-border, #454545);
   background: transparent;
-  color: var(--vscode-foreground, #cccccc);
+  color: var(--tnexus-ui-foreground, #cccccc);
 }
 
 .tnexus-code-apply {
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #ffffff);
+  background: var(--tnexus-ui-button-background, #0e639c);
+  color: var(--tnexus-ui-button-foreground, #ffffff);
   border-color: transparent;
 }
 
@@ -792,7 +793,7 @@ body,
   margin: 0;
   padding: 8px 10px;
   overflow-x: auto;
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--tnexus-ui-editor-font-family, monospace);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -809,13 +810,13 @@ body,
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--vscode-descriptionForeground, #9d9d9d);
+  color: var(--tnexus-ui-descriptionForeground, #9d9d9d);
   cursor: pointer;
   font-size: 12px;
 }
 
 .tnexus-thinking.live .tnexus-thinking-toggle {
-  color: var(--vscode-foreground, #cccccc);
+  color: var(--tnexus-ui-foreground, #cccccc);
 }
 
 .tnexus-thinking-caret {
@@ -848,8 +849,8 @@ body,
 .tnexus-thinking-body {
   margin: 6px 0 0 16px;
   padding: 0 0 0 10px;
-  border-left: 2px solid var(--vscode-panel-border, #3c3c3c);
-  color: var(--vscode-descriptionForeground, #9d9d9d);
+  border-left: 2px solid var(--tnexus-ui-panel-border, #3c3c3c);
+  color: var(--tnexus-ui-descriptionForeground, #9d9d9d);
   font-size: 12px;
   line-height: 1.5;
   max-height: 220px;
@@ -864,7 +865,7 @@ body,
 }
 
 .tnexus-debug-section {
-  border: 1px solid var(--vscode-panel-border, #333);
+  border: 1px solid var(--tnexus-ui-panel-border, #333);
   border-radius: 6px;
   padding: 4px 8px;
 }
@@ -882,8 +883,8 @@ body,
 }
 
 .tnexus-review-bar {
-  border-top: 1px solid var(--vscode-panel-border, #333);
-  background: var(--vscode-editor-background, #1e1e1e);
+  border-top: 1px solid var(--tnexus-ui-panel-border, #333);
+  background: var(--tnexus-ui-editor-background, #1e1e1e);
   padding: 6px 12px;
 }
 
@@ -918,7 +919,7 @@ body,
   text-align: left;
   border: none;
   background: transparent;
-  color: var(--vscode-textLink-foreground, #3794ff);
+  color: var(--tnexus-ui-textLink-foreground, #3794ff);
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -940,20 +941,20 @@ body,
 .tnexus-approval-card {
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid var(--vscode-panel-border, #454545);
-  background: var(--vscode-editor-background, #1e1e1e);
+  border: 1px solid var(--tnexus-ui-panel-border, #454545);
+  background: var(--tnexus-ui-editor-background, #1e1e1e);
   font-size: 12px;
 }
 
 .tnexus-cmd-card {
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  border: 1px solid var(--tnexus-ui-panel-border, #3c3c3c);
   border-radius: 10px;
   overflow: hidden;
-  background: var(--vscode-editor-background, #1b1b1b);
+  background: var(--tnexus-ui-editor-background, #1b1b1b);
 }
 
 .tnexus-cmd-card.dangerous {
-  border-color: var(--vscode-inputValidation-warningBorder, #b89500);
+  border-color: var(--tnexus-ui-inputValidation-warningBorder, #b89500);
 }
 
 .tnexus-cmd-card.decided {
@@ -967,11 +968,11 @@ body,
   gap: 8px;
   padding: 7px 10px 0;
   font-size: 11px;
-  color: var(--vscode-descriptionForeground, #9d9d9d);
+  color: var(--tnexus-ui-descriptionForeground, #9d9d9d);
 }
 
 .tnexus-cmd-risk {
-  color: var(--vscode-editorWarning-foreground, #cca700);
+  color: var(--tnexus-ui-editorWarning-foreground, #cca700);
 }
 
 .tnexus-cmd-pre {
@@ -981,7 +982,7 @@ body,
   overflow: auto;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.22);
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--tnexus-ui-editor-font-family, monospace);
   font-size: 12px;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -1012,19 +1013,19 @@ body,
 }
 
 .tnexus-cmd-run {
-  background: var(--vscode-button-background, #e8e8e8);
-  color: var(--vscode-button-foreground, #111);
+  background: var(--tnexus-ui-button-background, #e8e8e8);
+  color: var(--tnexus-ui-button-foreground, #111);
 }
 
 .tnexus-cmd-skip {
-  background: var(--vscode-button-secondaryBackground, #3a3d41);
-  color: var(--vscode-button-secondaryForeground, #fff);
+  background: var(--tnexus-ui-button-secondaryBackground, #3a3d41);
+  color: var(--tnexus-ui-button-secondaryForeground, #fff);
 }
 
 .tnexus-cmd-always {
   margin-left: auto;
   background: transparent;
-  color: var(--vscode-textLink-foreground, #3794ff);
+  color: var(--tnexus-ui-textLink-foreground, #3794ff);
   padding: 0 4px;
 }
 
@@ -1037,7 +1038,7 @@ body,
 .tnexus-token-badge {
   font-size: 11px;
   opacity: 0.65;
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--tnexus-ui-editor-font-family, monospace);
 }
 
 .tnexus-slash-item {
@@ -1106,7 +1107,7 @@ body,
   max-width: 140px;
   max-height: 100px;
   border-radius: 4px;
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  border: 1px solid var(--tnexus-ui-panel-border, #3c3c3c);
   object-fit: contain;
 }
 
@@ -1123,14 +1124,14 @@ body,
 
 .tnexus-md-table th,
 .tnexus-md-table td {
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  border: 1px solid var(--tnexus-ui-panel-border, #3c3c3c);
   padding: 5px 8px;
   text-align: left;
   vertical-align: top;
 }
 
 .tnexus-md-table th {
-  background: var(--vscode-editorGroupHeader-tabsBackground, rgba(255, 255, 255, 0.05));
+  background: var(--tnexus-ui-editorGroupHeader-tabsBackground, rgba(255, 255, 255, 0.05));
   font-weight: 600;
 }
 
@@ -1149,8 +1150,8 @@ body,
   padding: 3px 8px;
   border-radius: 4px;
   font-size: 11px;
-  background: var(--vscode-badge-background, #4d4d4d);
-  color: var(--vscode-badge-foreground, #ffffff);
+  background: var(--tnexus-ui-badge-background, #4d4d4d);
+  color: var(--tnexus-ui-badge-foreground, #ffffff);
 }
 
 .tnexus-queue-text {
@@ -1160,29 +1161,29 @@ body,
 }
 
 .tnexus-tok-keyword {
-  color: var(--vscode-debugTokenExpression-name, #c586c0);
+  color: var(--tnexus-ui-debugTokenExpression-name, #c586c0);
   font-weight: 500;
 }
 
 .tnexus-tok-string {
-  color: var(--vscode-debugTokenExpression-string, #ce9178);
+  color: var(--tnexus-ui-debugTokenExpression-string, #ce9178);
 }
 
 .tnexus-tok-number {
-  color: var(--vscode-debugTokenExpression-number, #b5cea8);
+  color: var(--tnexus-ui-debugTokenExpression-number, #b5cea8);
 }
 
 .tnexus-tok-comment {
-  color: var(--vscode-descriptionForeground, #6a9955);
+  color: var(--tnexus-ui-descriptionForeground, #6a9955);
   font-style: italic;
 }
 
 .tnexus-tok-type {
-  color: var(--vscode-symbolIcon-classForeground, #4ec9b0);
+  color: var(--tnexus-ui-symbolIcon-classForeground, #4ec9b0);
 }
 
 .tnexus-tok-fn {
-  color: var(--vscode-symbolIcon-functionForeground, #dcdcaa);
+  color: var(--tnexus-ui-symbolIcon-functionForeground, #dcdcaa);
 }
 
 .tnexus-index-label,
@@ -1212,15 +1213,15 @@ body,
   padding: 0 8px;
   border: none;
   border-radius: 999px;
-  background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.06));
-  color: var(--vscode-foreground, #cccccc);
+  background: var(--tnexus-ui-toolbar-hoverBackground, rgba(255, 255, 255, 0.06));
+  color: var(--tnexus-ui-foreground, #cccccc);
   cursor: pointer;
   font-size: 12px;
 }
 
 .tnexus-pill:hover,
 .tnexus-pill.open {
-  background: var(--vscode-list-hoverBackground, rgba(255, 255, 255, 0.1));
+  background: var(--tnexus-ui-list-hoverBackground, rgba(255, 255, 255, 0.1));
 }
 
 .tnexus-pill-label {
@@ -1246,8 +1247,8 @@ body,
   padding: 4px;
   z-index: 40;
   border-radius: 8px;
-  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, #454545));
-  background: var(--vscode-menu-background, var(--vscode-editor-background, #252526));
+  border: 1px solid var(--tnexus-ui-menu-border, var(--tnexus-ui-panel-border, #454545));
+  background: var(--tnexus-ui-menu-background, var(--tnexus-ui-editor-background, #252526));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   display: flex;
   flex-direction: column;
@@ -1269,13 +1270,13 @@ body,
   border-radius: 5px;
   cursor: pointer;
   background: transparent;
-  color: var(--vscode-menu-foreground, var(--vscode-foreground, #cccccc));
+  color: var(--tnexus-ui-menu-foreground, var(--tnexus-ui-foreground, #cccccc));
 }
 
 .tnexus-pill-item:hover,
 .tnexus-pill-item.active {
-  background: var(--vscode-menu-selectionBackground, #094771);
-  color: var(--vscode-menu-selectionForeground, #ffffff);
+  background: var(--tnexus-ui-menu-selectionBackground, #094771);
+  color: var(--tnexus-ui-menu-selectionForeground, #ffffff);
 }
 
 .tnexus-more-field {
@@ -1293,7 +1294,7 @@ body,
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(14, 99, 156, 0.2);
-  color: var(--vscode-foreground, #cccccc);
+  color: var(--tnexus-ui-foreground, #cccccc);
 }
 
 .tnexus-token-ring {
@@ -1304,8 +1305,8 @@ body,
 }
 
 .tnexus-send-circle {
-  background: var(--vscode-button-background, #e8e8e8);
-  color: var(--vscode-button-foreground, #111);
+  background: var(--tnexus-ui-button-background, #e8e8e8);
+  color: var(--tnexus-ui-button-foreground, #111);
 }
 
 .tnexus-circle-btn {
@@ -1317,17 +1318,17 @@ body,
 .tnexus-chip-label {
   background: none;
   border: none;
-  color: var(--vscode-textLink-foreground);
+  color: var(--tnexus-ui-textLink-foreground);
   cursor: pointer;
   padding: 0;
 }
 
 .tnexus-mention-item.active {
-  background: var(--vscode-list-activeSelectionBackground);
+  background: var(--tnexus-ui-list-activeSelectionBackground);
 }
 
 .tnexus-md-quote {
-  border-left: 3px solid var(--vscode-panel-border);
+  border-left: 3px solid var(--tnexus-ui-panel-border);
   margin: 4px 0;
   padding-left: 8px;
   opacity: 0.9;
@@ -1361,7 +1362,7 @@ body,
   overflow: auto;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.18);
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--tnexus-ui-editor-font-family, monospace);
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-all;
@@ -1382,7 +1383,7 @@ body,
   margin: 8px 0;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  border: 1px solid var(--tnexus-ui-panel-border, #3c3c3c);
 }
 
 .tnexus-question-prompt {
@@ -1396,7 +1397,7 @@ body,
 }
 
 .tnexus-question-opt {
-  border: 1px solid var(--vscode-panel-border, #3c3c3c);
+  border: 1px solid var(--tnexus-ui-panel-border, #3c3c3c);
   background: transparent;
   color: inherit;
   border-radius: 999px;

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useT } from '../i18n';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { ChatMessage } from '../types';
 import { CopyIcon, EditIcon, ForkIcon, RetryIcon } from './Icons';
 import { AssistantText, MessageBlocks } from './MessageBlocks';
@@ -135,7 +135,7 @@ const MessageAttachments: React.FC<{ message: ChatMessage }> = ({ message }) => 
             type="button"
             className="tnexus-chip"
             onClick={() =>
-              postToExtension('editor/openFile', {
+              postToHost('editor/openFile', {
                 filePath: att.filePath.replace(/\/$/, ''),
                 startLine: att.startLine,
               })

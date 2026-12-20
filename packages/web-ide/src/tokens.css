@@ -25,31 +25,31 @@
   --radius-md: 10px;
   --radius-lg: 14px;
 
-  /* Map into embedded webview-ui --vscode-* variables */
-  --vscode-editor-background: var(--bg-main);
-  --vscode-sideBar-background: var(--bg-sidebar);
-  --vscode-editor-foreground: var(--text-primary);
-  --vscode-foreground: var(--text-primary);
-  --vscode-descriptionForeground: var(--text-secondary);
-  --vscode-panel-border: var(--border-subtle);
-  --vscode-widget-border: var(--border-subtle);
-  --vscode-input-background: var(--bg-surface);
-  --vscode-input-foreground: var(--text-primary);
-  --vscode-input-border: var(--border-subtle);
-  --vscode-button-background: var(--accent);
-  --vscode-button-foreground: #ffffff;
-  --vscode-button-hoverBackground: var(--accent-hover);
-  --vscode-button-secondaryBackground: var(--bg-surface);
-  --vscode-button-secondaryForeground: var(--text-primary);
-  --vscode-list-hoverBackground: var(--bg-surface-hover);
-  --vscode-list-activeSelectionBackground: var(--bg-surface-active);
-  --vscode-badge-background: var(--accent-soft);
-  --vscode-badge-foreground: var(--accent);
-  --vscode-textCodeBlock-background: #101216;
-  --vscode-font-family:
+  /* Map into embedded webview-ui --tnexus-ui-* variables */
+  --tnexus-ui-editor-background: var(--bg-main);
+  --tnexus-ui-sideBar-background: var(--bg-sidebar);
+  --tnexus-ui-editor-foreground: var(--text-primary);
+  --tnexus-ui-foreground: var(--text-primary);
+  --tnexus-ui-descriptionForeground: var(--text-secondary);
+  --tnexus-ui-panel-border: var(--border-subtle);
+  --tnexus-ui-widget-border: var(--border-subtle);
+  --tnexus-ui-input-background: var(--bg-surface);
+  --tnexus-ui-input-foreground: var(--text-primary);
+  --tnexus-ui-input-border: var(--border-subtle);
+  --tnexus-ui-button-background: var(--accent);
+  --tnexus-ui-button-foreground: #ffffff;
+  --tnexus-ui-button-hoverBackground: var(--accent-hover);
+  --tnexus-ui-button-secondaryBackground: var(--bg-surface);
+  --tnexus-ui-button-secondaryForeground: var(--text-primary);
+  --tnexus-ui-list-hoverBackground: var(--bg-surface-hover);
+  --tnexus-ui-list-activeSelectionBackground: var(--bg-surface-active);
+  --tnexus-ui-badge-background: var(--accent-soft);
+  --tnexus-ui-badge-foreground: var(--accent);
+  --tnexus-ui-textCodeBlock-background: #101216;
+  --tnexus-ui-font-family:
     'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei',
     sans-serif;
-  --vscode-editor-font-family:
+  --tnexus-ui-editor-font-family:
     'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Map into embedded webview-ui --tnexus-* variables (Dark) */
@@ -94,26 +94,26 @@
   --shadow-lg: 0 20px 60px rgba(15, 23, 42, 0.16);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
 
-  --vscode-editor-background: var(--bg-main);
-  --vscode-sideBar-background: var(--bg-sidebar);
-  --vscode-editor-foreground: var(--text-primary);
-  --vscode-foreground: var(--text-primary);
-  --vscode-descriptionForeground: var(--text-secondary);
-  --vscode-panel-border: var(--border-subtle);
-  --vscode-widget-border: var(--border-subtle);
-  --vscode-input-background: var(--bg-surface);
-  --vscode-input-foreground: var(--text-primary);
-  --vscode-input-border: var(--border-subtle);
-  --vscode-button-background: var(--accent);
-  --vscode-button-foreground: #ffffff;
-  --vscode-button-hoverBackground: var(--accent-hover);
-  --vscode-button-secondaryBackground: var(--bg-surface);
-  --vscode-button-secondaryForeground: var(--text-primary);
-  --vscode-list-hoverBackground: var(--bg-surface-hover);
-  --vscode-list-activeSelectionBackground: var(--bg-surface-active);
-  --vscode-badge-background: var(--accent-soft);
-  --vscode-badge-foreground: var(--accent);
-  --vscode-textCodeBlock-background: #f3f4f6;
+  --tnexus-ui-editor-background: var(--bg-main);
+  --tnexus-ui-sideBar-background: var(--bg-sidebar);
+  --tnexus-ui-editor-foreground: var(--text-primary);
+  --tnexus-ui-foreground: var(--text-primary);
+  --tnexus-ui-descriptionForeground: var(--text-secondary);
+  --tnexus-ui-panel-border: var(--border-subtle);
+  --tnexus-ui-widget-border: var(--border-subtle);
+  --tnexus-ui-input-background: var(--bg-surface);
+  --tnexus-ui-input-foreground: var(--text-primary);
+  --tnexus-ui-input-border: var(--border-subtle);
+  --tnexus-ui-button-background: var(--accent);
+  --tnexus-ui-button-foreground: #ffffff;
+  --tnexus-ui-button-hoverBackground: var(--accent-hover);
+  --tnexus-ui-button-secondaryBackground: var(--bg-surface);
+  --tnexus-ui-button-secondaryForeground: var(--text-primary);
+  --tnexus-ui-list-hoverBackground: var(--bg-surface-hover);
+  --tnexus-ui-list-activeSelectionBackground: var(--bg-surface-active);
+  --tnexus-ui-badge-background: var(--accent-soft);
+  --tnexus-ui-badge-foreground: var(--accent);
+  --tnexus-ui-textCodeBlock-background: #f3f4f6;
 
   /* Map into embedded webview-ui --tnexus-* variables (Light) */
   --tnexus-pane: var(--bg-main);
@@ -146,7 +146,7 @@ body,
   padding: 0;
   background: var(--bg-main);
   color: var(--text-primary);
-  font-family: var(--vscode-font-family);
+  font-family: var(--tnexus-ui-font-family);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }

@@ -9,7 +9,7 @@ This file governs **all human developers, autonomous agents, and AI IDEs** (Anti
 1. **Thin UI Shell + Thick Rust Core**:
    - **Rust (`crates/`)** owns all heavy logic: LLM streaming, codebase indexing, AST/chunking, Tantivy/vector search, Agent loop, Fast Apply, checkpoints, and command execution.
    - **Standalone Web IDE (`packages/web-ide/` + `crates/core-web`)** is the primary shell: browser UI plus a localhost host. It must never implement indexing, diffing, or agent loops in TypeScript.
-   - **VS Code Extension (`packages/extension/`)** remains an optional thin bridge. **Never implement indexing, diffing, or agent loops in TypeScript.**
+   - **No VS Code / VSCodium dependency**: the standalone Web Workbench must run without any editor shell. **Never implement indexing, diffing, or agent loops in TypeScript.**
    - **Chat UI (`packages/webview-ui/`)** is pure presentation (React + Vite). It must never touch the filesystem or call LLM APIs directly.
 2. **Strict Stdout Discipline in `core-daemon`**:
    - `stdout` is reserved **exclusively** for newline-delimited JSON-RPC 2.0 frames.
@@ -38,7 +38,7 @@ This file governs **all human developers, autonomous agents, and AI IDEs** (Anti
 - Any change to RPC method names, request params, response fields, or notification payloads **MUST** be updated simultaneously in:
   1. `crates/core-protocol/src/lib.rs`
   2. `crates/core-daemon/src/main.rs`
-  3. `packages/extension/src/`
+  3. `packages/shared-protocol/generated.ts`
   4. `docs/PROTOCOL.md`
 
 ---
@@ -54,7 +54,7 @@ To prevent monolithic "god files", ad-hoc AI coding, and architectural drift:
   - `main.rs` / entrypoints only wire dependencies and start loops — **never** embed business logic or prompts.
   - Pure algorithms (`core-edit`, `core-index/chunker`) stay pure and IO-free for fast unit testing.
   - Prompts live in dedicated `prompts.rs` / `prompts/` modules, never inline inside orchestration loops.
-  - Shared configuration/helpers (e.g. `packages/extension/src/config.ts`) must not be duplicated across files.
+  - Shared configuration/helpers (e.g. `packages/web-ide/src/api.ts`) must not be duplicated across files.
 - **No Silent Error Swallowing**:
   - Avoid `.unwrap()` / `.expect()` in production Rust paths (tests are fine); propagate errors with `anyhow::Result` + `.context(...)`.
   - Empty `catch {}` blocks are forbidden by ESLint (`no-empty`).
@@ -67,7 +67,7 @@ To prevent monolithic "god files", ad-hoc AI coding, and architectural drift:
   - Only add crates compatible with Apache-2.0 / MIT (`deny.toml`). GPL/AGPL dependencies are strictly forbidden.
 - **TypeScript / React**:
   - Strict mode (`"strict": true`), no `any` (ESLint enforced).
-  - Split React UI cleanly into `services/`, `hooks/`, and `components/`; style exclusively with `--vscode-*` CSS variables.
+  - Split React UI cleanly into `services/`, `hooks/`, and `components/`; style exclusively with the shared `--tnexus-*` / `--tnexus-ui-*` CSS variables.
 
 ---
 
@@ -88,4 +88,4 @@ If an environment prevents running the script (e.g. missing toolchain), explicit
 - Project display name: **`T-Nexus IDE`**
 - Technical identifiers: crate prefix `tnexus-*`, npm scope `@t-nexus/*`, local data folder `.t-nexus/`
 - Commit format: [Conventional Commits](https://www.conventionalcommits.org/)
-  - Examples: `feat(core-index): add tree-sitter rust grammar`, `fix(extension): handle daemon restart on crash`, `docs(protocol): document agent/run events`
+  - Examples: `feat(core-index): add tree-sitter rust grammar`, `fix(web-ide): handle daemon restart on crash`, `docs(protocol): document agent/run events`

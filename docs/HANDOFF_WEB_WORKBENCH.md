@@ -32,7 +32,6 @@
 - **当前已接近 400 行上限的文件（后续修改务必拆模块，勿直接往里堆代码）**：
   - `packages/webview-ui/src/components/Composer.tsx`（399 行）
   - `packages/webview-ui/src/hooks/useNexusSession.ts`（397 行）
-  - `packages/extension/src/chatViewProvider.ts`（394 行）
   - `crates/core-agent/src/runner.rs`（392 行）
   - `crates/core-web/src/host.rs`（389 行）
   - `crates/core-agent/src/tool_loop.rs`（383 行）

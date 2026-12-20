@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use anyhow::Result;
 use serde_json::{json, Value};
 
@@ -12,12 +14,12 @@ pub async fn save_session(payload: Value) -> Result<Vec<Value>> {
     Ok(vec![list_result(summaries)])
 }
 
-pub fn load_session(payload: &Value) -> Vec<Value> {
+pub fn load_session(payload: &Value, active_ids: &HashSet<String>) -> Vec<Value> {
     let id = payload
         .get("sessionId")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    match sessions::load_session(id) {
+    match sessions::load_session(id, active_ids) {
         Some(session) => {
             vec![json!({ "type": "sessions/loaded", "payload": { "session": session } })]
         }
@@ -37,7 +39,11 @@ pub async fn delete_session(payload: &Value) -> Result<Vec<Value>> {
     Ok(vec![list_result(summaries)])
 }
 
-pub async fn mutate_session(kind: &str, payload: &Value) -> Result<Vec<Value>> {
+pub async fn mutate_session(
+    kind: &str,
+    payload: &Value,
+    active_ids: &HashSet<String>,
+) -> Result<Vec<Value>> {
     let id = payload
         .get("sessionId")
         .and_then(|v| v.as_str())
@@ -48,8 +54,9 @@ pub async fn mutate_session(kind: &str, payload: &Value) -> Result<Vec<Value>> {
         .and_then(|v| v.as_str())
         .map(ToOwned::to_owned);
     let rename = kind == "sessions/rename";
+    let active_ids = active_ids.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<Option<Vec<SessionSummary>>> {
-        let Some(mut session) = sessions::load_session(&id) else {
+        let Some(mut session) = sessions::load_session(&id, &active_ids) else {
             return Ok(None);
         };
         if rename {
@@ -67,7 +74,14 @@ pub async fn mutate_session(kind: &str, payload: &Value) -> Result<Vec<Value>> {
 }
 
 pub async fn save_tabs(payload: Value) -> Result<Vec<Value>> {
-    let tabs = payload.get("tabs").cloned().unwrap_or(json!([]));
+    let mut tabs = payload.get("tabs").cloned().unwrap_or(json!([]));
+    if let Some(items) = tabs.as_array_mut() {
+        for tab in items {
+            if let Some(obj) = tab.as_object_mut() {
+                obj.insert("messages".into(), json!([]));
+            }
+        }
+    }
     let active_id = payload
         .get("activeId")
         .and_then(|v| v.as_str())

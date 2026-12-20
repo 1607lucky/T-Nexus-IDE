@@ -1,10 +1,10 @@
 import React from 'react';
 import { useT } from '../i18n';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { ContextAttachment, QueuedPrompt, SlashCommandItem } from '../types';
 
 function postOpen(att: ContextAttachment): void {
-  postToExtension('editor/openFile', {
+  postToHost('editor/openFile', {
     filePath: att.filePath.replace(/\/$/, ''),
     startLine: att.startLine,
   });

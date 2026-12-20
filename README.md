@@ -1,13 +1,13 @@
 # T-Nexus IDE
 
-> **Open-source, 100% local AI-native IDE** — Thin VS Code Shell + Thick Rust Core Engine (`tnexus-daemon`), zero cloud backend, zero repository pollution.
+> **Open-source, 100% local AI-native IDE** — Standalone Web Workbench + Thick Rust Core Engine (`tnexus-daemon`), zero cloud backend, zero repository pollution, no VS Code dependency.
 
 ## Key Capabilities
 
 - **Thick Rust Core Engine (`crates/`)**:
   - Multi-step autonomous **Agent / Ask / Plan / Debug / Manual / Chat / Custom** modes with streaming tool calls, reasoning/thinking blocks, context budget pruning, steer/queue, and `delegate_subagent`.
   - **AST-aware Hybrid Codebase Search** (`core-index`): `blake3` incremental indexing + Tantivy BM25 + embedded 256-dim cosine RRF reranker + optional OpenAI/Ollama `/embeddings` API dense semantic vectors.
-  - **3-tier Fast Apply & Shadow Checkpoints** (`core-edit`, `core-checkpoint`): Atomic pre-edit snapshots stored cleanly under `~/.t-nexus/` (never polluting user Git repos), native VS Code Side-by-Side Diff review, and file rollback that keeps the conversation.
+  - **3-tier Fast Apply & Shadow Checkpoints** (`core-edit`, `core-checkpoint`): Atomic pre-edit snapshots stored cleanly under `~/.t-nexus/` (never polluting user Git repos), built-in file diff review, and file rollback that keeps the conversation.
   - **Direct Multi-Provider BYOK** (`core-llm`): Native Anthropic Messages API + OpenAI / Gemini / DeepSeek / Ollama / OpenRouter, multimodal image input, HTTP/SOCKS5 proxy, custom headers, secret redaction, and automatic `fallback_model` failover on `429`/`5xx`.
   - **MCP Client & Safe Execution** (`core-agent`, `core-pty`): Stdio + Streamable HTTP/SSE MCP servers, live MCP status probing, interactive `stdin_input` piping, ANSI stripping, listening port detection, and Human-in-the-Loop approval for high-risk commands.
 - **Cursor-Aligned IDE Experience (`packages/`)**:
@@ -17,10 +17,11 @@
 ## Architecture
 
 ```text
-VS Code Shell + React Webview UI (thin presentation & editor bridge)
-        │  NDJSON-RPC 2.0 over stdin / stdout (ts-rs auto-synced types)
+Standalone Web Workbench (packages/web-ide + packages/webview-ui, React + Vite)
+        │  Localhost HTTP / WebSocket -> core-web -> NDJSON-RPC 2.0
         ▼
-tnexus-daemon (Rust)
+tnexus-web + tnexus-daemon (Rust)
+ ├── core-web        (localhost HTTP/WS host, sessions, settings, updates)
  ├── core-agent      (Agent / Plan / Debug loop, MCP stdio+HTTP, subagent, LSP self-heal)
  ├── core-llm        (OpenAI / Anthropic streaming, vision, embeddings, redaction, failover)
  ├── core-index      (AST chunker, Tantivy BM25 + vector RRF hybrid search)
@@ -37,20 +38,14 @@ npm install
 npm run fmt
 npm run verify
 
-# 2. Standalone web IDE (no VS Code runtime)
+# 2. Standalone Web IDE (self-contained, no VS Code runtime)
 cargo build -p tnexus-daemon -p tnexus-web
 npm run build:web
 ./target/debug/tnexus-web
 # open http://127.0.0.1:3847
 
-# 3. Optional: build release Rust daemon
-cargo build --release -p tnexus-daemon
-
-# 3. Assemble / update standalone macOS T-Nexus IDE.app
-./scripts/build-app.sh "/path/to/T-Nexus IDE.app"
-
-# 4. Package macOS DMG installer
-./scripts/package-dmg.sh "/path/to/T-Nexus IDE.app" "dist/T-Nexus-IDE-darwin-arm64.dmg"
+# 3. Optional: deploy a production web host bundle
+./scripts/deploy-web.sh --dir ~/.t-nexus/web-app
 ```
 
 ## Web IDE Deployment, Update Check & Self-Upgrade
@@ -81,7 +76,18 @@ Run the one-command release script (bumps `Cargo.toml` + all `package.json` vers
 ./scripts/release.sh 1.0.0              # set explicit version
 ```
 
-The pipeline runs all 9 quality gates, cross-compiles `tnexus-daemon` + `tnexus-web` for macOS (ARM64/x64), Linux (x64), and Windows (x64), builds the standalone macOS ARM64 `.dmg`, generates SHA-256 checksums, and publishes a GitHub Release automatically. Portable release bundles include `bin/tnexus-web`, `bin/tnexus-daemon`, `web-dist/`, and `VERSION` for self-upgrade.
+The pipeline runs all 9 quality gates, cross-compiles `tnexus-daemon` + `tnexus-web` for macOS (ARM64/x64), Linux (x64), and Windows (x64), generates SHA-256 checksums, and publishes a GitHub Release automatically. Portable release bundles include `bin/tnexus-web`, `bin/tnexus-daemon`, `web-dist/`, and `VERSION` for self-upgrade.
+
+## Build Cache Hygiene
+
+Rust debug builds are large; keep `target/` under control with:
+
+```bash
+./scripts/clean-build-cache.sh --time 3   # prune stale build artifacts (uses cargo-sweep if installed)
+cargo clean                               # full clean when disk is tight
+```
+
+The dev profile uses `debug = "line-tables-only"` for workspace crates and `debug = 0` for dependencies to keep artifacts small while preserving useful backtraces.
 
 ## Storage & Zero Repo Pollution
 

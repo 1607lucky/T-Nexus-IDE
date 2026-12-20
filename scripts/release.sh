@@ -93,7 +93,6 @@ const fs = require("fs");
 const ver = process.argv[1];
 const jsonFiles = [
   "package.json",
-  "packages/extension/package.json",
   "packages/webview-ui/package.json",
   "packages/web-ide/package.json",
   "packages/shared-protocol/package.json",
@@ -150,8 +149,11 @@ echo "==> [4/4] Pushing branch and tag $TAG to origin (triggers GitHub Actions R
 if git remote get-url origin >/dev/null 2>&1; then
   git push origin HEAD
   git push origin "$TAG"
-  echo "==> Release $TAG pushed! Watch GitHub Actions for multi-platform builds & DMG."
+  echo "==> Release $TAG pushed! Watch GitHub Actions for multi-platform builds."
 else
   echo "Warning: No 'origin' remote configured. Tag '$TAG' created locally."
   echo "Run: git remote add origin <repo-url> && git push -u origin HEAD && git push origin $TAG"
+fi
+if [ -x scripts/clean-build-cache.sh ]; then
+  ./scripts/clean-build-cache.sh --time 1 || true
 fi

@@ -1,4 +1,4 @@
-import { setHostPoster } from '@chat/services/vscode';
+import { setHostPoster } from '@chat/services/host';
 
 export function connectHostBridge(): () => void {
   const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{bail, Result};
+use globset::{GlobBuilder, GlobMatcher};
 use ignore::WalkBuilder;
 use serde_json::Value;
 
@@ -17,6 +18,9 @@ pub fn glob_file_search(roots: &[PathBuf], args: &Value) -> Result<String> {
     if pattern.is_empty() {
         bail!("Missing required `pattern` parameter");
     }
+    let Some(matcher) = compile_glob(pattern) else {
+        bail!("Invalid glob pattern: {pattern}");
+    };
     let rel = args
         .get("path")
         .and_then(Value::as_str)
@@ -29,7 +33,7 @@ pub fn glob_file_search(roots: &[PathBuf], args: &Value) -> Result<String> {
             collect_glob(
                 root,
                 root,
-                pattern,
+                &matcher,
                 &format!("{}/", root_folder_name(root)),
                 &mut hits,
             );
@@ -45,7 +49,7 @@ pub fn glob_file_search(roots: &[PathBuf], args: &Value) -> Result<String> {
         } else {
             String::new()
         };
-        collect_glob(root, &start, pattern, &prefix, &mut hits);
+        collect_glob(root, &start, &matcher, &prefix, &mut hits);
     }
     if hits.is_empty() {
         return Ok(format!("No files matched `{pattern}`."));
@@ -58,7 +62,7 @@ pub fn glob_file_search(roots: &[PathBuf], args: &Value) -> Result<String> {
 fn collect_glob(
     workspace_root: &std::path::Path,
     start: &std::path::Path,
-    pattern: &str,
+    matcher: &GlobMatcher,
     prefix: &str,
     hits: &mut Vec<String>,
 ) {
@@ -82,8 +86,8 @@ fn collect_glob(
         if resolve_safe_path(workspace_root, &rel_str).is_err() {
             continue;
         }
-        if glob_match(pattern, &rel_str)
-            || glob_match(pattern, entry.file_name().to_string_lossy().as_ref())
+        if matcher.is_match(&rel_str)
+            || matcher.is_match(entry.file_name().to_string_lossy().as_ref())
         {
             hits.push(format!("{prefix}{rel_str}"));
         }
@@ -91,42 +95,15 @@ fn collect_glob(
 }
 
 pub fn glob_match(pattern: &str, text: &str) -> bool {
-    glob_match_inner(pattern.as_bytes(), text.as_bytes())
+    compile_glob(pattern).is_some_and(|matcher| matcher.is_match(text))
 }
 
-fn glob_match_inner(pat: &[u8], text: &[u8]) -> bool {
-    if pat.is_empty() {
-        return text.is_empty();
-    }
-    if pat.starts_with(b"**") {
-        let rest = if pat.get(2) == Some(&b'/') {
-            &pat[3..]
-        } else {
-            &pat[2..]
-        };
-        if glob_match_inner(rest, text) {
-            return true;
-        }
-        for i in 0..text.len() {
-            if glob_match_inner(pat, &text[i + 1..]) {
-                return true;
-            }
-        }
-        return false;
-    }
-    match pat[0] {
-        b'*' => {
-            if glob_match_inner(&pat[1..], text) {
-                return true;
-            }
-            if !text.is_empty() && text[0] != b'/' {
-                return glob_match_inner(pat, &text[1..]);
-            }
-            false
-        }
-        b'?' => !text.is_empty() && text[0] != b'/' && glob_match_inner(&pat[1..], &text[1..]),
-        ch => !text.is_empty() && text[0] == ch && glob_match_inner(&pat[1..], &text[1..]),
-    }
+fn compile_glob(pattern: &str) -> Option<GlobMatcher> {
+    GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .build()
+        .ok()
+        .map(|glob| glob.compile_matcher())
 }
 
 #[cfg(test)]
@@ -137,6 +114,9 @@ mod tests {
     fn matches_star_and_double_star() {
         assert!(glob_match("*.rs", "main.rs"));
         assert!(glob_match("**/*.rs", "src/lib.rs"));
+        assert!(glob_match("**/*.rs", "main.rs"));
+        assert!(glob_match("**/*build.rs", "crates/core-agent/build.rs"));
         assert!(!glob_match("*.ts", "main.rs"));
+        assert!(!glob_match("src/*.rs", "src/nested/lib.rs"));
     }
 }

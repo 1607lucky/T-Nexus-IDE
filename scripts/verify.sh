@@ -23,8 +23,7 @@ cargo test --workspace
 echo "==> [5/9] Protocol Rust -> TypeScript sync check"
 cargo test -p tnexus-protocol ts_export::generated_ts_is_in_sync -- --exact
 
-echo "==> [6/9] TypeScript typecheck (extension & webview)"
-npm --workspace=@t-nexus/extension run typecheck
+echo "==> [6/9] TypeScript typecheck (webview & web-ide)"
 npx --workspace=@t-nexus/webview-ui tsc --noEmit
 npm --workspace=@t-nexus/web-ide run typecheck
 npm --workspace=@t-nexus/webview-ui run test
@@ -36,14 +35,13 @@ else
   echo "    (eslint not installed yet; run 'npm install' to enable TS lint)"
 fi
 
-echo "==> [8/9] Build Webview UI & VS Code Extension"
+echo "==> [8/9] Build Webview UI & Web IDE"
 npm run build:webview
 npm run build:web
-npm run build:ext
 
 echo "==> [9/9] Formatting check (Prettier)"
 if npx --no-install prettier --version >/dev/null 2>&1; then
-  npx prettier --check "packages/**/*.{ts,tsx,css,json}" "branding/*.json"
+  npx prettier --check "packages/**/*.{ts,tsx,css,json}"
 else
   echo "    (prettier not installed yet; run 'npm install' to enable formatting check)"
 fi

@@ -1,3 +1,4 @@
+mod active_requests;
 mod context;
 mod daemon;
 mod dialog;
@@ -11,6 +12,7 @@ mod http;
 mod http_extra;
 mod http_git;
 mod paths;
+mod session_sanitize;
 mod sessions;
 mod settings;
 mod skills_cmd;

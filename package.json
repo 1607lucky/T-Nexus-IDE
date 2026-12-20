@@ -1,8 +1,8 @@
 {
   "name": "t-nexus-ide",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
-  "description": "T-Nexus IDE: Open-source AI-native IDE powered by VS Code shell and Rust Core Engine",
+  "description": "T-Nexus IDE: Open-source local AI-native IDE with standalone Web workbench and Rust Core Engine",
   "workspaces": [
     "packages/*"
   ],
@@ -14,10 +14,8 @@
     "build:web": "npm --workspace=@t-nexus/web-ide run build",
     "dev:web": "npm --workspace=@t-nexus/web-ide run dev",
     "build:web-host": "cargo build -p tnexus-web -p tnexus-daemon",
-    "build:ext": "npm --workspace=@t-nexus/extension run build",
-    "watch:ext": "npm --workspace=@t-nexus/extension run watch",
-    "build:all": "npm run build:webview && npm run build:ext && npm run build:daemon",
-    "fmt": "cargo fmt --all && npx prettier --write \"packages/**/*.{ts,tsx,css,json}\" \"branding/*.json\"",
+    "build:all": "npm run build:webview && npm run build:web && npm run build:daemon",
+    "fmt": "cargo fmt --all && npx prettier --write \"packages/**/*.{ts,tsx,css,json}\"",
     "codegen:protocol": "TNEXUS_UPDATE_TS_PROTOCOL=1 cargo test -p tnexus-protocol generated_ts_is_in_sync -- --nocapture",
     "lint:ts": "eslint packages",
     "check:limits": "node ./scripts/check-code-limits.mjs",

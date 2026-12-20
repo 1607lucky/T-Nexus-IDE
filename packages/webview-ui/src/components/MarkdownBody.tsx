@@ -3,14 +3,12 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import remarkGfm from 'remark-gfm';
 import { useT } from '../i18n';
 import { parseFileLineHref, remarkFileLinks } from '../markdownFileLinks';
-import { isVscodeHost, postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { HighlightedCode } from './codeHighlight';
 
 interface MarkdownBodyProps {
   content: string;
 }
-
-const SHELL_LANGS = new Set(['bash', 'sh', 'zsh', 'shell', 'fish', 'powershell', 'cmd', 'console']);
 
 const MarkdownBodyInner: React.FC<MarkdownBodyProps> = ({ content }) => (
   <div className="tnexus-markdown">
@@ -97,7 +95,7 @@ const MarkdownAnchor: React.FC<{ href?: string; children?: React.ReactNode }> = 
         type="button"
         className="tnexus-file-link"
         onClick={() =>
-          postToExtension('editor/openFile', {
+          postToHost('editor/openFile', {
             filePath: fileLine.filePath,
             startLine: fileLine.startLine,
           })
@@ -116,10 +114,10 @@ const MarkdownAnchor: React.FC<{ href?: string; children?: React.ReactNode }> = 
       className="tnexus-md-link"
       onClick={() => {
         if (/^https?:\/\//.test(href)) {
-          postToExtension('editor/openExternal', { filePath: href });
+          postToHost('editor/openExternal', { filePath: href });
           return;
         }
-        postToExtension('editor/openFile', { filePath: href });
+        postToHost('editor/openFile', { filePath: href });
       }}
     >
       {children}
@@ -152,8 +150,6 @@ function stringifyNode(node: React.ReactNode): string {
 const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, code }) => {
   const t = useT();
   const [copied, setCopied] = useState(false);
-  const isShell = SHELL_LANGS.has(language.trim().toLowerCase());
-
   const handleCopy = () => {
     void navigator.clipboard?.writeText(code);
     setCopied(true);
@@ -168,26 +164,6 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
           <button type="button" className="tnexus-code-btn" onClick={handleCopy}>
             {copied ? t('copied') : t('copy')}
           </button>
-          {isVscodeHost() && isShell && (
-            <button
-              type="button"
-              className="tnexus-code-btn"
-              onClick={() => postToExtension('terminal/runCode', { code })}
-            >
-              {t('run')}
-            </button>
-          )}
-          {isVscodeHost() && (
-            <button
-              type="button"
-              className="tnexus-code-btn tnexus-code-apply"
-              onClick={() =>
-                postToExtension('editor/applyCode', { code, language, fastApply: true })
-              }
-            >
-              {t('apply')}
-            </button>
-          )}
         </div>
       </div>
       <pre className="tnexus-code-pre">

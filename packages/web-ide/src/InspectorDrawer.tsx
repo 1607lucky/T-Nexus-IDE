@@ -1,5 +1,5 @@
 import React from 'react';
-import { postToExtension } from '@chat/services/vscode';
+import { postToHost } from '@chat/services/host';
 import type { CheckpointBadge, OpenChatTab, TodoView } from '@chat/types';
 import { WorkspaceState } from './api';
 import type { FileDiffData } from './DiffModal';
@@ -77,7 +77,7 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = (p) => {
                     title="查看文件 Diff 变更"
                     onClick={() => {
                       if (cp.filePath) {
-                        postToExtension('checkpoint/diff', {
+                        postToHost('checkpoint/diff', {
                           checkpointId: cp.checkpointId,
                           filePath: cp.filePath,
                         });

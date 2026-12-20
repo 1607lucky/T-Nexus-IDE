@@ -1,5 +1,5 @@
 import React from 'react';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { ChatMessage, ContextAttachment, SessionMode, ToolTrace } from '../types';
 import { extractTypedMentions, mentionKind } from '../mentions';
 import { formatSessionMarkdown, markApprovalDecision } from './sessionEvents';
@@ -33,18 +33,17 @@ export function createSessionActions(d: ActionDeps) {
       if (!d.indexing) {
         d.setIndexing(true);
         d.setIndexLabel('Indexing...');
-        postToExtension('index/build');
+        postToHost('index/build');
       }
     },
-    restoreCheckpoint: (checkpointId: string) =>
-      postToExtension('checkpoint/restore', { checkpointId }),
+    restoreCheckpoint: (checkpointId: string) => postToHost('checkpoint/restore', { checkpointId }),
     resolveApproval: (approvalId: string, approved: boolean, reason?: string) => {
-      postToExtension('agent/approve', { approvalId, approved, reason });
+      postToHost('agent/approve', { approvalId, approved, reason });
       d.setMessages((prev) => markApprovalDecision(prev, approvalId, approved));
     },
     cancelActiveRequest: () => {
       if (d.activeReqIdRef.current) {
-        postToExtension('request/cancel', { requestId: d.activeReqIdRef.current });
+        postToHost('request/cancel', { requestId: d.activeReqIdRef.current });
       }
       d.setBusy(false);
       d.activeReqIdRef.current = null;
@@ -80,7 +79,7 @@ export function createSessionActions(d: ActionDeps) {
     removeAttachment: (id: string) => d.setAttachments((prev) => prev.filter((a) => a.id !== id)),
     startNewSession: () => {
       if (d.activeReqIdRef.current) {
-        postToExtension('request/cancel', { requestId: d.activeReqIdRef.current });
+        postToHost('request/cancel', { requestId: d.activeReqIdRef.current });
       }
       d.setSessionId(`session-${Date.now()}`);
       d.setMessages([]);
@@ -89,17 +88,17 @@ export function createSessionActions(d: ActionDeps) {
       d.activeReqIdRef.current = null;
       d.setHistoryOpen(false);
     },
-    loadSession: (id: string) => postToExtension('sessions/load', { sessionId: id }),
-    deleteSession: (id: string) => postToExtension('sessions/delete', { sessionId: id }),
+    loadSession: (id: string) => postToHost('sessions/load', { sessionId: id }),
+    deleteSession: (id: string) => postToHost('sessions/delete', { sessionId: id }),
     compactSession: () => {
       if (!d.busy && d.messages.length >= 4) {
-        postToExtension('chat/compact', {
+        postToHost('chat/compact', {
           messages: serializeHistory(d.messages),
         });
       }
     },
     answerQuestion: (questionId: string, answer: string) => {
-      postToExtension('agent/answer', { questionId, answer });
+      postToHost('agent/answer', { questionId, answer });
       d.setMessages((prev) =>
         prev.map((m) => ({
           ...m,
@@ -108,7 +107,7 @@ export function createSessionActions(d: ActionDeps) {
       );
     },
     keepCheckpoint: (checkpointId: string) => {
-      postToExtension('checkpoint/keep', { checkpointId });
+      postToHost('checkpoint/keep', { checkpointId });
       d.setMessages((prev) =>
         prev.map((m) => ({
           ...m,
@@ -119,7 +118,7 @@ export function createSessionActions(d: ActionDeps) {
       );
     },
     buildPlan: (markdown: string) => {
-      postToExtension('ui/setMode', { mode: 'agent' });
+      postToHost('ui/setMode', { mode: 'agent' });
       sendUserPrompt(d, `Build this approved plan:\n\n${markdown}`);
     },
     editMessage: (messageId: string, nextContent: string) =>
@@ -139,7 +138,7 @@ export function createSessionActions(d: ActionDeps) {
     steerPrompt: (text: string) => {
       const requestId = d.activeReqIdRef.current;
       if (requestId && text.trim()) {
-        postToExtension('agent/steer', { requestId, message: text.trim() });
+        postToHost('agent/steer', { requestId, message: text.trim() });
       }
     },
   };
@@ -314,9 +313,9 @@ function dispatchPrompt(
   customPrompt?: string,
   pinnedSkill?: string
 ): void {
-  postToExtension('config/runtime', { maxMode, reasoning });
+  postToHost('config/runtime', { maxMode, reasoning });
   const serialized = serializeHistory(history);
-  postToExtension('agent/run', {
+  postToHost('agent/run', {
     sessionId,
     targetPath: targetPath ?? null,
     requestId,

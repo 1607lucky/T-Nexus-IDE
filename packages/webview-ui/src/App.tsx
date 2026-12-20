@@ -8,7 +8,7 @@ import { SessionDrawer } from './components/SessionDrawer';
 import { useAutoScroll } from './hooks/useAutoScroll';
 import { useChatActionBridge } from './hooks/useChatActionBridge';
 import { useNexusSession } from './hooks/useNexusSession';
-import { postToExtension } from './services/vscode';
+import { postToHost } from './services/host';
 import { I18nProvider } from './i18n';
 import { messageMatchesFind } from './messageFind';
 import { ChatMessage, ChatStateSnapshot, SessionTarget } from './types';
@@ -301,8 +301,8 @@ export const App: React.FC<ChatAppProps> = ({
           sessions={session.sessions}
           onSelect={session.loadSession}
           onDelete={session.deleteSession}
-          onRename={(id, title) => postToExtension('sessions/rename', { sessionId: id, title })}
-          onPin={(id) => postToExtension('sessions/pin', { sessionId: id })}
+          onRename={(id, title) => postToHost('sessions/rename', { sessionId: id, title })}
+          onPin={(id) => postToHost('sessions/pin', { sessionId: id })}
           onClose={closeHistory}
         />
         <div className="tnexus-scroll-wrap">
@@ -341,7 +341,7 @@ export const App: React.FC<ChatAppProps> = ({
           onUndo={session.restoreCheckpoint}
           onKeep={session.keepCheckpoint}
           onKeepAll={() => review.items.forEach((i) => session.keepCheckpoint(i.checkpointId))}
-          onFindIssues={() => postToExtension('review/findIssues')}
+          onFindIssues={() => postToHost('review/findIssues')}
         />
 
         <ApprovalDock approvals={pendingApprovals} onApprove={session.resolveApproval} />

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import {
   extractMentionQuery,
   extractSlashQuery,
@@ -81,13 +81,13 @@ function syncPopupMenus(
   setSlashOpen(slashQ !== null);
   if (slashQ !== null) {
     setMentionOpen(false);
-    postToExtension('commands/list', { query: slashQ });
+    postToHost('commands/list', { query: slashQ });
     return;
   }
   const query = extractMentionQuery(next);
   setMentionOpen(query !== null);
   if (query !== null) {
-    postToExtension('context/listFiles', { query });
+    postToHost('context/listFiles', { query });
   }
 }
 
@@ -148,7 +148,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
       setInput((prev) =>
         prev.replace(/(?:^|\s)@([^\s@]*)$/, (m) => `${m.startsWith(' ') ? ' ' : ''}@${filePath}`)
       );
-      postToExtension('context/listFiles', { query: filePath });
+      postToHost('context/listFiles', { query: filePath });
       textareaRef.current?.focus();
       return;
     }

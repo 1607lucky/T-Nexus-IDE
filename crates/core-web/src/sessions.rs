@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -6,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::paths::tnexus_home;
+use crate::session_sanitize::{hydrate_tabs_messages, sanitize_messages_value, sanitize_tabs_data};
 
 const MAX_SESSIONS: usize = 200;
 
@@ -69,12 +71,12 @@ pub fn save_session(mut session: SavedSession) -> Result<Vec<SessionSummary>> {
     Ok(list_summaries())
 }
 
-pub fn load_session(id: &str) -> Option<SavedSession> {
+pub fn load_session(id: &str, active_ids: &HashSet<String>) -> Option<SavedSession> {
     read_sessions()
         .into_iter()
         .find(|item| item.id == id)
         .map(|mut item| {
-            sanitize_messages_value(&mut item.messages);
+            sanitize_messages_value(&mut item.messages, active_ids);
             item
         })
 }
@@ -93,10 +95,12 @@ pub fn save_tabs(tabs: Value, active_id: Option<String>) -> Result<()> {
     )
 }
 
-pub fn load_tabs() -> Value {
+pub fn load_tabs(active_ids: &HashSet<String>) -> Value {
     let mut data = read_json("web-tabs.json")
         .unwrap_or_else(|| serde_json::json!({ "tabs": [], "activeId": null }));
-    sanitize_tabs_data(&mut data);
+    let sessions = read_sessions();
+    hydrate_tabs_messages(&mut data, &sessions);
+    sanitize_tabs_data(&mut data, active_ids);
     data
 }
 
@@ -113,34 +117,9 @@ fn reset_inflight_tabs_in(dir: &Path) {
     let Some(mut data) = read_json_in::<Value>(dir, "web-tabs.json") else {
         return;
     };
-    if sanitize_tabs_data(&mut data) {
+    if sanitize_tabs_data(&mut data, &HashSet::new()) {
         let _ = write_json_in(dir, "web-tabs.json", &data);
     }
-}
-
-fn sanitize_tabs_data(data: &mut Value) -> bool {
-    let Some(tabs) = data.get_mut("tabs").and_then(Value::as_array_mut) else {
-        return false;
-    };
-    let mut changed = false;
-    for tab in tabs.iter_mut() {
-        let Some(obj) = tab.as_object_mut() else {
-            continue;
-        };
-        if obj.get("busy").and_then(Value::as_bool).unwrap_or(false)
-            || obj.get("activeRequestId").is_some_and(|v| !v.is_null())
-        {
-            obj.insert("busy".into(), Value::Bool(false));
-            obj.insert("activeRequestId".into(), Value::Null);
-            changed = true;
-        }
-        if let Some(msgs) = obj.get_mut("messages") {
-            if sanitize_messages_value(msgs) {
-                changed = true;
-            }
-        }
-    }
-    changed
 }
 
 fn reset_inflight_sessions_in(dir: &Path) {
@@ -153,7 +132,7 @@ fn reset_inflight_sessions_in(dir: &Path) {
     let mut changed = false;
     for session in sessions.iter_mut() {
         if let Some(msgs) = session.get_mut("messages") {
-            if sanitize_messages_value(msgs) {
+            if sanitize_messages_value(msgs, &HashSet::new()) {
                 changed = true;
             }
         }
@@ -161,59 +140,6 @@ fn reset_inflight_sessions_in(dir: &Path) {
     if changed {
         let _ = write_json_in(dir, "web-sessions.json", &data);
     }
-}
-
-fn sanitize_messages_value(messages: &mut Value) -> bool {
-    let Some(msgs) = messages.as_array_mut() else {
-        return false;
-    };
-    let mut changed = false;
-    for msg in msgs.iter_mut() {
-        if sanitize_interrupted_message(msg) {
-            changed = true;
-        }
-    }
-    changed
-}
-
-fn sanitize_interrupted_message(msg: &mut Value) -> bool {
-    let Some(obj) = msg.as_object_mut() else {
-        return false;
-    };
-    let mut changed = false;
-    if obj
-        .get("streaming")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        obj.insert("streaming".into(), Value::Bool(false));
-        let finished = now_ms();
-        obj.insert("finishedAt".into(), Value::from(finished));
-        if let Some(started) = obj.get("startedAt").and_then(Value::as_u64) {
-            obj.insert(
-                "durationMs".into(),
-                Value::from(finished.saturating_sub(started)),
-            );
-        }
-        if obj.get("error").is_none() {
-            obj.insert(
-                "error".into(),
-                Value::String("服务已重启，该轮对话已中断，可点击重试。".into()),
-            );
-        }
-        changed = true;
-    }
-    if let Some(approvals) = obj.get_mut("approvals").and_then(Value::as_array_mut) {
-        for apr in approvals.iter_mut() {
-            if let Some(a) = apr.as_object_mut() {
-                if a.get("decision").is_none() {
-                    a.insert("decision".into(), Value::String("rejected".into()));
-                    changed = true;
-                }
-            }
-        }
-    }
-    changed
 }
 
 fn summary_of(session: SavedSession) -> SessionSummary {
@@ -265,42 +191,11 @@ fn write_json_in<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<()> 
     fs::rename(&tmp, dir.join(name)).with_context(|| format!("replace {name}"))
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::tempdir;
-
-    #[test]
-    fn sanitize_interrupted_message_marks_streaming_false_and_rejects_approvals() {
-        let mut msg = json!({
-            "id": "m1",
-            "role": "assistant",
-            "streaming": true,
-            "startedAt": 1000,
-            "approvals": [{ "approvalId": "a1" }, { "approvalId": "a2", "decision": "approved" }]
-        });
-        assert!(sanitize_interrupted_message(&mut msg));
-        assert_eq!(msg["streaming"], Value::Bool(false));
-        assert!(msg["finishedAt"].as_u64().is_some());
-        assert!(msg["durationMs"].as_u64().is_some());
-        assert_eq!(
-            msg["approvals"][0]["decision"],
-            Value::String("rejected".into())
-        );
-        assert_eq!(
-            msg["approvals"][1]["decision"],
-            Value::String("approved".into())
-        );
-        assert!(!sanitize_interrupted_message(&mut msg));
-    }
 
     #[test]
     fn reset_inflight_state_cleans_tabs_and_saved_sessions() {

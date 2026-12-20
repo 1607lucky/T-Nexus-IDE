@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useT } from '../i18n';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { OpenChatTab } from '../types';
 import { HistoryIcon, PlusIcon } from './Icons';
 import { MoreMenu } from './ComposerPills';
@@ -133,7 +133,7 @@ export const Header: React.FC<HeaderProps> = (p) => {
           <button
             type="button"
             className="tnexus-settings-item"
-            onClick={() => postToExtension('settings/openTnexus')}
+            onClick={() => postToHost('settings/openTnexus')}
           >
             {t('settings')}
           </button>

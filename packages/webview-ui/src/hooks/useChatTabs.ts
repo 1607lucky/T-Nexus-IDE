@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { ChatMessage, ContextAttachment, OpenChatTab, SessionMode, SessionTarget } from '../types';
 
 export function deriveTabTitle(
@@ -121,7 +121,7 @@ export function useChatTabs(d: TabSyncDeps) {
   const closeTab = (tabId: string) => {
     const closing = d.tabs.find((t) => t.id === tabId);
     if (closing?.activeRequestId) {
-      postToExtension('request/cancel', { requestId: closing.activeRequestId });
+      postToHost('request/cancel', { requestId: closing.activeRequestId });
     }
     const remaining = d.tabs.filter((t) => t.id !== tabId);
     if (remaining.length === 0) {

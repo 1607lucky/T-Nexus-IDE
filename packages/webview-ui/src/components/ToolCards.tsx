@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatDuration } from '../formatDuration';
 import { useT } from '../i18n';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { summarizeTool, toolFilePath, toolTarget, ToolPhase } from '../toolSummary';
 import { ToolTrace } from '../types';
 
@@ -37,7 +37,7 @@ const ToolCard: React.FC<{ tool: ToolTrace; copyLabel: string }> = ({ tool, copy
         className="tnexus-tool-title"
         onClick={() => {
           if (filePath && tool.toolName !== 'generate_image' && !tool.output) {
-            postToExtension('editor/openFile', { filePath });
+            postToHost('editor/openFile', { filePath });
             return;
           }
           setOpen((v) => !v);
@@ -77,7 +77,7 @@ function toolPhase(tool: ToolTrace): ToolPhase {
 const GeneratedImage: React.FC<{ filePath: string }> = ({ filePath }) => {
   const [src, setSrc] = useState('');
   useEffect(() => {
-    postToExtension('editor/readImage', { filePath });
+    postToHost('editor/readImage', { filePath });
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === 'ui/generatedImage' && event.data.payload?.filePath === filePath) {
         setSrc(String(event.data.payload.dataUrl || ''));

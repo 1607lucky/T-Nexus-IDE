@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useT } from '../i18n';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { CheckpointBadge } from '../types';
 
 interface ReviewBarProps {
@@ -53,7 +53,7 @@ export const ReviewBar: React.FC<ReviewBarProps> = ({
                 className="tnexus-review-file"
                 title={`Diff ${file.filePath}`}
                 onClick={() => {
-                  postToExtension('checkpoint/diff', {
+                  postToHost('checkpoint/diff', {
                     checkpointId: earliest.checkpointId,
                     filePath: file.filePath,
                   });

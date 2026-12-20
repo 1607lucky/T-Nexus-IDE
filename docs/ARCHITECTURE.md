@@ -5,10 +5,9 @@
 ```text
 +-----------------------------------------------------------------------+
 |  Standalone Web IDE                                                  |
-|  ├── packages/web-ide     (Welcome, explorer, editor, chat shell)     |
+|  ├── packages/web-ide     (Standalone Web Workbench shell)            |
 |  ├── packages/webview-ui  (React + Vite Agent/Chat UI)                |
-|  └── crates/core-web      (localhost HTTP/WS host, no VS Code runtime)|
-|  Optional: packages/extension VS Code bridge                          |
+|  └── crates/core-web      (localhost HTTP/WS host)                    |
 +----------------------------------+------------------------------------+
                                    | NDJSON-RPC 2.0 over localhost TCP
 +----------------------------------v------------------------------------+
@@ -30,11 +29,9 @@
   - `index/` — Tantivy index + `manifest.json` (`blake3` hashes)
   - `checkpoints/` — Pre-edit file backups (`meta.json` + `blobs/`)
 - Optional workspace MCP config may still be read from `<workspace>/.t-nexus/mcp.json` and `<workspace>/.cursor/mcp.json`.
-- User IDE profile data (rules, memories, MCP, notepads, docs cache) lives in `~/.t-nexus/` (configured via `branding/product.json`).
-- The extension declares `extensionKind: workspace` so SSH / WSL / Dev Container hosts run the daemon next to the remote workspace files.
-- With `TNEXUS_HOST_UI=1`, Agent shell commands and browser tools round-trip to the VS Code host instead of a headless PTY.
+- User IDE profile data (rules, memories, MCP, notepads, docs cache) lives in `~/.t-nexus/`.
+- The standalone web host (`tnexus-web`) has no VS Code / VSCodium runtime dependency and can be deployed or self-upgraded via `scripts/deploy-web.sh`.
 
 ## Architecture Decision Records
 
-See `docs/ADR/` for immutable technical decisions:
-- [ADR-0001: VS Code Shell + Rust Core Engine](./ADR/0001-vscode-shell-rust-core.md)
+See `docs/ADR/` for architecture decision records.

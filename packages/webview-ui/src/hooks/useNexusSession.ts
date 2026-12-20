@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UiLanguage } from '../i18n';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import {
   ChatMessage,
   ContextAttachment,
@@ -15,7 +15,7 @@ import { createSessionActions } from './sessionActions';
 import { RouterSetters } from './sessionEvents';
 import { useBestOfN } from './useBestOfN';
 import { useChatTabs } from './useChatTabs';
-import { useExtensionSync } from './useExtensionRouter';
+import { useHostSync } from './useHostRouter';
 import { useAutoCompact, useAutoSaveSession, usePersistTabs } from './sessionPersist';
 
 function useSessionState() {
@@ -108,11 +108,11 @@ function useSessionState() {
 
 export function useNexusSession() {
   const { state, setters } = useSessionState();
-  useExtensionSync(setters);
+  useHostSync(setters);
   useAutoSaveSession(state.sessionId, state.mode, state.busy, state.messages, state.target);
   usePersistTabs(state.tabs, state.sessionId);
   useAutoCompact(state.busy, state.messages, () => {
-    postToExtension('chat/compact', { messages: state.messages });
+    postToHost('chat/compact', { messages: state.messages });
   });
 
   const actions = createSessionActions({
@@ -201,17 +201,17 @@ export function useNexusSession() {
     ...actions,
     selectModel: (model: string) => {
       setters.setActiveModel(model);
-      postToExtension('config/setModel', { model });
+      postToHost('config/setModel', { model });
     },
     setAutoRun: (next: boolean) => {
       state.setAutoRun(next);
       state.setPermissionMode(next ? 'auto' : 'ask');
-      postToExtension('config/setPermissionMode', { mode: next ? 'auto' : 'ask' });
+      postToHost('config/setPermissionMode', { mode: next ? 'auto' : 'ask' });
     },
     selectPermissionMode: (mode: 'ask' | 'auto' | 'always') => {
       state.setPermissionMode(mode);
       state.setAutoRun(mode !== 'ask');
-      postToExtension('config/setPermissionMode', { mode });
+      postToHost('config/setPermissionMode', { mode });
     },
     bindTarget: (nextTarget: SessionTarget) => {
       setters.setTarget(nextTarget);

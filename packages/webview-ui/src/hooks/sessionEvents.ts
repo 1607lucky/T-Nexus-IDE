@@ -222,7 +222,7 @@ const UI_FORWARD = new Set([
   'ui/cancel',
 ]);
 
-export function routeExtensionMessage(
+export function routeHostMessage(
   msg: { type: string; payload: Record<string, unknown> },
   s: RouterSetters
 ): void {

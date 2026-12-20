@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useT } from '../i18n';
-import { postToExtension } from '../services/vscode';
+import { postToHost } from '../services/host';
 import { PendingApproval } from '../types';
 
 type ApproveHandler = (approvalId: string, approved: boolean, reason?: string) => void;
@@ -50,7 +50,7 @@ export const ApprovalDock: React.FC<{
         onApprove(current.approvalId, true);
       } else if (e.key.toLowerCase() === 'a') {
         e.preventDefault();
-        postToExtension('config/allowCommand', { command: current.command });
+        postToHost('config/allowCommand', { command: current.command });
         onApprove(current.approvalId, true);
       } else if (e.key === 'Escape' || e.key.toLowerCase() === 'n') {
         e.preventDefault();
@@ -141,7 +141,7 @@ export const ApprovalDock: React.FC<{
             type="button"
             className="tnexus-dock-btn"
             onClick={() => {
-              postToExtension('config/allowCommand', { command: current.command });
+              postToHost('config/allowCommand', { command: current.command });
               onApprove(current.approvalId, true);
             }}
           >
