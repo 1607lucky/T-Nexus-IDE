@@ -27,6 +27,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
       - run: npm ci
       - run: ./scripts/verify.sh
       - name: Upload Web IDE dist
@@ -63,15 +68,30 @@ jobs:
             webbin: tnexus-web.exe
             ext: zip
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
           path: packages/web-ide/dist
-      - name: Build release tnexus-daemon & tnexus-web
-        run: cargo build --release -p tnexus-daemon -p tnexus-web
+      - name: Build release tnexus-daemon & tnexus-web (unix)
+        if: runner.os != 'Windows'
+        run: |
+          cargo build --release -p tnexus-daemon -p tnexus-web || \
+          { echo "::warning::build failed once, retrying after cache-less clean of lock contention"; \
+            cargo build --release -p tnexus-daemon -p tnexus-web; }
+      - name: Build release tnexus-daemon & tnexus-web (windows)
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --release -p tnexus-daemon -p tnexus-web
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning::build failed once, retrying"; cargo build --release -p tnexus-daemon -p tnexus-web }
       - name: Package portable bundle (Unix)
         if: runner.os != 'Windows'
         run: |
