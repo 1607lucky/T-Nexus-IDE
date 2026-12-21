@@ -24,6 +24,8 @@ export interface SessionGroup {
   kind: 'project' | 'workspace';
   target?: WorkspaceTarget;
   items: UnifiedSession[];
+  /** Newest activity timestamp across the group's sessions (ms epoch). */
+  lastActiveAt: number;
 }
 
 export function buildGroups(
@@ -80,6 +82,7 @@ export function buildGroups(
       kind,
       target: { ...target, kind },
       items: [],
+      lastActiveAt: 0,
     });
   }
 
@@ -103,10 +106,12 @@ export function buildGroups(
         path: item.targetPath,
         kind: item.targetKind,
         items: [],
+        lastActiveAt: 0,
       };
       groupMap.set(key, group);
     }
     group.items.push(item);
+    group.lastActiveAt = Math.max(group.lastActiveAt, item.createdAt);
   }
 
   const out: SessionGroup[] = [];
@@ -121,9 +126,32 @@ export function buildGroups(
     group.items.sort(
       (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt - a.createdAt
     );
+    if (group.lastActiveAt === 0) {
+      group.lastActiveAt = group.target?.updatedAt ?? 0;
+    }
     out.push(group);
   }
   return out;
+}
+
+/** Groups idle for more than this long auto-collapse unless the user expanded them. */
+export const GROUP_AUTO_COLLAPSE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Resolves whether a group renders collapsed. User overrides (persisted in
+ * localStorage) win; otherwise groups with no activity for over a day start
+ * collapsed so long-unused projects stay out of the way.
+ */
+export function isGroupCollapsed(
+  group: SessionGroup,
+  overrides: Record<string, boolean>,
+  now: number
+): boolean {
+  const override = overrides[group.key];
+  if (override !== undefined) {
+    return override;
+  }
+  return group.lastActiveAt > 0 && now - group.lastActiveAt > GROUP_AUTO_COLLAPSE_MS;
 }
 
 function matchesFilter(item: UnifiedSession, filter: SessionFilter): boolean {

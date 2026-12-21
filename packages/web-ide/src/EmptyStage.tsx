@@ -28,9 +28,10 @@ const QUICK_PROMPTS = [
 export const EmptyStage: React.FC<{
   workspace: WorkspaceState | null;
   onNewSession: () => void;
+  onQuickUnbound?: () => void;
   onOpenSettings: () => void;
   onQuickPrompt: (prompt: string) => void;
-}> = ({ workspace, onNewSession, onOpenSettings, onQuickPrompt }) => {
+}> = ({ workspace, onNewSession, onQuickUnbound, onOpenSettings, onQuickPrompt }) => {
   const hasTarget = Boolean(workspace?.primary);
   const isWs = Boolean(workspace?.workspace_file);
   const fullPath = workspace?.workspace_file ?? workspace?.primary ?? '';
@@ -51,14 +52,19 @@ export const EmptyStage: React.FC<{
           <h2>欢迎使用 T-Nexus AI</h2>
           <p>
             专注 AI
-            编程协作的本地工作台。选择一个项目或工作空间即可开始会话，查看与编辑源码继续使用你熟悉的本地
-            Cursor 或 VS Code。
+            编程协作的本地工作台。选择一个项目或工作空间即可开始会话，也可以不绑定任何项目直接纯对话（本机操作会先请求授权）。
           </p>
           <div className="tn-hero-actions">
             <button type="button" className="tn-btn-primary" onClick={onNewSession}>
               <PlusIcon size={15} />
               <span>创建新会话</span>
             </button>
+            {onQuickUnbound && (
+              <button type="button" className="tn-btn-subtle" onClick={onQuickUnbound}>
+                <SparklesIcon size={14} />
+                <span>不绑定项目，纯对话</span>
+              </button>
+            )}
             <button type="button" className="tn-btn-subtle" onClick={onOpenSettings}>
               <SettingsIcon size={14} />
               <span>配置模型与设置</span>

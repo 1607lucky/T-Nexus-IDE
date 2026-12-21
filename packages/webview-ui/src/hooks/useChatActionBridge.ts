@@ -15,7 +15,7 @@ export interface ChatActionHandlers {
   selectTab: (id: string) => void;
   closeTab: (id: string) => void;
   renameTab: (id: string, title: string) => void;
-  bindTarget: (target: SessionTarget) => void;
+  bindTarget: (target: SessionTarget | undefined) => void;
   loadSession: (id: string) => void;
   deleteSession: (id: string) => void;
   compactSession: () => void;
@@ -76,9 +76,7 @@ function dispatchAction(detail: ChatActionDetail, h: ChatActionHandlers): void {
       }
       break;
     case 'bindTarget':
-      if (detail.target) {
-        h.bindTarget(detail.target);
-      }
+      h.bindTarget(detail.target);
       break;
     case 'pinSession':
       if (detail.id) {

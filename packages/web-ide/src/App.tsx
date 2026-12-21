@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { App as ChatApp } from '@chat/App';
 import { I18nProvider } from '@chat/i18n';
 import { postToHost } from '@chat/services/host';
@@ -9,7 +9,8 @@ import { DiffModal } from './DiffModal';
 import { EmptyStage } from './EmptyStage';
 import { InspectorDrawer } from './InspectorDrawer';
 import { NewSessionModal } from './NewSessionModal';
-import { SettingsModal } from './SettingsModal';
+import { AppRoute, initialSessionId, readRoute, writeRoute } from './sessionUrl';
+import { SettingsPage } from './SettingsPage';
 import { Sidebar } from './Sidebar';
 import { ToastStack } from './Toast';
 import { useWorkbench } from './useWorkbench';
@@ -17,6 +18,77 @@ import { useWorkbench } from './useWorkbench';
 export const WebIdeApp: React.FC = () => {
   const wb = useWorkbench();
   const activeTargetPath = wb.workspace?.workspace_file ?? wb.workspace?.primary ?? '';
+  const [route, setRoute] = useState<AppRoute>(() => readRoute());
+  const initialSessionRef = useRef<string | null>(initialSessionId());
+  const restoredSessionRef = useRef(false);
+  const settingsOpen = route.kind === 'settings';
+
+  const openSettings = () => {
+    setRoute({ kind: 'settings' });
+    writeRoute({ kind: 'settings' }, 'push');
+  };
+
+  const closeSettings = () => {
+    if (wb.snapshot?.sessionId) {
+      setRoute({ kind: 'session', id: wb.snapshot.sessionId });
+      writeRoute({ kind: 'session', id: wb.snapshot.sessionId }, 'push');
+    } else {
+      setRoute({ kind: 'home' });
+      writeRoute({ kind: 'home' }, 'push');
+    }
+  };
+
+  useEffect(() => {
+    const sessionId = wb.snapshot?.sessionId;
+    if (!sessionId) {
+      return;
+    }
+    if (!restoredSessionRef.current) {
+      restoredSessionRef.current = true;
+      const urlId = initialSessionRef.current;
+      if (urlId && urlId !== sessionId) {
+        dispatchChatAction({ action: 'loadSession', id: urlId });
+        return;
+      }
+      if (!settingsOpen) {
+        setRoute({ kind: 'session', id: sessionId });
+        writeRoute({ kind: 'session', id: sessionId }, 'replace');
+      }
+      return;
+    }
+    if (settingsOpen) {
+      return;
+    }
+    setRoute({ kind: 'session', id: sessionId });
+    writeRoute({ kind: 'session', id: sessionId }, 'push');
+  }, [wb.snapshot?.sessionId, settingsOpen]);
+
+  useEffect(() => {
+    const onOpen = () => openSettings();
+    window.addEventListener('tnexus-open-settings', onOpen);
+    return () => window.removeEventListener('tnexus-open-settings', onOpen);
+  });
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = readRoute();
+      setRoute(next);
+      if (next.kind === 'session' && next.id !== wb.snapshot?.sessionId) {
+        dispatchChatAction({ action: 'loadSession', id: next.id });
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [wb.snapshot?.sessionId]);
+
+  if (settingsOpen) {
+    return (
+      <div className="tn-workbench">
+        <SettingsPage onClose={closeSettings} onSaved={wb.setSettings} onNotify={wb.toast.push} />
+        <ToastStack items={wb.toast.toasts} onDismiss={wb.toast.dismiss} />
+      </div>
+    );
+  }
 
   return (
     <div className="tn-workbench">
@@ -27,8 +99,6 @@ export const WebIdeApp: React.FC = () => {
         sessions={wb.snapshot?.sessions ?? []}
         activeSessionId={wb.snapshot?.sessionId ?? ''}
         activeTargetPath={activeTargetPath}
-        indexing={wb.snapshot?.indexing ?? false}
-        indexLabel={wb.snapshot?.indexLabel ?? ''}
         resolvedTheme={wb.resolvedTheme}
         onToggleCollapse={() => wb.setSidebarCollapsed((prev) => !prev)}
         onNewSession={wb.openNewSession}
@@ -41,9 +111,8 @@ export const WebIdeApp: React.FC = () => {
         }}
         onRenameSession={(id, title) => dispatchChatAction({ action: 'renameSession', id, title })}
         onPinSession={(id) => dispatchChatAction({ action: 'pinSession', id })}
-        onOpenSettings={() => wb.setSettingsOpen(true)}
+        onOpenSettings={() => openSettings()}
         onToggleTheme={wb.toggleTheme}
-        onReindex={() => dispatchChatAction({ action: 'reindex' })}
       />
 
       <main className="tn-main">
@@ -55,7 +124,6 @@ export const WebIdeApp: React.FC = () => {
           inspectorOpen={wb.inspectorOpen}
           changeCount={wb.snapshot?.checkpoints.length ?? 0}
           canExport={(wb.snapshot?.messageCount ?? 0) > 0}
-          canCompact={!wb.snapshot?.busy && (wb.snapshot?.messageCount ?? 0) >= 4}
           onExpandSidebar={() => wb.setSidebarCollapsed(false)}
           onRenameTitle={(title) => {
             if (wb.snapshot?.sessionId) {
@@ -68,9 +136,15 @@ export const WebIdeApp: React.FC = () => {
             dispatchChatAction({ action: 'export' });
             wb.toast.push('已复制 Markdown 到剪贴板', 'success');
           }}
-          onCompact={() => dispatchChatAction({ action: 'compact' })}
           onOpenPalette={() => wb.setPaletteOpen(true)}
           onToggleInspector={() => wb.setInspectorOpen((prev) => !prev)}
+          runningSessions={(wb.snapshot?.tabs ?? [])
+            .filter((tab) => tab.busy)
+            .map((tab) => ({ id: tab.id, title: tab.title }))}
+          onSelectSession={(id) => dispatchChatAction({ action: 'selectTab', id })}
+          indexing={wb.snapshot?.indexing ?? false}
+          indexLabel={wb.snapshot?.indexLabel ?? ''}
+          onReindex={() => dispatchChatAction({ action: 'reindex' })}
         />
 
         <div className="tn-stage">
@@ -85,7 +159,8 @@ export const WebIdeApp: React.FC = () => {
                     <EmptyStage
                       workspace={wb.workspace}
                       onNewSession={() => wb.openNewSession()}
-                      onOpenSettings={() => wb.setSettingsOpen(true)}
+                      onQuickUnbound={wb.startUnboundSession}
+                      onOpenSettings={() => openSettings()}
                       onQuickPrompt={(text) => dispatchChatAction({ action: 'sendPrompt', text })}
                     />
                   }
@@ -127,24 +202,16 @@ export const WebIdeApp: React.FC = () => {
         onNotify={wb.toast.push}
       />
 
-      <SettingsModal
-        open={wb.settingsOpen}
-        onClose={() => wb.setSettingsOpen(false)}
-        onSaved={wb.setSettings}
-        onNotify={wb.toast.push}
-      />
-
       <CommandPalette
         open={wb.paletteOpen}
         targets={wb.targets}
         sessions={wb.snapshot?.sessions ?? []}
         onClose={() => wb.setPaletteOpen(false)}
         onNewSession={() => wb.openNewSession()}
-        onOpenSettings={() => wb.setSettingsOpen(true)}
+        onOpenSettings={() => openSettings()}
         onOpenEditor={() => wb.openEditor()}
         onToggleTheme={wb.toggleTheme}
         onToggleInspector={() => wb.setInspectorOpen((prev) => !prev)}
-        onReindex={() => dispatchChatAction({ action: 'reindex' })}
         onSwitchTarget={(target) => void wb.confirmNewSession(target, '', 'agent')}
         onSelectSession={(id) => dispatchChatAction({ action: 'loadSession', id })}
       />

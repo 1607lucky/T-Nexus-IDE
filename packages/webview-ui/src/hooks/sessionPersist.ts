@@ -168,3 +168,59 @@ export function useAutoCompact(busy: boolean, messages: ChatMessage[], compact: 
     }
   }, [busy, messages, compact]);
 }
+
+const STREAM_STALL_LIMIT_MS = 120_000;
+const STREAM_STALL_CHECK_MS = 5_000;
+
+const ACTIVE_RECONCILE_MS = 15_000;
+
+/**
+ * While a request is streaming, periodically ask the host whether the daemon
+ * still considers it active. If the daemon has moved on (finished, crashed, or
+ * the terminal event was lost), finalize locally so the UI never hangs.
+ */
+export function useActiveReconcile(
+  busy: boolean,
+  requestId: string | null,
+  check: (requestId: string) => void
+): void {
+  useEffect(() => {
+    if (!busy || !requestId) {
+      return;
+    }
+    // Do not check immediately: the daemon marks a request active slightly
+    // after the client starts it, so an instant check could false-positive.
+    const id = window.setInterval(() => check(requestId), ACTIVE_RECONCILE_MS);
+    return () => window.clearInterval(id);
+  }, [busy, requestId, check]);
+}
+
+/**
+ * Client-side stream watchdog. If a message stays `streaming` while its
+ * `lastActivityAt` has not advanced for the stall limit, cancel the request so
+ * the UI never hangs forever on a silently dropped stream. The daemon has its
+ * own watchdog; this is a last-resort safety net for the browser tab.
+ */
+export function useStreamWatchdog(
+  busy: boolean,
+  messages: ChatMessage[],
+  cancel: () => void
+): void {
+  useEffect(() => {
+    if (!busy) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      const streaming = messages.filter((m) => m.streaming);
+      if (streaming.length === 0) {
+        return;
+      }
+      const now = Date.now();
+      const last = Math.max(...streaming.map((m) => m.lastActivityAt ?? m.startedAt ?? 0));
+      if (last > 0 && now - last >= STREAM_STALL_LIMIT_MS) {
+        cancel();
+      }
+    }, STREAM_STALL_CHECK_MS);
+    return () => window.clearInterval(id);
+  }, [busy, messages, cancel]);
+}

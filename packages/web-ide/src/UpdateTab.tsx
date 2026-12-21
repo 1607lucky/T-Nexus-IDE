@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import type { WebSettings } from './api';
 import {
   applyUpdate,
   checkForUpdates,
@@ -7,12 +8,15 @@ import {
   UpdateCheckResult,
   UpdateStatus,
 } from './apiUpdate';
+import { ToggleSwitch } from './ToggleSwitch';
 
 interface UpdateTabProps {
+  form?: WebSettings;
+  onPatch?: (patch: Partial<WebSettings>) => void;
   onNotify?: (message: string, kind?: 'info' | 'success' | 'error') => void;
 }
 
-export const UpdateTab: React.FC<UpdateTabProps> = ({ onNotify }) => {
+export const UpdateTab: React.FC<UpdateTabProps> = ({ form, onPatch, onNotify }) => {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
   const [checking, setChecking] = useState(false);
@@ -96,6 +100,26 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ onNotify }) => {
 
   return (
     <div className="tn-settings-pane">
+      {form && onPatch && (
+        <div className="tn-section">
+          <h3 className="tn-section-title">自动更新</h3>
+          <div className="tn-section-rows">
+            <div className="tn-row">
+              <div className="tn-row-text">
+                <span className="tn-row-title">启动时自动检查更新</span>
+                <span className="tn-row-desc">每 24 小时最多检查一次</span>
+              </div>
+              <div className="tn-row-control">
+                <ToggleSwitch
+                  checked={form.auto_check_updates}
+                  label="启动时自动检查更新"
+                  onChange={(next) => onPatch({ auto_check_updates: next })}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {error && <div className="tn-alert-error">{error}</div>}
       <div className="tn-update-card">
         <div className="tn-update-row">

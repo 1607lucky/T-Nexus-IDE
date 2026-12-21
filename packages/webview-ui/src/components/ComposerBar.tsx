@@ -72,6 +72,8 @@ export interface ComposerBarProps {
   maxMode: boolean;
   reasoning: string;
   estimatedTokens: number;
+  /** Configured model context window (tokens); null/undefined = default 128k. */
+  contextWindow?: number | null;
   usageLabel?: string;
   canSend: boolean;
   modeMenuOpen?: boolean;
@@ -88,7 +90,8 @@ export interface ComposerBarProps {
   onMention: () => void;
   onAttach: () => void;
   onVoice: () => void;
-  onCompact?: () => void;
+  onToggleContext?: () => void;
+  contextOpen?: boolean;
 }
 
 function modeLabels(
@@ -108,7 +111,8 @@ function modeLabels(
 export const ComposerBar: React.FC<ComposerBarProps> = (p) => {
   const t = useT();
   const modeLabel = modeLabels(t);
-  const pct = Math.min(100, Math.round((p.estimatedTokens / 128000) * 100));
+  const windowTokens = p.contextWindow ?? 128000;
+  const pct = Math.min(100, Math.round((p.estimatedTokens / windowTokens) * 100));
   const rawModels = p.models.filter((m) => m && m !== 'auto');
   const uniqueModels =
     rawModels.length > 0
@@ -146,13 +150,9 @@ export const ComposerBar: React.FC<ComposerBarProps> = (p) => {
         </button>
         <button
           type="button"
-          className={`tnexus-context-btn${pct >= 65 ? ' warn' : ''}`}
-          disabled={p.busy || p.estimatedTokens === 0 || !p.onCompact}
-          onClick={p.onCompact}
-          title={
-            p.usageLabel ||
-            `上下文占用 ${pct}%（约 ${Math.max(1, Math.round(p.estimatedTokens / 1000))}k / 128k），点击压缩历史`
-          }
+          className={`tnexus-context-btn${pct >= 65 ? ' warn' : ''}${p.contextOpen ? ' active' : ''}`}
+          onClick={p.onToggleContext}
+          title={`上下文用量 ${pct}%（约 ${Math.max(1, Math.round(p.estimatedTokens / 1000))}k / ${Math.round(windowTokens / 1000)}k），点击查看报表`}
         >
           <ContextRing pct={pct} title="" />
           <span className="tnexus-token-pct">{pct}%</span>

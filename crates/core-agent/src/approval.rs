@@ -27,6 +27,7 @@ const DANGEROUS_PATTERNS: &[(&str, &str)] = &[
 pub struct ApprovalDecision {
     pub approved: bool,
     pub reason: Option<String>,
+    pub managed_retry: bool,
 }
 
 /// Typed rejection returned from approval gates so the agent loop can stop
@@ -34,6 +35,7 @@ pub struct ApprovalDecision {
 #[derive(Debug)]
 pub struct ApprovalRejected {
     pub reason: String,
+    pub managed_retry: bool,
 }
 
 impl std::fmt::Display for ApprovalRejected {
@@ -51,6 +53,7 @@ pub struct ApprovalRequest<'a> {
     pub preview: Option<String>,
     pub auto_run: bool,
     pub always_approve: bool,
+    pub suggest_managed: bool,
 }
 
 /// Returns a human-readable risk reason if a shell command matches high-risk patterns.
@@ -132,9 +135,10 @@ pub async fn gate_write_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
         preview: build_write_preview(tool_name, args),
         auto_run: matches_rule(&key, ctx.allow_commands),
         always_approve: always,
+        suggest_managed: false,
     };
-    if let Some(reason) = ctx.approvals.require_approval(req, ctx.cancel, emit).await {
-        return Err(ApprovalRejected { reason }.into());
+    if let Some(rejected) = ctx.approvals.require_approval(req, ctx.cancel, emit).await {
+        return Err(rejected.into());
     }
     Ok(())
 }
@@ -144,27 +148,34 @@ pub async fn gate_shell_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
     tool_call_id: &str,
     args: &Value,
     emit: &mut F,
+    force_reason: Option<&str>,
 ) -> anyhow::Result<()> {
     let cmd = args.get("command").and_then(Value::as_str).unwrap_or("");
     if matches_rule(cmd, ctx.deny_commands) {
         anyhow::bail!("Command blocked by deny list");
     }
     crate::hooks::run_hooks(&ctx.workspace_roots[0], "pre_shell", cmd, ctx.cancel).await;
-    let always = ctx.permission_mode == "always" && !ctx.manual_mode;
+    let always = ctx.permission_mode == "always" && !ctx.manual_mode && force_reason.is_none();
     let auto = (ctx.auto_run || ctx.permission_mode == "auto") && !ctx.manual_mode;
-    let ok = auto
-        || matches_rule(cmd, ctx.allow_commands)
-        || (!ctx.manual_mode && is_readonly_shell_command(cmd));
+    let ok = force_reason.is_none()
+        && (auto
+            || matches_rule(cmd, ctx.allow_commands)
+            || (!ctx.manual_mode && is_readonly_shell_command(cmd)));
     let req = ApprovalRequest {
         tool_call_id: Some(tool_call_id),
         command: cmd,
         cwd: Some(ctx.workspace_roots[0].display().to_string()),
-        preview: None,
+        preview: force_reason.map(|reason| {
+            format!(
+                "{reason}\n可选择「改用托管执行」要求 Agent 使用 run_background 重新发起；或选择「仍要脱离执行」继续（不会出现在任务面板，也无法从页面停止）。"
+            )
+        }),
         auto_run: ok && !ctx.manual_mode,
         always_approve: always,
+        suggest_managed: force_reason.is_some(),
     };
-    if let Some(reason) = ctx.approvals.require_approval(req, ctx.cancel, emit).await {
-        return Err(ApprovalRejected { reason }.into());
+    if let Some(rejected) = ctx.approvals.require_approval(req, ctx.cancel, emit).await {
+        return Err(rejected.into());
     }
     Ok(())
 }
@@ -189,9 +200,10 @@ pub async fn gate_mcp_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
         preview: None,
         auto_run: pre_allowed,
         always_approve,
+        suggest_managed: false,
     };
-    if let Some(reason) = ctx.approvals.require_approval(req, ctx.cancel, emit).await {
-        return Err(ApprovalRejected { reason }.into());
+    if let Some(rejected) = ctx.approvals.require_approval(req, ctx.cancel, emit).await {
+        return Err(rejected.into());
     }
     Ok(())
 }
@@ -222,7 +234,7 @@ impl ApprovalRegistry {
     }
 
     pub fn resolve(&self, approval_id: &str, approved: bool) -> bool {
-        self.resolve_with_reason(approval_id, approved, None)
+        self.resolve_with_reason(approval_id, approved, None, false)
     }
 
     pub fn resolve_with_reason(
@@ -230,6 +242,7 @@ impl ApprovalRegistry {
         approval_id: &str,
         approved: bool,
         reason: Option<String>,
+        managed_retry: bool,
     ) -> bool {
         let sender = self
             .pending
@@ -237,7 +250,11 @@ impl ApprovalRegistry {
             .ok()
             .and_then(|mut map| map.remove(approval_id));
         if let Some(tx) = sender {
-            let _ = tx.send(ApprovalDecision { approved, reason });
+            let _ = tx.send(ApprovalDecision {
+                approved,
+                reason,
+                managed_retry,
+            });
             true
         } else {
             false
@@ -251,8 +268,16 @@ impl ApprovalRegistry {
         cancel: &CancellationToken,
     ) -> ApprovalDecision {
         let decision = tokio::select! {
-            _ = cancel.cancelled() => ApprovalDecision { approved: false, reason: None },
-            res = rx => res.unwrap_or(ApprovalDecision { approved: false, reason: None }),
+            _ = cancel.cancelled() => ApprovalDecision {
+                approved: false,
+                reason: None,
+                managed_retry: false,
+            },
+            res = rx => res.unwrap_or(ApprovalDecision {
+                approved: false,
+                reason: None,
+                managed_retry: false,
+            }),
         };
         if let Ok(mut map) = self.pending.lock() {
             map.remove(approval_id);
@@ -265,7 +290,7 @@ impl ApprovalRegistry {
         req: ApprovalRequest<'_>,
         cancel: &CancellationToken,
         emit: &mut F,
-    ) -> Option<String>
+    ) -> Option<ApprovalRejected>
     where
         F: FnMut(tnexus_protocol::AgentEventKind),
     {
@@ -284,14 +309,31 @@ impl ApprovalRegistry {
             cwd: req.cwd,
             preview: req.preview,
             risk_reason: risk,
+            suggest_managed: req.suggest_managed.then_some(true),
         });
         let decision = self.wait_for_decision(&approval_id, rx, cancel).await;
         if decision.approved {
             None
+        } else if decision.managed_retry {
+            Some(ApprovalRejected {
+                reason: decision
+                    .reason
+                    .filter(|r| !r.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        "User requires this command to run as a managed background job.".into()
+                    }),
+                managed_retry: true,
+            })
         } else if let Some(reason) = decision.reason.filter(|r| !r.trim().is_empty()) {
-            Some(format!("Rejected by user: {}", reason.trim()))
+            Some(ApprovalRejected {
+                reason: format!("Rejected by user: {}", reason.trim()),
+                managed_retry: false,
+            })
         } else {
-            Some("Command rejected by user.".to_string())
+            Some(ApprovalRejected {
+                reason: "Command rejected by user.".to_string(),
+                managed_retry: false,
+            })
         }
     }
 }
@@ -317,7 +359,7 @@ mod tests {
         let reg = ApprovalRegistry::new();
         let id = reg.next_id();
         let rx = reg.register(&id);
-        assert!(reg.resolve_with_reason(&id, false, Some("use ripgrep".into())));
+        assert!(reg.resolve_with_reason(&id, false, Some("use ripgrep".into()), false));
         let decided = reg
             .wait_for_decision(&id, rx, &CancellationToken::new())
             .await;

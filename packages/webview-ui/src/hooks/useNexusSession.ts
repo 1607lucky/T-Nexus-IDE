@@ -12,11 +12,18 @@ import {
   SlashCommandItem,
 } from '../types';
 import { createSessionActions } from './sessionActions';
+import { finalizeInterruptedMessage } from './finalizeMessage';
 import { RouterSetters } from './sessionEvents';
 import { useBestOfN } from './useBestOfN';
 import { useChatTabs } from './useChatTabs';
 import { useHostSync } from './useHostRouter';
-import { useAutoCompact, useAutoSaveSession, usePersistTabs } from './sessionPersist';
+import {
+  useAutoCompact,
+  useActiveReconcile,
+  useAutoSaveSession,
+  usePersistTabs,
+  useStreamWatchdog,
+} from './sessionPersist';
 
 function useSessionState() {
   const [sessionId, setSessionId] = useState(() => `session-${Date.now()}`);
@@ -40,14 +47,21 @@ function useSessionState() {
   const [activeModel, setActiveModel] = useState('mock');
   const [models, setModels] = useState<string[]>([]);
   const [language, setLanguage] = useState<UiLanguage>('zh-CN');
+  const [contextWindow, setContextWindow] = useState<number | null>(null);
   const [target, setTarget] = useState<SessionTarget | undefined>(undefined);
   const [tabs, setTabs] = useState<OpenChatTab[]>(() => [
     { id: sessionId, title: 'New Chat', mode: 'agent', messages: [], attachments: [] },
   ]);
   const activeReqIdRef = useRef<string | null>(null);
+  const lastSeqRef = useRef<Record<string, number>>({});
+  const resyncRef = useRef<() => void>(() => undefined);
+  const reconcileRef = useRef<(id: string, active: boolean) => void>(() => undefined);
 
   const setters: RouterSetters = {
     activeReqIdRef,
+    lastSeqRef,
+    requestResync: () => resyncRef.current(),
+    reconcileActive: (id, active) => reconcileRef.current(id, active),
     setIndexing,
     setIndexLabel,
     setMessages,
@@ -62,6 +76,7 @@ function useSessionState() {
     setModels,
     setLanguage,
     setSlashCommands,
+    setContextWindow,
     setTabs,
     setTarget,
     setAutoRun,
@@ -99,8 +114,13 @@ function useSessionState() {
       activeModel,
       models,
       language,
+      contextWindow,
       target,
       tabs,
+      lastSeqRef,
+      resyncRef,
+      reconcileRef,
+      activeReqIdRef,
     },
     setters,
   };
@@ -130,6 +150,36 @@ export function useNexusSession() {
     customPrompt: state.customPrompt,
     pinnedSkill: state.pinnedSkill,
   });
+  useStreamWatchdog(state.busy, state.messages, actions.cancelActiveRequest);
+  useActiveReconcile(state.busy, state.activeReqIdRef.current, (id) =>
+    postToHost('session/isActive', { requestId: id })
+  );
+  const sessionIdRef = useRef(state.sessionId);
+  sessionIdRef.current = state.sessionId;
+  state.resyncRef.current = () => {
+    state.lastSeqRef.current = {};
+    postToHost('tabs/load');
+    postToHost('sessions/load', { sessionId: sessionIdRef.current });
+  };
+  state.reconcileRef.current = (requestId: string, active: boolean) => {
+    if (!requestId || active) {
+      return;
+    }
+    // Daemon says this request is no longer active but the UI still thinks it is
+    // streaming: finalize locally so the session never hangs.
+    if (state.activeReqIdRef.current === requestId || !active) {
+      const finishedAt = Date.now();
+      setters.setBusy(false);
+      if (state.activeReqIdRef.current === requestId) {
+        state.activeReqIdRef.current = null;
+      }
+      setters.setMessages((prev) =>
+        prev.map((m) =>
+          m.id === requestId && m.streaming ? finalizeInterruptedMessage(m, finishedAt) : m
+        )
+      );
+    }
+  };
   const sendRef = useRef(actions.sendPrompt);
   sendRef.current = actions.sendPrompt;
   const pendingSide = useRef<{ body: string; preview: string } | null>(null);
@@ -213,7 +263,7 @@ export function useNexusSession() {
       state.setAutoRun(mode !== 'ask');
       postToHost('config/setPermissionMode', { mode });
     },
-    bindTarget: (nextTarget: SessionTarget) => {
+    bindTarget: (nextTarget: SessionTarget | undefined) => {
       setters.setTarget(nextTarget);
       setters.setTabs((prev) =>
         prev.map((t) => (t.id === state.sessionId ? { ...t, target: nextTarget } : t))

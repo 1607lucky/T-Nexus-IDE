@@ -21,6 +21,7 @@ use crate::host::{handle_host_message, HostState};
 use crate::http_extra;
 use crate::http_git;
 use crate::paths::web_port;
+use crate::reconcile;
 use crate::targets;
 use crate::update_http;
 use crate::workspace::{self, WorkspaceState};
@@ -94,6 +95,10 @@ pub async fn serve() -> Result<()> {
         .route("/api/fs/read", get(read_file))
         .route("/api/fs/write", put(write_file))
         .route("/api/host", get(host_ws))
+        .route_service("/s/*path", ServeFile::new(index.clone()))
+        .route_service("/settings", ServeFile::new(index.clone()))
+        .route_service("/settings/", ServeFile::new(index.clone()))
+        .route_service("/settings/*path", ServeFile::new(index.clone()))
         .fallback_service(ServeDir::new(&dist).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive())
         .with_state(app);
@@ -277,42 +282,7 @@ async fn handle_socket(socket: WebSocket, app: App) {
 }
 
 fn spawn_daemon_forwarder(host: Arc<HostState>) {
-    tokio::spawn(async move {
-        loop {
-            let client = match host.daemon().await {
-                Ok(client) => client,
-                Err(_) => {
-                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                    continue;
-                }
-            };
-            let mut rx = client.subscribe();
-            loop {
-                match rx.recv().await {
-                    Ok(event) => {
-                        if let Some(method) = event.get("method").and_then(|v| v.as_str()) {
-                            let payload = event.get("params").cloned().unwrap_or(Value::Null);
-                            host.active.note_daemon_event(method, &payload);
-                            let _ = host
-                                .events
-                                .send(json!({ "type": method, "payload": payload }));
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(dropped)) => {
-                        warn!("daemon event stream lagged, dropped {dropped} events");
-                        let _ = host.events.send(json!({
-                            "type": "ui/daemonRestarted",
-                            "payload": {}
-                        }));
-                    }
-                    Err(_) => {
-                        host.active.clear();
-                        break;
-                    }
-                }
-            }
-        }
-    });
+    reconcile::spawn_forwarder(host);
 }
 
 async fn persist_workspace(

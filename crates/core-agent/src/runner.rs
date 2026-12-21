@@ -5,21 +5,20 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use tnexus_llm::LlmClient;
-use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage, ChatRole};
+use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage};
 
 use crate::approval::ApprovalRegistry;
-use crate::context_budget::prepare_budgeted_history;
 use crate::diagnostics::DiagnosticsRegistry;
-use crate::history::{build_initial_history, inject_steers, resolve_workspace_roots};
+use crate::history::resolve_workspace_roots;
 use crate::hooks::run_hooks;
 use crate::host_bridge::HostRegistry;
-use crate::loop_guard::ToolLoopGuard;
 use crate::mcp::McpToolManager;
 use crate::mock::run_mock_agent;
 use crate::questions::QuestionRegistry;
+use crate::runner_state::RunLoopState;
 use crate::steer::SteerRegistry;
 use crate::todos::TodoStore;
-use crate::tool_loop::{run_tool_calls, ToolContext, ToolRunOutcome};
+use crate::tool_loop::ToolContext;
 use crate::tools::{read_only_tool_definitions, tool_definitions};
 
 pub struct AgentRunner {
@@ -73,6 +72,10 @@ impl AgentRunner {
 
     pub fn hosts(&self) -> Arc<HostRegistry> {
         Arc::clone(&self.hosts)
+    }
+
+    pub(crate) fn llm(&self) -> &LlmClient {
+        &self.llm
     }
 
     pub fn steers(&self) -> Arc<SteerRegistry> {
@@ -138,8 +141,7 @@ impl AgentRunner {
     {
         let read_only = params.plan_only || params.ask_only;
         let (mut mcp, mut tools) = prepare_tools(&workspace_roots[0], read_only, &cancel).await;
-        let mut history = build_initial_history(&workspace_roots, &params);
-        let mut loop_guard = ToolLoopGuard::new();
+        let mut state = RunLoopState::new(&workspace_roots, &params);
         let max_steps = params.max_steps.clamp(1, 2000);
 
         for _step in 0..max_steps {
@@ -147,65 +149,13 @@ impl AgentRunner {
                 emit_cancelled(emit);
                 return;
             }
-            inject_steers(&self.steers, &params.request_id, &mut history);
-            let budgeted =
-                prepare_budgeted_history(&self.llm, &params.config, &mut history, &cancel).await;
-            let response = match self
-                .stream_step(&params.config, &budgeted, &tools, &cancel, emit)
-                .await
-            {
-                Ok(resp) => resp,
-                Err(err) => {
-                    emit_llm_failure(&cancel, emit, err);
-                    return;
-                }
-            };
-            emit(AgentEventKind::Usage {
-                prompt_tokens: response.prompt_tokens,
-                completion_tokens: response.completion_tokens,
-            });
-            if response.tool_calls.is_empty() || tools.is_empty() {
-                finish_text_turn(
-                    self,
-                    &params,
-                    &workspace_roots,
-                    &cancel,
-                    emit,
-                    &response.content,
-                )
-                .await;
-                return;
-            }
-            if let Some(reason) = loop_guard.observe_step(&response.tool_calls) {
-                emit(AgentEventKind::Error { message: reason });
-                emit(AgentEventKind::Done);
-                return;
-            }
-            history.push(ChatMessage {
-                role: ChatRole::Assistant,
-                content: response.content,
-                tool_call_id: None,
-                tool_calls: Some(response.tool_calls.clone()),
-                images: None,
-                reasoning_content: Some(response.reasoning_content.clone())
-                    .filter(|text| !text.is_empty()),
-            });
             let mut ctx =
                 self.build_tool_context(&workspace_roots, &params, read_only, &mut mcp, &cancel);
-            let outcome = run_tool_calls(
-                &mut ctx,
-                response.tool_calls,
-                &mut history,
-                &mut loop_guard,
-                emit,
-            )
-            .await;
-            if outcome == ToolRunOutcome::Cancelled {
-                emit_cancelled(emit);
+            if !state
+                .step(self, &params, &workspace_roots, &mut ctx, &mut tools, emit)
+                .await
+            {
                 return;
-            }
-            if outcome == ToolRunOutcome::Rejected {
-                tools.clear();
             }
         }
         emit(AgentEventKind::StepLimit { max_steps });
@@ -216,7 +166,6 @@ impl AgentRunner {
         });
         emit(AgentEventKind::Done);
     }
-
     fn build_tool_context<'a>(
         &'a self,
         workspace_roots: &'a [PathBuf],
@@ -249,7 +198,7 @@ impl AgentRunner {
         }
     }
 
-    async fn stream_step<F>(
+    pub(crate) async fn stream_step<F>(
         &self,
         config: &tnexus_protocol::LlmConfig,
         history: &[ChatMessage],
@@ -291,7 +240,7 @@ impl AgentRunner {
     }
 }
 
-fn emit_llm_failure<F>(cancel: &CancellationToken, emit: &mut F, err: anyhow::Error)
+pub(crate) fn emit_llm_failure<F>(cancel: &CancellationToken, emit: &mut F, err: anyhow::Error)
 where
     F: FnMut(AgentEventKind),
 {
@@ -305,7 +254,7 @@ where
     emit(AgentEventKind::Done);
 }
 
-async fn finish_text_turn<F>(
+pub(crate) async fn finish_text_turn<F>(
     runner: &AgentRunner,
     params: &AgentRunParams,
     workspace_roots: &[PathBuf],
@@ -345,7 +294,7 @@ async fn prepare_tools(
     (mcp, tools)
 }
 
-fn emit_cancelled<F: FnMut(AgentEventKind)>(emit: &mut F) {
+pub(crate) fn emit_cancelled<F: FnMut(AgentEventKind)>(emit: &mut F) {
     emit(AgentEventKind::Error {
         message: "Cancelled".to_string(),
     });

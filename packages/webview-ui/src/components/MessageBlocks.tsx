@@ -3,6 +3,7 @@ import { ChatMessage } from '../types';
 import { ApprovalCards } from './ApprovalCards';
 import { MarkdownBody } from './MarkdownBody';
 import { DebugCard } from './DebugCard';
+import { FileChangeCards } from './FileChangeCards';
 import { PlanCard, QuestionCards, TodoList } from './MessageCards';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCards } from './ToolCards';
@@ -10,7 +11,12 @@ import { ToolCards } from './ToolCards';
 const MessageBlocksInner: React.FC<{
   message: ChatMessage;
   debugMode?: boolean;
-  onApprove: (approvalId: string, approved: boolean) => void;
+  onApprove: (
+    approvalId: string,
+    approved: boolean,
+    reason?: string,
+    managedRetry?: boolean
+  ) => void;
   onAnswer: (questionId: string, answer: string) => void;
   onBuildPlan: (markdown: string) => void;
 }> = ({ message, debugMode, onApprove, onAnswer, onBuildPlan }) => {
@@ -27,6 +33,9 @@ const MessageBlocksInner: React.FC<{
     );
   }
   const hidePlanText = Boolean(message.planMarkdown);
+  const pendingCheckpoints = (message.checkpoints || []).filter(
+    (cp) => !blocks.some((b) => b.kind === 'checkpoint' && b.checkpointId === cp.checkpointId)
+  );
   return (
     <>
       {blocks.map((block, idx) => {
@@ -92,8 +101,13 @@ const MessageBlocksInner: React.FC<{
             <PlanCard key={`plan-${idx}`} markdown={message.planMarkdown} onBuild={onBuildPlan} />
           );
         }
+        if (block.kind === 'checkpoint') {
+          const cp = message.checkpoints?.find((c) => c.checkpointId === block.checkpointId);
+          return cp ? <FileChangeCards key={block.checkpointId} checkpoints={[cp]} /> : null;
+        }
         return null;
       })}
+      {pendingCheckpoints.length > 0 && <FileChangeCards checkpoints={pendingCheckpoints} />}
     </>
   );
 };
@@ -103,7 +117,12 @@ export const MessageBlocks = React.memo(MessageBlocksInner);
 const LegacyBlocks: React.FC<{
   message: ChatMessage;
   debugMode?: boolean;
-  onApprove: (approvalId: string, approved: boolean) => void;
+  onApprove: (
+    approvalId: string,
+    approved: boolean,
+    reason?: string,
+    managedRetry?: boolean
+  ) => void;
   onAnswer: (questionId: string, answer: string) => void;
   onBuildPlan: (markdown: string) => void;
 }> = ({ message, debugMode, onApprove, onAnswer, onBuildPlan }) => (
@@ -125,6 +144,9 @@ const LegacyBlocks: React.FC<{
       <QuestionCards questions={message.questions} onAnswer={onAnswer} />
     )}
     {message.planMarkdown && <PlanCard markdown={message.planMarkdown} onBuild={onBuildPlan} />}
+    {message.checkpoints && message.checkpoints.length > 0 && (
+      <FileChangeCards checkpoints={message.checkpoints} />
+    )}
     {debugMode && message.content && <DebugCard content={message.content} />}
   </>
 );

@@ -10,8 +10,9 @@ use crate::daemon::DaemonClient;
 use crate::files;
 use crate::host_sessions;
 use crate::sessions;
-use crate::settings::{add_allow_command, llm_config, load_settings};
+use crate::settings::{add_allow_command, llm_config, load_settings, WebSettings};
 use crate::workspace::WorkspaceState;
+use tnexus_protocol::LlmConfig;
 
 #[derive(Default, Clone)]
 pub struct RuntimeOpts {
@@ -29,7 +30,7 @@ pub struct HostState {
 
 impl HostState {
     pub fn new(workspace: WorkspaceState) -> Self {
-        let (events, _) = broadcast::channel(2048);
+        let (events, _) = broadcast::channel(16384);
         Self {
             workspace: Mutex::new(workspace),
             daemon: Mutex::new(None),
@@ -48,6 +49,12 @@ impl HostState {
         *slot = Some(Arc::clone(&client));
         Ok(client)
     }
+
+    /// Drops the cached daemon client so the next `daemon()` call reconnects.
+    pub async fn invalidate_daemon(&self) {
+        let mut slot = self.daemon.lock().await;
+        *slot = None;
+    }
 }
 
 pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Value>> {
@@ -58,6 +65,18 @@ pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Va
             "type": "sessions/listResult",
             "payload": { "sessions": sessions::list_summaries() }
         })]),
+        "session/isActive" => {
+            let request_id = payload
+                .get("requestId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let active = state.active.snapshot().contains(&request_id);
+            Ok(vec![json!({
+                "type": "session/isActiveResult",
+                "payload": { "requestId": request_id, "active": active }
+            })])
+        }
         "sessions/save" => host_sessions::save_session(payload).await,
         "sessions/load" => Ok(host_sessions::load_session(
             &payload,
@@ -87,7 +106,9 @@ pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Va
             Ok(vec![crate::skills_cmd::slash_commands(&ws)])
         }
         "context/listFiles" => list_files(state, &payload).await,
-        "index/build" => index_build(state).await,
+        "index/build" => crate::host_index::index_build(state).await,
+        "index/status" => crate::host_index::index_status(state).await,
+        "context/report" => crate::host_index::context_report(state).await,
         "agent/run" => run_agent(state, payload).await,
         "chat/send" => send_chat(state, payload).await,
         "request/cancel" => {
@@ -144,27 +165,6 @@ async fn list_files(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
     })])
 }
 
-async fn index_build(state: &HostState) -> Result<Vec<Value>> {
-    let workspace = state.workspace.lock().await.clone();
-    let Some(root) = workspace.primary.clone() else {
-        return Ok(vec![json!({
-            "type": "index/status",
-            "payload": { "error": "No workspace folder open" }
-        })]);
-    };
-    let daemon = state.daemon().await?;
-    match daemon
-        .request("index/build", json!({ "workspace_root": root }))
-        .await
-    {
-        Ok(stats) => Ok(vec![json!({ "type": "index/status", "payload": stats })]),
-        Err(err) => Ok(vec![json!({
-            "type": "index/status",
-            "payload": { "error": err.to_string() }
-        })]),
-    }
-}
-
 async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
     let request_id = payload
         .get("requestId")
@@ -183,19 +183,21 @@ async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
     cfg.reasoning_effort = rt.reasoning_effort;
 
     let Some(target) = target_path else {
-        // Unbound session: strictly forbid filesystem/shell tool access; run pure text chat only.
-        let clean_messages = context::prepare_unbound_messages(
+        let root = crate::paths::tnexus_home().join("unbound");
+        std::fs::create_dir_all(&root)?;
+        let root_str = root.display().to_string();
+        let messages = context::prepare_unbound_messages(
             payload.get("messages").cloned().unwrap_or(json!([])),
         );
-        let params = json!({
-            "session_id": payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or(""),
-            "request_id": payload.get("requestId").and_then(|v| v.as_str()).unwrap_or(""),
-            "messages": clean_messages,
-            "config": cfg,
-            "workspace_root": Value::Null,
-            "use_codebase_context": false
-        });
-        return daemon_passthrough_active(state, "chat/send", params, &request_id).await;
+        let params = agent_params(
+            &payload,
+            &cfg,
+            &root_str,
+            vec![root_str.clone()],
+            messages,
+            &settings,
+        );
+        return daemon_passthrough_active(state, "agent/run", params, &request_id).await;
     };
 
     let workspace = crate::workspace::open_workspace(std::path::Path::new(target))?;
@@ -209,13 +211,38 @@ async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
         payload.get("messages").cloned().unwrap_or(json!([])),
         payload.get("attachments"),
     );
-    let params = json!({
+    let params = agent_params(&payload, &cfg, &root, workspace.roots, messages, &settings);
+    daemon_passthrough_active(state, "agent/run", params, &request_id).await
+}
+
+fn agent_params(
+    payload: &Value,
+    cfg: &LlmConfig,
+    root: &str,
+    roots: Vec<String>,
+    messages: Value,
+    settings: &WebSettings,
+) -> Value {
+    json!({
         "session_id": payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or(""),
         "request_id": payload.get("requestId").and_then(|v| v.as_str()).unwrap_or(""),
         "workspace_root": root,
-        "workspace_roots": workspace.roots,
+        "workspace_roots": roots,
         "messages": messages,
-        "config": cfg,
+        "config": {
+            "base_url": cfg.base_url,
+            "api_key": cfg.api_key,
+            "model": cfg.model,
+            "proxy_url": cfg.proxy_url,
+            "extra_headers": cfg.extra_headers,
+            "fallback_model": cfg.fallback_model,
+            "embedding_model": cfg.embedding_model,
+            "temperature": cfg.temperature,
+            "max_tokens": cfg.max_tokens,
+            "max_mode": cfg.max_mode,
+            "reasoning_effort": cfg.reasoning_effort,
+            "context_window_tokens": settings.context_window_tokens
+        },
         "plan_only": payload.get("planOnly").and_then(|v| v.as_bool()).unwrap_or(false),
         "debug_mode": payload.get("debugMode").and_then(|v| v.as_bool()).unwrap_or(false),
         "ask_only": payload.get("askOnly").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -226,9 +253,9 @@ async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
         "deny_commands": settings.deny_commands,
         "custom_prompt": payload.get("customPrompt"),
         "pinned_skill": payload.get("pinnedSkill"),
-        "privacy_mode": !settings.allow_network
-    });
-    daemon_passthrough_active(state, "agent/run", params, &request_id).await
+        "privacy_mode": !settings.allow_network,
+        "context_window_tokens": settings.context_window_tokens,
+    })
 }
 
 async fn send_chat(state: &HostState, payload: Value) -> Result<Vec<Value>> {
@@ -309,7 +336,8 @@ async fn handle_agent_control(
         "agent/approve" => json!({
             "approval_id": payload.get("approvalId"),
             "approved": payload.get("approved").and_then(|v| v.as_bool()).unwrap_or(false),
-            "reason": payload.get("reason")
+            "reason": payload.get("reason"),
+            "managed_retry": payload.get("managedRetry").and_then(|v| v.as_bool())
         }),
         "agent/steer" => json!({
             "request_id": payload.get("requestId"),

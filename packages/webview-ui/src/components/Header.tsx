@@ -9,11 +9,9 @@ interface HeaderProps {
   tabs: OpenChatTab[];
   activeTabId: string;
   historyOpen: boolean;
-  canCompact: boolean;
   canExport: boolean;
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
-  onCompact: () => void;
   onExport: () => Promise<boolean>;
   onNewSession: () => void;
   onToggleHistory: () => void;
@@ -116,11 +114,6 @@ export const Header: React.FC<HeaderProps> = (p) => {
           <HistoryIcon />
         </button>
         <MoreMenu title={t('moreOptions')}>
-          {p.canCompact && (
-            <button type="button" className="tnexus-settings-item" onClick={p.onCompact}>
-              {t('compact')}
-            </button>
-          )}
           {p.canExport && (
             <button
               type="button"

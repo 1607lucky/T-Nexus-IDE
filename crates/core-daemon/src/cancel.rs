@@ -62,6 +62,16 @@ impl CancellationRegistry {
             false
         }
     }
+
+    /// Snapshot of request ids that are still registered (i.e. still running
+    /// from the daemon's point of view). Used by the host to reconcile state
+    /// after a daemon reconnect.
+    pub fn active_ids(&self) -> Vec<String> {
+        self.tokens
+            .lock()
+            .map(|map| map.keys().cloned().collect())
+            .unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
@@ -87,6 +97,18 @@ mod tests {
             let _guard = reg.register("req-2".to_string());
         }
         assert!(!reg.cancel("req-2"));
+    }
+
+    #[test]
+    fn active_ids_lists_and_removes() {
+        let reg = Arc::new(CancellationRegistry::new());
+        let _guard = reg.register("req-a".to_string());
+        let guard_b = reg.register("req-b".to_string());
+        let mut ids = reg.active_ids();
+        ids.sort();
+        assert_eq!(ids, vec!["req-a".to_string(), "req-b".to_string()]);
+        drop(guard_b);
+        assert_eq!(reg.active_ids(), vec!["req-a".to_string()]);
     }
 
     #[test]

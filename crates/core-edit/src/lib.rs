@@ -14,6 +14,8 @@ pub struct ApplyResult {
     pub content: String,
     pub match_strategy: String,
     pub diff_summary: String,
+    pub insertions: u32,
+    pub deletions: u32,
 }
 
 /// Applies one or more search/replace blocks using a 3-tier strategy:
@@ -23,29 +25,33 @@ pub struct ApplyResult {
 pub fn apply_search_replace(original: &str, blocks: &[SearchReplaceBlock]) -> Result<ApplyResult> {
     let mut updated = original.to_string();
     let mut strategies = Vec::new();
+    let mut insertions = 0u32;
+    let mut deletions = 0u32;
 
     for block in blocks {
-        if let Some(next) = try_exact_replace(&updated, &block.search, &block.replace) {
-            updated = next;
-            strategies.push("exact");
-            continue;
-        }
-        if let Some(next) = try_trimmed_line_replace(&updated, &block.search, &block.replace) {
-            updated = next;
-            strategies.push("trimmed-lines");
-            continue;
-        }
-        if let Some(next) = try_indent_insensitive_replace(&updated, &block.search, &block.replace)
+        let before = updated.clone();
+        let (next, strategy) = if let Some(next) =
+            try_exact_replace(&before, &block.search, &block.replace)
         {
-            updated = next;
-            strategies.push("indent-fuzzy");
-            continue;
-        }
-
-        bail!(
-            "Fast Apply could not locate search block (first line: {:?})",
-            block.search.lines().next().unwrap_or("")
-        );
+            (next, "exact")
+        } else if let Some(next) = try_trimmed_line_replace(&before, &block.search, &block.replace)
+        {
+            (next, "trimmed-lines")
+        } else if let Some(next) =
+            try_indent_insensitive_replace(&before, &block.search, &block.replace)
+        {
+            (next, "indent-fuzzy")
+        } else {
+            bail!(
+                "Fast Apply could not locate search block (first line: {:?})",
+                block.search.lines().next().unwrap_or("")
+            );
+        };
+        let (ins, del) = line_change_counts(&before, &next);
+        insertions += ins;
+        deletions += del;
+        updated = next;
+        strategies.push(strategy);
     }
 
     let diff_summary = simple_line_diff(original, &updated);
@@ -53,17 +59,46 @@ pub fn apply_search_replace(original: &str, blocks: &[SearchReplaceBlock]) -> Re
         content: updated,
         match_strategy: strategies.join(", "),
         diff_summary,
+        insertions,
+        deletions,
     })
+}
+
+/// Counts added/removed lines using common prefix/suffix trimming.
+pub fn line_change_counts(before: &str, after: &str) -> (u32, u32) {
+    let old_lines: Vec<&str> = before.lines().collect();
+    let new_lines: Vec<&str> = after.lines().collect();
+    let mut prefix = 0;
+    while prefix < old_lines.len()
+        && prefix < new_lines.len()
+        && old_lines[prefix] == new_lines[prefix]
+    {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old_lines.len().saturating_sub(prefix)
+        && suffix < new_lines.len().saturating_sub(prefix)
+        && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    let deletions = old_lines.len().saturating_sub(prefix + suffix) as u32;
+    let insertions = new_lines.len().saturating_sub(prefix + suffix) as u32;
+    (insertions, deletions)
 }
 
 /// Merges a model snippet into an existing file using Fast Apply heuristics.
 pub fn apply_snippet(original: &str, snippet: &str) -> Result<ApplyResult> {
     let trimmed = snippet.trim();
     if original.trim().is_empty() {
+        let content = snippet.to_string();
+        let (insertions, deletions) = line_change_counts(original, &content);
         return Ok(ApplyResult {
-            content: snippet.to_string(),
+            content,
             match_strategy: "empty-file".to_string(),
             diff_summary: simple_line_diff(original, snippet),
+            insertions,
+            deletions,
         });
     }
     if original.contains(trimmed) {
@@ -71,15 +106,21 @@ pub fn apply_snippet(original: &str, snippet: &str) -> Result<ApplyResult> {
             content: original.to_string(),
             match_strategy: "already-present".to_string(),
             diff_summary: String::new(),
+            insertions: 0,
+            deletions: 0,
         });
     }
     if trimmed.lines().count() >= original.lines().count().saturating_sub(2)
         && trimmed.lines().count() > 8
     {
+        let content = snippet.to_string();
+        let (insertions, deletions) = line_change_counts(original, &content);
         return Ok(ApplyResult {
-            content: snippet.to_string(),
+            content,
             match_strategy: "full-rewrite".to_string(),
             diff_summary: simple_line_diff(original, snippet),
+            insertions,
+            deletions,
         });
     }
     let first = trimmed.lines().next().unwrap_or("").trim();
@@ -98,10 +139,14 @@ pub fn apply_snippet(original: &str, snippet: &str) -> Result<ApplyResult> {
             );
         }
     }
+    let content = format!("{}\n{}\n", original.trim_end(), snippet);
+    let (insertions, deletions) = line_change_counts(original, &content);
     Ok(ApplyResult {
-        content: format!("{}\n{}\n", original.trim_end(), snippet),
+        content,
         match_strategy: "append".to_string(),
         diff_summary: simple_line_diff(original, snippet),
+        insertions,
+        deletions,
     })
 }
 

@@ -92,6 +92,7 @@ where
     F: FnMut(AgentEventKind),
 {
     let (workspace_root, target, inner) = resolve_multi_root(roots, rel)?;
+    let existed = target.exists();
     let cp = CheckpointManager::create_snapshot(
         workspace_root,
         session_id,
@@ -102,6 +103,9 @@ where
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
         file_path: Some(rel.to_string()),
+        action: Some(if existed { "modify" } else { "create" }.into()),
+        insertions: None,
+        deletions: None,
     });
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;

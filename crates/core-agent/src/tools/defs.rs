@@ -170,7 +170,7 @@ fn file_write_tools() -> Vec<Value> {
         ),
         tool(
             "run_background",
-            "Start a long-running command and return a job id.",
+            "Start a long-running command (dev server, watcher, daemon) and return a job id. Use this for long-running processes so they appear in the UI background task panel with logs and stop controls.",
             json!({
                 "type": "object",
                 "properties": { "command": { "type": "string" } },

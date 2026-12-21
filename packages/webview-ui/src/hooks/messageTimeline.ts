@@ -1,5 +1,6 @@
 import type { AgentEventKind } from '@t-nexus/shared-protocol';
 import { ChatMessage, TimelineBlock, ToolTrace } from '../types';
+import { finalizePendingTools } from './finalizeMessage';
 
 export function applyAgentEvent(msg: ChatMessage, ev: AgentEventKind): ChatMessage {
   return { ...applyAgentEventInner(msg, ev), lastActivityAt: Date.now() };
@@ -75,13 +76,26 @@ function applyAgentEventInner(msg: ChatMessage, ev: AgentEventKind): ChatMessage
     case 'step_limit':
       return { ...msg, stepLimit: ev.max_steps };
     case 'checkpoint_created':
-      return {
-        ...msg,
-        checkpoints: [
-          ...(msg.checkpoints || []),
-          { checkpointId: ev.checkpoint_id, summary: ev.summary, filePath: ev.file_path },
-        ],
-      };
+      return withBlocks(
+        {
+          ...msg,
+          checkpoints: [
+            ...(msg.checkpoints || []),
+            {
+              checkpointId: ev.checkpoint_id,
+              summary: ev.summary,
+              filePath: ev.file_path,
+              action: ev.action,
+              insertions: ev.insertions,
+              deletions: ev.deletions,
+            },
+          ],
+        },
+        (blocks) => {
+          closeThinking(blocks);
+          blocks.push({ kind: 'checkpoint', checkpointId: ev.checkpoint_id });
+        }
+      );
     case 'command_approval_required':
       return withBlocks(
         {
@@ -96,6 +110,7 @@ function applyAgentEventInner(msg: ChatMessage, ev: AgentEventKind): ChatMessage
               cwd: ev.cwd,
               preview: ev.preview,
               riskReason: ev.risk_reason,
+              suggestManaged: ev.suggest_managed,
             },
           ],
         },
@@ -122,10 +137,12 @@ function applyAgentEventInner(msg: ChatMessage, ev: AgentEventKind): ChatMessage
         }
         blocks.push({ kind: 'subagent', name: ev.name, detail: ev.detail });
       });
+    case 'status':
+      return { ...msg, phase: ev.phase };
     case 'error':
-      return { ...msg, error: ev.message };
+      return finalizePendingTools({ ...msg, error: ev.message }, Date.now());
     case 'done':
-      return finalizeReasoning(msg);
+      return finalizePendingTools(finalizeReasoning(msg), Date.now());
   }
 }
 

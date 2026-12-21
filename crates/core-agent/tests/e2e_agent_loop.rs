@@ -168,6 +168,7 @@ fn base_params(workspace: &Path, base_url: String, model: &str) -> AgentRunParam
             max_tokens: None,
             max_mode: None,
             reasoning_effort: None,
+            context_window_tokens: None,
         },
         max_steps: 6,
         plan_only: false,
@@ -181,6 +182,7 @@ fn base_params(workspace: &Path, base_url: String, model: &str) -> AgentRunParam
         deny_commands: Vec::new(),
         privacy_mode: false,
         permission_mode: None,
+        context_window_tokens: None,
     }
 }
 

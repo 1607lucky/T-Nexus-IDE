@@ -21,6 +21,10 @@ pub struct McpServerItem {
     pub name: String,
     pub enabled: bool,
     pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -213,16 +217,32 @@ fn list_mcp_in(home: &Path) -> Vec<McpServerItem> {
             .get("disabled")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let url = cfg
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let command = cfg
             .get("command")
             .and_then(Value::as_str)
-            .or_else(|| cfg.get("url").and_then(Value::as_str))
             .unwrap_or("")
             .to_string();
+        let args = cfg
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
         out.push(McpServerItem {
             name: name.clone(),
             enabled,
             command,
+            args,
+            url,
         });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));

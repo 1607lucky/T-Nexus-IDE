@@ -1,16 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import type { SessionMode } from '@chat/types';
 import {
   createTarget,
   createWorktree,
-  getTargets,
   pickNativeDialog,
   registerTarget,
   TargetKind,
   WorkspaceState,
   WorkspaceTarget,
 } from './api';
-import { CloseIcon, FolderIcon, WorkspaceIcon } from './Icons';
+import { CloseIcon, FolderIcon, SparklesIcon, WorkspaceIcon } from './Icons';
+import { useNewSessionState } from './newSessionState';
 import { Picker } from './Picker';
 import { InlineCreateForm, TargetList } from './TargetSections';
 
@@ -20,83 +20,12 @@ interface NewSessionModalProps {
   currentWorkspace: WorkspaceState | null;
   presetTarget?: WorkspaceTarget | null;
   onClose: () => void;
-  onConfirm: (target: WorkspaceTarget, title: string, mode: SessionMode) => Promise<void> | void;
+  onConfirm: (
+    target: WorkspaceTarget | null,
+    title: string,
+    mode: SessionMode
+  ) => Promise<void> | void;
   onNotify?: (message: string, kind?: 'info' | 'success' | 'error') => void;
-}
-
-type ModalPicker = 'existing' | 'parent' | null;
-
-function useNewSessionState(
-  open: boolean,
-  currentWorkspace: WorkspaceState | null,
-  presetTarget?: WorkspaceTarget | null
-) {
-  const [kind, setKind] = useState<TargetKind>('project');
-  const [mode, setMode] = useState<SessionMode>('agent');
-  const [targets, setTargets] = useState<WorkspaceTarget[]>([]);
-  const [selectedPath, setSelectedPath] = useState('');
-  const [title, setTitle] = useState('');
-  const [useWorktree, setUseWorktree] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
-  const [createName, setCreateName] = useState('');
-  const [parentDir, setParentDir] = useState('');
-  const [picker, setPicker] = useState<ModalPicker>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const defaultKind: TargetKind =
-      presetTarget?.kind ?? (currentWorkspace?.workspace_file ? 'workspace' : 'project');
-    const currentPath =
-      presetTarget?.path ?? currentWorkspace?.workspace_file ?? currentWorkspace?.primary ?? '';
-    setKind(defaultKind);
-    setMode('agent');
-    setTitle('');
-    setUseWorktree(false);
-    setCreateName('');
-    setError('');
-    setPicker(null);
-    void getTargets()
-      .then((res) => {
-        setTargets(res.targets);
-        setParentDir(res.defaultParent);
-        const ofKind = res.targets.filter((t) => t.kind === defaultKind);
-        const initial = ofKind.find((t) => t.path === currentPath)?.path ?? ofKind[0]?.path ?? '';
-        setSelectedPath(initial);
-        setShowCreate(ofKind.length === 0);
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
-  }, [open, currentWorkspace?.primary, currentWorkspace?.workspace_file, presetTarget]);
-
-  return {
-    kind,
-    setKind,
-    mode,
-    setMode,
-    targets,
-    setTargets,
-    selectedPath,
-    setSelectedPath,
-    title,
-    setTitle,
-    useWorktree,
-    setUseWorktree,
-    showCreate,
-    setShowCreate,
-    createName,
-    setCreateName,
-    parentDir,
-    setParentDir,
-    picker,
-    setPicker,
-    error,
-    setError,
-    busy,
-    setBusy,
-  };
 }
 
 export const NewSessionModal: React.FC<NewSessionModalProps> = ({
@@ -108,7 +37,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
   onConfirm,
   onNotify,
 }) => {
-  const s = useNewSessionState(open, currentWorkspace, presetTarget);
+  const s = useNewSessionState(open, intent, currentWorkspace, presetTarget);
   const filtered = useMemo(() => s.targets.filter((t) => t.kind === s.kind), [s.targets, s.kind]);
   const selected = useMemo(
     () => s.targets.find((t) => t.path === s.selectedPath && t.kind === s.kind) ?? null,
@@ -137,6 +66,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
 
   const switchKind = (nextKind: TargetKind) => {
     s.setKind(nextKind);
+    s.setUnbound(false);
     s.setError('');
     const nextList = s.targets.filter((t) => t.kind === nextKind);
     s.setSelectedPath(nextList[0]?.path ?? '');
@@ -225,15 +155,19 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
   };
 
   const handleSubmit = async () => {
-    if (!selected) {
+    if (!s.unbound && !selected) {
       return;
     }
     s.setBusy(true);
     s.setError('');
     try {
-      let target = selected;
+      if (s.unbound) {
+        await onConfirm(null, s.title.trim(), s.mode);
+        return;
+      }
+      let target = selected as WorkspaceTarget;
       if (s.useWorktree) {
-        const wt = await createWorktree(selected.path, s.title.trim() || selected.name);
+        const wt = await createWorktree(target.path, s.title.trim() || target.name);
         target = wt.target;
         onNotify?.(`已创建独立 Git Worktree「${target.name}」`, 'success');
       }
@@ -247,14 +181,27 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
 
   return (
     <div className="tn-modal-backdrop" role="dialog" aria-label="创建新会话" onClick={onClose}>
-      <div className="tn-modal tn-session-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`tn-modal tn-session-modal${isBind ? ' bind' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="tn-modal-head">
           <div>
-            <h2>{isBind ? '绑定项目或工作空间' : '创建新会话'}</h2>
+            <h2>
+              {s.unbound
+                ? isBind
+                  ? '解除项目绑定'
+                  : '创建新会话'
+                : isBind
+                  ? '绑定项目或工作空间'
+                  : '创建新会话'}
+            </h2>
             <p className="tn-modal-sub">
-              {isBind
-                ? '将当前会话绑定到指定项目或工作空间，支持直接创建并自动选中'
-                : '选择要协作的项目或工作空间，支持直接创建并自动选中'}
+              {s.unbound
+                ? '不绑定任何文件夹或工作空间；可纯对话，需要执行本机操作时会先请求授权审批'
+                : isBind
+                  ? '将当前会话绑定到指定项目或工作空间，支持直接创建并自动选中'
+                  : '选择要协作的项目或工作空间，支持直接创建并自动选中'}
             </p>
           </div>
           <button type="button" className="tn-icon-ghost" aria-label="关闭" onClick={onClose}>
@@ -265,80 +212,104 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
         <div className="tn-segmented" role="tablist">
           <button
             type="button"
-            className={s.kind === 'project' ? 'active' : ''}
+            className={!s.unbound && s.kind === 'project' ? 'active' : ''}
             onClick={() => switchKind('project')}
           >
             <FolderIcon size={14} />
-            <span>项目（文件夹）</span>
+            <span>项目</span>
           </button>
           <button
             type="button"
-            className={s.kind === 'workspace' ? 'active' : ''}
+            className={!s.unbound && s.kind === 'workspace' ? 'active' : ''}
             onClick={() => switchKind('workspace')}
           >
             <WorkspaceIcon size={14} />
-            <span>工作空间 (.code-workspace)</span>
+            <span>工作空间</span>
+          </button>
+          <button
+            type="button"
+            className={s.unbound ? 'active' : ''}
+            onClick={() => {
+              s.setUnbound(true);
+              s.setError('');
+            }}
+          >
+            <SparklesIcon size={14} />
+            <span>不绑定</span>
           </button>
         </div>
 
-        {s.error && <div className="tn-alert-error">{s.error}</div>}
+        <p className="tn-option-hint tn-session-hint">{targetHint(s)}</p>
 
-        <TargetList
-          label={label}
-          items={filtered}
-          selectedPath={s.selectedPath}
-          showCreate={s.showCreate}
-          onSelect={s.setSelectedPath}
-          onBrowse={() => void openNativeBrowse()}
-          onToggleCreate={() => s.setShowCreate((prev) => !prev)}
-        />
+        <div className="tn-session-body">
+          {s.error && <div className="tn-alert-error">{s.error}</div>}
 
-        {s.showCreate && (
-          <InlineCreateForm
-            label={label}
-            name={s.createName}
-            parentDir={s.parentDir}
-            busy={s.busy}
-            onNameChange={s.setCreateName}
-            onParentChange={s.setParentDir}
-            onBrowseParent={() => void openNativeParent()}
-            onCreate={() => void handleCreate()}
-          />
-        )}
+          {!s.unbound && (
+            <>
+              <TargetList
+                label={label}
+                items={filtered}
+                selectedPath={s.selectedPath}
+                showCreate={s.showCreate}
+                onSelect={s.setSelectedPath}
+                onBrowse={() => void openNativeBrowse()}
+                onToggleCreate={() => s.setShowCreate((prev) => !prev)}
+              />
 
-        {!isBind && (
-          <div className="tn-form-grid">
-            <label className="tn-field">
-              <span className="tn-field-label">会话标题（可选）</span>
+              {s.showCreate && (
+                <InlineCreateForm
+                  label={label}
+                  name={s.createName}
+                  parentDir={s.parentDir}
+                  busy={s.busy}
+                  onNameChange={s.setCreateName}
+                  onParentChange={s.setParentDir}
+                  onBrowseParent={() => void openNativeParent()}
+                  onCreate={() => void handleCreate()}
+                />
+              )}
+            </>
+          )}
+
+          {!isBind && (
+            <div className="tn-form-grid">
+              <label className="tn-field">
+                <span className="tn-field-label">会话标题（可选）</span>
+                <input
+                  value={s.title}
+                  placeholder={
+                    s.unbound ? '新对话' : selected ? `默认使用「${selected.name}」` : '新对话'
+                  }
+                  onChange={(e) => s.setTitle(e.target.value)}
+                />
+              </label>
+              <label className="tn-field">
+                <span className="tn-field-label">初始模式</span>
+                <select value={s.mode} onChange={(e) => s.setMode(e.target.value as SessionMode)}>
+                  <option value="agent">Agent</option>
+                  <option value="plan">Plan</option>
+                  <option value="ask">Ask</option>
+                  <option value="debug">Debug</option>
+                </select>
+              </label>
+            </div>
+          )}
+          {!isBind && <p className="tn-option-hint">{modeHint(s.mode)}</p>}
+
+          {!s.unbound && (
+            <label className="tn-toggle-row">
+              <span className="tn-toggle-meta">
+                <strong>在独立 Git Worktree 中运行</strong>
+                <small>自动创建独立分支与工作目录，避免多会话并行修改冲突</small>
+              </span>
               <input
-                value={s.title}
-                placeholder={selected ? `默认使用「${selected.name}」` : '新对话'}
-                onChange={(e) => s.setTitle(e.target.value)}
+                type="checkbox"
+                checked={s.useWorktree}
+                onChange={(e) => s.setUseWorktree(e.target.checked)}
               />
             </label>
-            <label className="tn-field">
-              <span className="tn-field-label">初始模式</span>
-              <select value={s.mode} onChange={(e) => s.setMode(e.target.value as SessionMode)}>
-                <option value="agent">Agent（自动协作）</option>
-                <option value="plan">Plan（先规划）</option>
-                <option value="ask">Ask（仅问答）</option>
-                <option value="debug">Debug（排查问题）</option>
-              </select>
-            </label>
-          </div>
-        )}
-
-        <label className="tn-toggle-row">
-          <span className="tn-toggle-meta">
-            <strong>在独立 Git Worktree 中运行</strong>
-            <small>自动创建独立分支与工作目录，避免多会话并行修改冲突</small>
-          </span>
-          <input
-            type="checkbox"
-            checked={s.useWorktree}
-            onChange={(e) => s.setUseWorktree(e.target.checked)}
-          />
-        </label>
+          )}
+        </div>
 
         <div className="tn-modal-actions">
           <button type="button" className="tn-btn-subtle" onClick={onClose} disabled={s.busy}>
@@ -347,10 +318,10 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
           <button
             type="button"
             className="tn-btn-primary"
-            disabled={!selected || s.busy}
+            disabled={(!s.unbound && !selected) || s.busy}
             onClick={() => void handleSubmit()}
           >
-            {isBind ? '绑定到当前会话' : '开始会话'}
+            {isBind ? (s.unbound ? '解除绑定' : '绑定到当前会话') : '开始会话'}
           </button>
         </div>
       </div>
@@ -379,3 +350,28 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
     </div>
   );
 };
+
+function targetHint(s: { unbound: boolean; kind: TargetKind }): string {
+  if (s.unbound) {
+    return '适用场景：不绑定项目，可纯对话；需要执行本机操作时会先弹出授权审批。';
+  }
+  if (s.kind === 'workspace') {
+    return '适用场景：多项目或多根目录 .code-workspace，AI 可同时读写多个项目。';
+  }
+  return '适用场景：单个本地项目文件夹，AI 可读取代码、修改文件并执行命令。';
+}
+
+function modeHint(mode: SessionMode): string {
+  switch (mode) {
+    case 'agent':
+      return '适用场景：需要自动读写文件、执行命令并完成多步任务的协作会话。';
+    case 'plan':
+      return '适用场景：先梳理思路与实施方案，不直接修改文件。';
+    case 'ask':
+      return '适用场景：只做问答和代码解释，不调用写入工具。';
+    case 'debug':
+      return '适用场景：排查报错、定位缺陷并验证修复。';
+    default:
+      return '';
+  }
+}

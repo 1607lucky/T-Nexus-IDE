@@ -9,6 +9,7 @@ import {
   PanelRightIcon,
   WorkspaceIcon,
 } from './Icons';
+import { IndexStatusPill } from './IndexStatusPill';
 import { RunningTasksPill } from './RunningTasksPill';
 
 interface ContextHeaderProps {
@@ -19,15 +20,18 @@ interface ContextHeaderProps {
   inspectorOpen: boolean;
   changeCount: number;
   canExport: boolean;
-  canCompact: boolean;
   onExpandSidebar: () => void;
   onRenameTitle: (nextTitle: string) => void;
   onSwitchTarget: () => void;
   onOpenInEditor: () => void;
   onExport: () => void;
-  onCompact: () => void;
   onOpenPalette: () => void;
   onToggleInspector: () => void;
+  runningSessions?: { id: string; title: string }[];
+  onSelectSession?: (id: string) => void;
+  indexing?: boolean;
+  indexLabel?: string;
+  onReindex?: () => void;
 }
 
 export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
@@ -110,16 +114,22 @@ export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
           <button
             type="button"
             className="tn-target-pill"
-            title="未绑定项目，已禁止访问本地路径（点击绑定项目或工作空间）"
+            title="未绑定项目 · 可纯对话，执行本机操作会请求授权（点击绑定项目或工作空间）"
             onClick={p.onSwitchTarget}
           >
-            <span>未绑定项目 · 仅纯对话</span>
+            <span>未绑定项目 · 授权可用</span>
           </button>
         )}
       </div>
 
       <div className="tn-header-right">
-        <RunningTasksPill />
+        <IndexStatusPill
+          indexing={p.indexing ?? false}
+          indexLabel={p.indexLabel ?? ''}
+          canIndex={Boolean(fullPath)}
+          onReindex={p.onReindex ?? (() => undefined)}
+        />
+        <RunningTasksPill runningSessions={p.runningSessions} onSelectSession={p.onSelectSession} />
         {fullPath && (
           <button
             type="button"
@@ -129,11 +139,6 @@ export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
           >
             <ExternalIcon size={13} />
             <span>在 {editorLabel} 打开</span>
-          </button>
-        )}
-        {p.canCompact && (
-          <button type="button" className="tn-btn-subtle" onClick={p.onCompact}>
-            压缩上下文
           </button>
         )}
         {p.canExport && (

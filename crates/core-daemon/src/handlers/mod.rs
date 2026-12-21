@@ -31,6 +31,7 @@ pub struct AppState {
     pub steers: Arc<SteerRegistry>,
     pub questions: Arc<QuestionRegistry>,
     pub hosts: Arc<HostRegistry>,
+    pub sequencer: Arc<crate::sequencer::EventSequencer>,
 }
 
 pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
@@ -44,6 +45,7 @@ pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
             send_ok(&tx, req.id, &status);
         }
         "request/cancel" => handle_cancel(req, tx, &state.cancellations),
+        "agent/activeRequests" => agent::handle_active_requests(req, tx, &state.cancellations),
         "agent/approve" => handle_approve(req, tx, &state.approvals),
         "agent/diagnostics" => handle_diagnostics(req, tx, &state.diagnostics),
         "agent/commandResult" => host::handle_command_result(req, tx, &state.hosts),
@@ -56,11 +58,13 @@ pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
         "memory/extract" => extra::handle_memory_extract(req, tx, Arc::clone(&state.llm)).await,
         "edit/apply" => extra::handle_apply(req, tx),
         "index/build" => index::handle_build(req, tx).await,
+        "index/status" => index::handle_status(req, tx).await,
         "index/search" => index::handle_search(req, tx).await,
         "checkpoint/list" => agent::handle_checkpoint_list(req, tx),
         "checkpoint/restore" => agent::handle_checkpoint_restore(req, tx),
         "checkpoint/original" => agent::handle_checkpoint_original(req, tx),
         "mcp/status" => agent::handle_mcp_status(req, tx).await,
+        "context/report" => agent::handle_context_report(req, tx).await,
         "jobs/list" => host::handle_jobs_list(req, tx).await,
         "jobs/kill" => host::handle_jobs_kill(req, tx).await,
         "jobs/stdin" => host::handle_jobs_stdin(req, tx).await,
@@ -70,6 +74,7 @@ pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
                 tx,
                 Arc::clone(&state.agent),
                 Arc::clone(&state.cancellations),
+                Arc::clone(&state.sequencer),
             )
             .await;
         }
@@ -127,8 +132,12 @@ fn handle_approve(req: RpcRequest, tx: Outbox, approvals: &ApprovalRegistry) {
         }
     };
 
-    let resolved =
-        approvals.resolve_with_reason(&params.approval_id, params.approved, params.reason);
+    let resolved = approvals.resolve_with_reason(
+        &params.approval_id,
+        params.approved,
+        params.reason,
+        params.managed_retry.unwrap_or(false),
+    );
     send_ok(
         &tx,
         req.id,

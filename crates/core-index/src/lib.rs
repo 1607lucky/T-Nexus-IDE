@@ -98,6 +98,30 @@ impl CodebaseIndex {
         Ok(stats)
     }
 
+    /// Reads the persisted index manifest for `workspace_root` without building.
+    /// Returns `None` if the workspace has never been indexed.
+    pub fn status(workspace_root: &Path) -> Option<IndexStats> {
+        let root = workspace_root.canonicalize().ok()?;
+        let manifest_file = Self::manifest_path(&root);
+        if !manifest_file.is_file() {
+            return None;
+        }
+        let manifest = IndexManifest::load(&manifest_file);
+        if manifest.files.is_empty() {
+            return None;
+        }
+        let total_files = manifest.files.len();
+        let total_chunks = manifest.total_chunks();
+        Some(IndexStats {
+            workspace_root: root.to_string_lossy().to_string(),
+            total_files,
+            indexed_files: total_files,
+            skipped_files: 0,
+            total_chunks,
+            elapsed_ms: 0,
+        })
+    }
+
     /// Searches indexed code chunks using Tantivy BM25 across file path, symbol name, and content.
     pub fn search(workspace_root: &Path, query_str: &str, top_k: usize) -> Result<Vec<SearchHit>> {
         if query_str.trim().is_empty() || top_k == 0 {

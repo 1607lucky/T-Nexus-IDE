@@ -4,6 +4,22 @@ use tnexus_protocol::{IndexBuildParams, IndexSearchParams, IndexSearchResult, Rp
 
 use crate::rpc::{send_err, send_ok, Outbox};
 
+pub async fn handle_status(req: RpcRequest, tx: Outbox) {
+    let params: IndexBuildParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+    let root = PathBuf::from(params.workspace_root);
+    match tokio::task::spawn_blocking(move || CodebaseIndex::status(&root)).await {
+        Ok(Some(stats)) => send_ok(&tx, req.id, &stats),
+        Ok(None) => send_ok(&tx, req.id, &serde_json::json!({ "indexed": false })),
+        Err(err) => send_err(&tx, req.id, -32000, format!("Index status panicked: {err}")),
+    }
+}
+
 pub async fn handle_build(req: RpcRequest, tx: Outbox) {
     let params: IndexBuildParams = match serde_json::from_value(req.params) {
         Ok(p) => p,

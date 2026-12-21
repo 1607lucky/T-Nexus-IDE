@@ -220,7 +220,7 @@ fn write_tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "run_command",
-                "description": "Run a shell command in the workspace root (e.g. cargo check, npm test).",
+                "description": "Run a shell command in the workspace root (e.g. cargo check, npm test). For long-running servers/watchers/daemons prefer run_background; simple detached forms (&, nohup, setsid, disown) are auto-promoted to tracked background jobs, while script-internal daemonizing needs approval and is untracked.",
                 "parameters": {
                     "type": "object",
                     "properties": {

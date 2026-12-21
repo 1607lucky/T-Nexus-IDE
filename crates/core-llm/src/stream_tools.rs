@@ -73,9 +73,25 @@ pub struct ToolStreamAccumulator {
     reasoning: String,
     calls: BTreeMap<usize, ToolCall>,
     usage: Option<(u32, u32)>,
+    saw_done: bool,
 }
 
 impl ToolStreamAccumulator {
+    /// Decides whether a stream that ended without `[DONE]` is a failure.
+    /// Partial output means the answer was truncated mid-flight and must be
+    /// reported as an error so the agent loop emits `error` + `done` (the
+    /// historical cause of sessions stuck "streaming"). A fully empty stream
+    /// stays benign: some providers close without `[DONE]` on empty bodies.
+    pub fn premature_eof_error(&self) -> Option<String> {
+        if self.saw_done {
+            return None;
+        }
+        let partial = self.content.chars().count() + self.reasoning.chars().count();
+        (partial > 0).then(|| {
+            format!("LLM stream ended unexpectedly before [DONE] (partial {partial} chars)")
+        })
+    }
+
     pub fn drain_buffer<F>(&mut self, buffer: &mut String, on_delta: &mut F) -> bool
     where
         F: FnMut(StreamDelta),
@@ -90,6 +106,7 @@ impl ToolStreamAccumulator {
 
             let data = line.trim_start_matches("data:").trim();
             if data == "[DONE]" {
+                self.saw_done = true;
                 return true;
             }
 
@@ -210,6 +227,9 @@ where
             },
         };
         let Some(chunk) = next_chunk else {
+            if let Some(message) = acc.premature_eof_error() {
+                anyhow::bail!(message);
+            }
             break;
         };
         let bytes = chunk.context("Error reading LLM tool stream chunk")?;
@@ -258,5 +278,27 @@ mod tests {
             result.tool_calls[0].function.arguments,
             "{\"path\":\"Cargo.toml\"}"
         );
+    }
+
+    #[test]
+    fn premature_eof_with_partial_output_is_an_error() {
+        let mut acc = ToolStreamAccumulator::default();
+        let mut buf = String::from(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"half a thought\"}}]}\n",
+        );
+        assert!(!acc.drain_buffer(&mut buf, &mut |_| {}));
+        let err = acc.premature_eof_error().expect("partial EOF must error");
+        assert!(err.contains("before [DONE]"), "{err}");
+    }
+
+    #[test]
+    fn premature_eof_empty_stream_is_benign_and_done_stream_is_ok() {
+        let acc = ToolStreamAccumulator::default();
+        assert!(acc.premature_eof_error().is_none());
+
+        let mut acc = ToolStreamAccumulator::default();
+        let mut buf = String::from("data: [DONE]\n");
+        assert!(acc.drain_buffer(&mut buf, &mut |_| {}));
+        assert!(acc.premature_eof_error().is_none());
     }
 }

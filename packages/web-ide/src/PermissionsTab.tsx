@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 import { PermissionMode, WebSettings } from './api';
 import { CloseIcon } from './Icons';
+import { SettingsRow } from './SettingsRow';
+import { SettingsSection } from './SettingsSection';
+import { ToggleSwitch } from './ToggleSwitch';
+
+const MODES: { value: PermissionMode; label: string; desc: string }[] = [
+  { value: 'ask', label: 'Ask', desc: '只读命令自动放行，副作用命令需审核' },
+  { value: 'auto', label: 'Auto', desc: '常规命令自动放行，高危命令需审核' },
+  { value: 'always', label: 'Always', desc: '全部自动放行，仅受拒绝清单拦截' },
+];
 
 export const PermissionsTab: React.FC<{
   form: WebSettings;
@@ -29,70 +38,76 @@ export const PermissionsTab: React.FC<{
 
   return (
     <div className="tn-settings-pane">
-      <label className="tn-field">
-        <span className="tn-field-label">权限审批档位</span>
-        <select
-          value={form.permission_mode}
-          onChange={(e) => onPatch({ permission_mode: e.target.value as PermissionMode })}
-        >
-          <option value="ask">Ask（默认：只读安全命令自动放行，副作用命令与删除文件需审核）</option>
-          <option value="auto">Auto（常规命令自动放行，高危破坏性命令仍需审核）</option>
-          <option value="always">Always（全部自动放行，仅受黑名单规则拦截）</option>
-        </select>
-      </label>
+      <SettingsSection title="权限审批">
+        <SettingsRow title="审批档位" description="控制命令与文件写入需要确认的程度" stacked>
+          <div className="tn-segment-cards">
+            {MODES.map((mode) => (
+              <button
+                key={mode.value}
+                type="button"
+                className={`tn-segment-card${form.permission_mode === mode.value ? ' active' : ''}`}
+                onClick={() => onPatch({ permission_mode: mode.value })}
+              >
+                <span className="tn-segment-card-title">{mode.label}</span>
+                <span className="tn-segment-card-desc">{mode.desc}</span>
+              </button>
+            ))}
+          </div>
+        </SettingsRow>
+        <SettingsRow title="允许联网搜索" description="开启后 Agent 可使用 web_search / web_fetch">
+          <ToggleSwitch
+            checked={form.allow_network}
+            label="允许联网搜索"
+            onChange={(next) => onPatch({ allow_network: next })}
+          />
+        </SettingsRow>
+      </SettingsSection>
 
-      <label className="tn-toggle-row">
-        <span className="tn-toggle-meta">
-          <strong>允许联网搜索与网页抓取</strong>
-          <small>开启后 Agent 可使用 web_search / web_fetch 获取最新文档与资料</small>
-        </span>
-        <input
-          type="checkbox"
-          checked={form.allow_network}
-          onChange={(e) => onPatch({ allow_network: e.target.checked })}
-        />
-      </label>
+      <SettingsSection title="允许清单">
+        <SettingsRow title="始终放行的命令" description="这些命令不再询问，直接执行" stacked>
+          <RuleListEditor
+            placeholder="例如：cargo test / npm run / mcp:github"
+            items={form.allow_commands}
+            value={allowInput}
+            onChange={setAllowInput}
+            onAdd={addAllow}
+            onRemove={(item) =>
+              onPatch({ allow_commands: form.allow_commands.filter((x) => x !== item) })
+            }
+          />
+        </SettingsRow>
+      </SettingsSection>
 
-      <RuleListEditor
-        label="始终允许规则（Allow List）"
-        placeholder="例如：cargo test / npm run / mcp:github"
-        items={form.allow_commands}
-        value={allowInput}
-        onChange={setAllowInput}
-        onAdd={addAllow}
-        onRemove={(item) =>
-          onPatch({ allow_commands: form.allow_commands.filter((x) => x !== item) })
-        }
-      />
-
-      <RuleListEditor
-        label="始终拒绝规则（Deny List）"
-        placeholder="例如：rm -rf / git push --force"
-        items={form.deny_commands}
-        value={denyInput}
-        onChange={setDenyInput}
-        onAdd={addDeny}
-        onRemove={(item) =>
-          onPatch({ deny_commands: form.deny_commands.filter((x) => x !== item) })
-        }
-      />
+      <SettingsSection title="拒绝清单">
+        <SettingsRow title="始终拦截的命令" description="优先级最高，命中后不会执行" stacked>
+          <RuleListEditor
+            placeholder="例如：rm -rf / git push --force"
+            items={form.deny_commands}
+            value={denyInput}
+            onChange={setDenyInput}
+            onAdd={addDeny}
+            onRemove={(item) =>
+              onPatch({ deny_commands: form.deny_commands.filter((x) => x !== item) })
+            }
+          />
+        </SettingsRow>
+      </SettingsSection>
     </div>
   );
 };
 
 const RuleListEditor: React.FC<{
-  label: string;
   placeholder: string;
   items: string[];
   value: string;
   onChange: (value: string) => void;
   onAdd: () => void;
   onRemove: (item: string) => void;
-}> = ({ label, placeholder, items, value, onChange, onAdd, onRemove }) => (
-  <div className="tn-field">
-    <span className="tn-field-label">{label}</span>
+}> = ({ placeholder, items, value, onChange, onAdd, onRemove }) => (
+  <div className="tn-rule-editor">
     <div className="tn-input-row">
       <input
+        className="tn-input"
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}

@@ -21,12 +21,6 @@ impl ActiveRequests {
         }
     }
 
-    pub fn clear(&self) {
-        if let Ok(mut set) = self.ids.lock() {
-            set.clear();
-        }
-    }
-
     pub fn snapshot(&self) -> HashSet<String> {
         self.ids.lock().map(|set| set.clone()).unwrap_or_default()
     }

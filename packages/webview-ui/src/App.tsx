@@ -7,6 +7,7 @@ import { ReviewBar } from './components/ReviewBar';
 import { SessionDrawer } from './components/SessionDrawer';
 import { useAutoScroll } from './hooks/useAutoScroll';
 import { useChatActionBridge } from './hooks/useChatActionBridge';
+import { estimateConversationTokens } from './hooks/estimateTokens';
 import { useNexusSession } from './hooks/useNexusSession';
 import { postToHost } from './services/host';
 import { I18nProvider } from './i18n';
@@ -21,11 +22,6 @@ export interface ChatAppProps {
   onStateSnapshot?: (snapshot: ChatStateSnapshot) => void;
 }
 
-function estimateTokens(messages: ChatMessage[]): number {
-  const chars = messages.reduce((sum, m) => sum + m.content.length + (m.reasoning?.length || 0), 0);
-  return Math.ceil(chars / 4);
-}
-
 function usageLabel(messages: ChatMessage[]): string | undefined {
   const last = [...messages].reverse().find((m) => m.usage);
   if (!last?.usage) {
@@ -34,12 +30,18 @@ function usageLabel(messages: ChatMessage[]): string | undefined {
   return `${last.usage.promptTokens}+${last.usage.completionTokens}`;
 }
 
+/** Real prompt size (tokens) from the most recent LLM response, if any. */
+function lastPromptTokens(messages: ChatMessage[]): number | null {
+  const last = [...messages].reverse().find((m) => m.usage);
+  return last?.usage?.promptTokens ?? null;
+}
+
 const MessageList: React.FC<{
   messages: ChatMessage[];
   busy: boolean;
   contentRef: React.RefObject<HTMLDivElement>;
   debugMode: boolean;
-  onApprove: (id: string, approved: boolean) => void;
+  onApprove: (id: string, approved: boolean, reason?: string, managedRetry?: boolean) => void;
   onAnswer: (id: string, answer: string) => void;
   onBuildPlan: (markdown: string) => void;
   onEdit: (id: string, next: string) => void;
@@ -89,7 +91,8 @@ export const App: React.FC<ChatAppProps> = ({
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const handleApprove = useCallback(
-    (id: string, approved: boolean) => sessionRef.current.resolveApproval(id, approved),
+    (id: string, approved: boolean, reason?: string, managedRetry?: boolean) =>
+      sessionRef.current.resolveApproval(id, approved, reason, managedRetry),
     []
   );
   const handleAnswer = useCallback(
@@ -264,11 +267,9 @@ export const App: React.FC<ChatAppProps> = ({
             tabs={session.tabs}
             activeTabId={session.sessionId}
             historyOpen={session.historyOpen}
-            canCompact={!session.busy && session.messages.length >= 4}
             canExport={session.messages.length > 0}
             onSelectTab={session.selectTab}
             onCloseTab={session.closeTab}
-            onCompact={session.compactSession}
             onExport={session.exportMarkdown}
             onNewSession={onRequestNewSession ?? session.startNewSession}
             onToggleHistory={toggleHistory}
@@ -339,7 +340,6 @@ export const App: React.FC<ChatAppProps> = ({
         <ReviewBar
           items={review.items}
           onUndo={session.restoreCheckpoint}
-          onKeep={session.keepCheckpoint}
           onKeepAll={() => review.items.forEach((i) => session.keepCheckpoint(i.checkpointId))}
           onFindIssues={() => postToHost('review/findIssues')}
         />
@@ -361,7 +361,9 @@ export const App: React.FC<ChatAppProps> = ({
           fileSuggestions={session.fileSuggestions}
           slashCommands={session.slashCommands}
           queuedPrompts={session.queuedPrompts}
-          estimatedTokens={estimateTokens(session.messages)}
+          estimatedTokens={estimateConversationTokens(session.messages)}
+          realPromptTokens={lastPromptTokens(session.messages)}
+          contextWindow={session.contextWindow}
           usageLabel={usageLabel(session.messages)}
           customPrompt={session.customPrompt}
           pinnedSkill={session.pinnedSkill}

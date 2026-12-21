@@ -40,6 +40,7 @@ export interface BackgroundJob {
   started_at_ms: number;
   running: boolean;
   exit_code: number | null;
+  pid?: number | null;
   output: string;
 }
 

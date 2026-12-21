@@ -11,9 +11,9 @@
   --text-primary: #eef0f4;
   --text-secondary: #9aa0ad;
   --text-muted: #6c7382;
-  --accent: #5b7cfa;
-  --accent-hover: #6d8bff;
-  --accent-soft: rgba(91, 124, 250, 0.16);
+  --accent: #6f8f3f;
+  --accent-hover: #7fa34a;
+  --accent-soft: rgba(111, 143, 63, 0.18);
   --success: #34d399;
   --success-soft: rgba(52, 211, 153, 0.14);
   --danger: #f87171;
@@ -24,6 +24,11 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+
+  /* Motion curves — strong, intentional easings (never linear/ease-in for UI) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   /* Map into embedded webview-ui --tnexus-ui-* variables */
   --tnexus-ui-editor-background: var(--bg-main);
@@ -83,9 +88,9 @@
   --text-primary: #111827;
   --text-secondary: #4b5563;
   --text-muted: #8b93a1;
-  --accent: #4666e5;
-  --accent-hover: #3b58d0;
-  --accent-soft: rgba(70, 102, 229, 0.12);
+  --accent: #6f8f3f;
+  --accent-hover: #5e7a35;
+  --accent-soft: rgba(111, 143, 63, 0.12);
   --success: #059669;
   --success-soft: rgba(5, 150, 105, 0.12);
   --danger: #dc2626;

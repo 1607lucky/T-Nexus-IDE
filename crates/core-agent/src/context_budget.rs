@@ -1,40 +1,60 @@
+use std::time::Duration;
+
 use tnexus_llm::LlmClient;
 use tnexus_protocol::{ChatMessage, ChatRole, LlmConfig};
 use tokio_util::sync::CancellationToken;
 
-const MAX_HISTORY_CHARS: usize = 96_000;
-const AUTO_COMPACT_CHARS: usize = 80_000;
+use crate::history_budget::HistoryBudget;
+use crate::history_compact::{compact_message, truncate_chars};
+
 const KEEP_RECENT_TURNS: usize = 3;
 const MIN_COMPACT_CHARS: usize = 2_000;
-const SUMMARY_MESSAGE_MAX_CHARS: usize = 4_000;
-const SUMMARY_TOTAL_MAX_CHARS: usize = 60_000;
+const SUMMARY_MESSAGE_MAX_CHARS: usize = 1_500;
+const SUMMARY_TOTAL_MAX_CHARS: usize = 24_000;
 const SUMMARY_MAX_TOKENS: u32 = 1_500;
 const OLD_TOOL_MAX_CHARS: usize = 4_000;
 const OLD_TEXT_MAX_CHARS: usize = 4_000;
 const HARD_OLD_MAX_CHARS: usize = 800;
 const RECENT_TOOL_MAX_CHARS: usize = 16_000;
+/// Hard bound on the summarization LLM call so a hung/slow endpoint cannot
+/// silently block the whole turn before any event is emitted.
+const SUMMARY_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// Auto-compacts history if needed, then prunes remaining oversized old messages to fit budget.
-pub async fn prepare_budgeted_history(
+/// Auto-compacts history if needed, then prunes remaining oversized old
+/// messages to fit budget, tightening the budget with the real prompt size
+/// reported by the previous LLM response in the same run (if any).
+pub async fn prepare_budgeted_history_with_usage<F>(
     llm: &LlmClient,
     config: &LlmConfig,
     history: &mut Vec<ChatMessage>,
+    last_prompt_tokens: Option<u64>,
     cancel: &CancellationToken,
-) -> Vec<ChatMessage> {
-    auto_compact_history(llm, config, history, cancel).await;
-    prune_history_for_budget(history)
+    mut on_phase: F,
+) -> Vec<ChatMessage>
+where
+    F: FnMut(&str),
+{
+    let budget = HistoryBudget::from_window(config.context_window_tokens)
+        .with_last_prompt_usage(last_prompt_tokens);
+    if history_chars(history) > budget.auto_compact_chars && history.len() > 2 {
+        // Tell the UI (and the watchdog) that we are doing silent summary work.
+        on_phase("compacting");
+    }
+    auto_compact_history(llm, config, history, cancel, budget).await;
+    prune_history_for_budget(history, budget)
 }
 
 /// Automatically summarizes older turns using the configured LLM when history grows past
-/// `AUTO_COMPACT_CHARS`, preserving the system prompt and the most recent complete turns.
+/// the auto-compact budget, preserving the system prompt and the most recent complete turns.
 pub async fn auto_compact_history(
     llm: &LlmClient,
     config: &LlmConfig,
     history: &mut Vec<ChatMessage>,
     cancel: &CancellationToken,
+    budget: HistoryBudget,
 ) {
     let total = history_chars(history);
-    if total <= AUTO_COMPACT_CHARS || history.len() <= 2 {
+    if total <= budget.auto_compact_chars || history.len() <= 2 {
         return;
     }
     let cutoff = recent_cutoff(history, KEEP_RECENT_TURNS);
@@ -70,10 +90,13 @@ pub async fn auto_compact_history(
             .map(|n| n.min(SUMMARY_MAX_TOKENS))
             .unwrap_or(SUMMARY_MAX_TOKENS),
     );
-    let Ok(summary) = llm
-        .chat_with_tools_cancellable(&summary_config, &prompt, &[], cancel.clone())
-        .await
+    let Ok(Ok(summary)) = tokio::time::timeout(
+        SUMMARY_TIMEOUT,
+        llm.chat_with_tools_cancellable(&summary_config, &prompt, &[], cancel.clone()),
+    )
+    .await
     else {
+        // Timed out or failed: fall back to local truncation (handled by caller).
         return;
     };
     if summary.content.trim().is_empty() {
@@ -98,8 +121,11 @@ pub async fn auto_compact_history(
 
 /// Compacts older tool outputs and verbose messages when history exceeds the local char budget,
 /// preserving the system prompt, the latest user request, and recent complete tool turns verbatim.
-pub fn prune_history_for_budget(history: &[ChatMessage]) -> Vec<ChatMessage> {
-    if history_chars(history) <= MAX_HISTORY_CHARS || history.len() <= 2 {
+pub fn prune_history_for_budget(
+    history: &[ChatMessage],
+    budget: HistoryBudget,
+) -> Vec<ChatMessage> {
+    if history_chars(history) <= budget.max_chars || history.len() <= 2 {
         return history.to_vec();
     }
     let cutoff = recent_cutoff(history, KEEP_RECENT_TURNS);
@@ -113,8 +139,13 @@ pub fn prune_history_for_budget(history: &[ChatMessage]) -> Vec<ChatMessage> {
         if msg.content.chars().count() > limit {
             *msg = compact_message(msg, limit);
         }
+        // Old images are pure weight once their turn is done: drop them (the
+        // model no longer needs to see an old screenshot to continue coding).
+        if msg.images.is_some() {
+            msg.images = None;
+        }
     }
-    if history_chars(&out) > MAX_HISTORY_CHARS {
+    if history_chars(&out) > budget.max_chars {
         for msg in out.iter_mut().take(cutoff).skip(1) {
             if !matches!(&msg.role, ChatRole::System)
                 && msg.content.chars().count() > HARD_OLD_MAX_CHARS
@@ -123,7 +154,7 @@ pub fn prune_history_for_budget(history: &[ChatMessage]) -> Vec<ChatMessage> {
             }
         }
     }
-    if history_chars(&out) > MAX_HISTORY_CHARS {
+    if history_chars(&out) > budget.max_chars {
         for msg in out.iter_mut().skip(cutoff) {
             if matches!(&msg.role, ChatRole::Tool)
                 && msg.content.chars().count() > RECENT_TOOL_MAX_CHARS
@@ -136,7 +167,10 @@ pub fn prune_history_for_budget(history: &[ChatMessage]) -> Vec<ChatMessage> {
 }
 
 fn history_chars(history: &[ChatMessage]) -> usize {
-    history.iter().map(|m| m.content.len()).sum()
+    history
+        .iter()
+        .map(|m| m.content.len() + m.images.iter().flatten().map(String::len).sum::<usize>())
+        .sum()
 }
 
 /// Index of the first message in the "recent" window: keeps the latest user request,
@@ -205,35 +239,6 @@ fn format_older_for_summary(messages: &[ChatMessage]) -> String {
     truncate_chars(&out, SUMMARY_TOTAL_MAX_CHARS)
 }
 
-fn truncate_chars(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        return text.to_string();
-    }
-    text.chars().take(limit).collect()
-}
-
-fn compact_message(msg: &ChatMessage, limit: usize) -> ChatMessage {
-    let chars: Vec<char> = msg.content.chars().collect();
-    if chars.len() <= limit {
-        return msg.clone();
-    }
-    let head_len = limit * 2 / 3;
-    let tail_len = limit.saturating_sub(head_len);
-    let head: String = chars[..head_len].iter().collect();
-    let tail: String = chars[chars.len() - tail_len..].iter().collect();
-    let omitted = chars.len() - head_len - tail_len;
-    ChatMessage {
-        role: msg.role.clone(),
-        content: format!(
-            "{head}\n... [{omitted} chars compacted by local context manager; use a targeted read/grep if needed] ...\n{tail}"
-        ),
-        tool_call_id: msg.tool_call_id.clone(),
-        tool_calls: msg.tool_calls.clone(),
-        images: msg.images.clone(),
-        reasoning_content: msg.reasoning_content.clone(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,6 +305,26 @@ mod tests {
     }
 
     #[test]
+    fn images_count_toward_history_budget_and_old_images_are_dropped() {
+        let image = "data:image/png;base64,".to_string() + &"i".repeat(50_000);
+        let mut old = msg(ChatRole::User, "old request".to_string());
+        old.images = Some(vec![image.clone()]);
+        let history = vec![
+            msg(ChatRole::System, "sys".to_string()),
+            old,
+            tool_call_assistant("c1"),
+            tool_msg("c1", "out".to_string()),
+        ];
+        assert!(history_chars(&history) > 50_000, "images must be counted");
+
+        let pruned = prune_history_for_budget(&history, HistoryBudget::from_window(Some(8_000)));
+        assert!(
+            pruned[1].images.is_none(),
+            "old images must be dropped by the pruner"
+        );
+    }
+
+    #[test]
     fn prune_leaves_history_untouched_under_budget() {
         let big = "x".repeat(5_000);
         let history = vec![
@@ -308,7 +333,7 @@ mod tests {
             tool_call_assistant("c1"),
             tool_msg("c1", big.clone()),
         ];
-        let pruned = prune_history_for_budget(&history);
+        let pruned = prune_history_for_budget(&history, HistoryBudget::from_window(None));
         assert_eq!(pruned[3].content, big);
     }
 
@@ -325,7 +350,7 @@ mod tests {
         history.extend(tool_turn("small-2", "two".to_string()));
         history.extend(tool_turn("small-3", "three".to_string()));
 
-        let pruned = prune_history_for_budget(&history);
+        let pruned = prune_history_for_budget(&history, HistoryBudget::from_window(None));
         assert!(pruned[3]
             .content
             .contains("chars compacted by local context manager"));

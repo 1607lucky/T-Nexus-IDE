@@ -17,7 +17,15 @@ export type RequestCancelParams = { request_id: string, };
 
 export type RequestCancelResult = { request_id: string, cancelled: boolean, };
 
-export type LlmConfig = { base_url: string, api_key: string, model: string, proxy_url?: string, extra_headers?: { [key in string]?: string }, fallback_model?: string, embedding_model?: string, temperature?: number, max_tokens?: number, max_mode?: boolean, reasoning_effort?: string, };
+export type AgentActiveRequestsResult = { request_ids: Array<string>, };
+
+export type AgentRequestsDroppedPayload = { request_ids: Array<string>, reason: string, };
+
+export type LlmConfig = { base_url: string, api_key: string, model: string, proxy_url?: string, extra_headers?: { [key in string]?: string }, fallback_model?: string, embedding_model?: string, temperature?: number, max_tokens?: number, max_mode?: boolean, reasoning_effort?: string, 
+/**
+ * Model context window (tokens) override; drives history compaction budgets.
+ */
+context_window_tokens?: bigint, };
 
 export type ChatRole = "system" | "user" | "assistant" | "tool";
 
@@ -31,7 +39,12 @@ export type ChatSendParams = { session_id: string, request_id: string, messages:
 
 export type ChatChunkEvent = { session_id: string, request_id: string, delta: string, done: boolean, error?: string, sources?: Array<string>, };
 
-export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, workspace_roots: Array<string>, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, plan_only: boolean, debug_mode: boolean, auto_run: boolean, ask_only: boolean, manual_mode: boolean, custom_prompt?: string, pinned_skill?: string, allow_commands: Array<string>, deny_commands: Array<string>, privacy_mode: boolean, permission_mode?: string, };
+export type AgentRunParams = { session_id: string, request_id: string, workspace_root: string, workspace_roots: Array<string>, messages: Array<ChatMessage>, config: LlmConfig, max_steps: number, plan_only: boolean, debug_mode: boolean, auto_run: boolean, ask_only: boolean, manual_mode: boolean, custom_prompt?: string, pinned_skill?: string, allow_commands: Array<string>, deny_commands: Array<string>, privacy_mode: boolean, permission_mode?: string, 
+/**
+ * Override for the model context window (tokens). Drives the context usage
+ * report and the auto-compact history budget; defaults to 128k.
+ */
+context_window_tokens?: bigint, };
 
 export type AgentSteerParams = { request_id: string, message: string, };
 
@@ -55,7 +68,7 @@ export type LlmProbeResult = { ok: boolean, message: string, };
 
 export type TodoItem = { id: string, content: string, status: string, };
 
-export type AgentApprovalParams = { approval_id: string, approved: boolean, reason?: string, };
+export type AgentApprovalParams = { approval_id: string, approved: boolean, reason?: string, managed_retry?: boolean, };
 
 export type AgentApprovalResult = { approval_id: string, resolved: boolean, };
 
@@ -71,9 +84,13 @@ export type AgentBrowserResultParams = { action_id: string, output: string, };
 
 export type AgentBrowserResult = { action_id: string, resolved: boolean, };
 
-export type AgentEventKind = { "kind": "tool_call", tool_call_id: string, tool_name: string, arguments: string, } | { "kind": "tool_result", tool_call_id: string, tool_name: string, success: boolean, output: string, } | { "kind": "tool_output_delta", tool_call_id: string, delta: string, } | { "kind": "question_required", question_id: string, prompt: string, options: Array<string>, } | { "kind": "todo_updated", items: Array<TodoItem>, } | { "kind": "plan_ready", markdown: string, } | { "kind": "usage", prompt_tokens: number, completion_tokens: number, } | { "kind": "step_limit", max_steps: number, } | { "kind": "checkpoint_created", checkpoint_id: string, summary: string, file_path?: string, } | { "kind": "command_approval_required", approval_id: string, command: string, dangerous: boolean, tool_call_id?: string, cwd?: string, preview?: string, risk_reason?: string, } | { "kind": "diagnostics_requested", diag_id: string, file_path: string, } | { "kind": "command_execute_requested", command_id: string, command: string, cwd: string, timeout_secs: bigint, } | { "kind": "browser_action_requested", action_id: string, action: string, payload: string, } | { "kind": "reasoning_delta", delta: string, } | { "kind": "text_delta", delta: string, } | { "kind": "subagent_status", name: string, detail: string, } | { "kind": "done" } | { "kind": "error", message: string, };
+export type AgentEventKind = { "kind": "tool_call", tool_call_id: string, tool_name: string, arguments: string, } | { "kind": "tool_result", tool_call_id: string, tool_name: string, success: boolean, output: string, } | { "kind": "tool_output_delta", tool_call_id: string, delta: string, } | { "kind": "question_required", question_id: string, prompt: string, options: Array<string>, } | { "kind": "todo_updated", items: Array<TodoItem>, } | { "kind": "plan_ready", markdown: string, } | { "kind": "usage", prompt_tokens: number, completion_tokens: number, } | { "kind": "step_limit", max_steps: number, } | { "kind": "checkpoint_created", checkpoint_id: string, summary: string, file_path?: string, action?: string, insertions?: number, deletions?: number, } | { "kind": "command_approval_required", approval_id: string, command: string, dangerous: boolean, tool_call_id?: string, cwd?: string, preview?: string, risk_reason?: string, suggest_managed?: boolean, } | { "kind": "diagnostics_requested", diag_id: string, file_path: string, } | { "kind": "command_execute_requested", command_id: string, command: string, cwd: string, timeout_secs: bigint, } | { "kind": "browser_action_requested", action_id: string, action: string, payload: string, } | { "kind": "reasoning_delta", delta: string, } | { "kind": "text_delta", delta: string, } | { "kind": "subagent_status", name: string, detail: string, } | { "kind": "status", phase: string, } | { "kind": "done" } | { "kind": "error", message: string, };
 
-export type AgentEvent = { session_id: string, request_id: string, event: AgentEventKind, };
+export type AgentEvent = { session_id: string, request_id: string, 
+/**
+ * Monotonic per-session sequence number for gap detection and resync.
+ */
+seq: number, event: AgentEventKind, };
 
 export type CheckpointListParams = { workspace_root: string, };
 

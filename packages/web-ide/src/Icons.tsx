@@ -154,3 +154,21 @@ export const DownloadIcon: React.FC<IconProps> = (p) => (
     <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
   </Svg>
 );
+
+export const ArrowLeftIcon: React.FC<IconProps> = (p) => (
+  <Svg {...p}>
+    <path d="M19 12H5M12 19l-7-7 7-7" />
+  </Svg>
+);
+
+export const ChevronDownIcon: React.FC<IconProps> = (p) => (
+  <Svg {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </Svg>
+);
+
+export const ChevronRightIcon: React.FC<IconProps> = (p) => (
+  <Svg {...p}>
+    <path d="m9 6 6 6-6 6" />
+  </Svg>
+);

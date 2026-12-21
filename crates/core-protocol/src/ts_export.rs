@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use ts_rs::TS;
 
 use crate::{
-    AcceptedRequestResult, AgentAnswerParams, AgentAnswerResult, AgentApprovalParams,
-    AgentApprovalResult, AgentBrowserResult, AgentBrowserResultParams, AgentCommandResult,
-    AgentCommandResultParams, AgentDiagnosticsParams, AgentDiagnosticsResult, AgentEvent,
-    AgentEventKind, AgentRunParams, AgentSteerParams, AgentSteerResult, ChatChunkEvent,
-    ChatCompactParams, ChatCompactResult, ChatMessage, ChatRole, ChatSendParams,
-    CheckpointListParams, CheckpointOriginalParams, CheckpointOriginalResult,
+    AcceptedRequestResult, AgentActiveRequestsResult, AgentAnswerParams, AgentAnswerResult,
+    AgentApprovalParams, AgentApprovalResult, AgentBrowserResult, AgentBrowserResultParams,
+    AgentCommandResult, AgentCommandResultParams, AgentDiagnosticsParams, AgentDiagnosticsResult,
+    AgentEvent, AgentEventKind, AgentRequestsDroppedPayload, AgentRunParams, AgentSteerParams,
+    AgentSteerResult, ChatChunkEvent, ChatCompactParams, ChatCompactResult, ChatMessage, ChatRole,
+    ChatSendParams, CheckpointListParams, CheckpointOriginalParams, CheckpointOriginalResult,
     CheckpointRestoreParams, CheckpointRestoreResult, CheckpointSummary, CodeChunk,
     EditApplyParams, EditApplyResult, HealthStatus, IndexBuildParams, IndexSearchParams,
     IndexSearchResult, IndexStats, InlineCompletionParams, InlineCompletionResult,
@@ -30,6 +30,8 @@ fn render_all_types() -> String {
         AcceptedRequestResult::decl(),
         RequestCancelParams::decl(),
         RequestCancelResult::decl(),
+        AgentActiveRequestsResult::decl(),
+        AgentRequestsDroppedPayload::decl(),
         LlmConfig::decl(),
         ChatRole::decl(),
         ToolCallFunction::decl(),

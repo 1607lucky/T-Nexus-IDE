@@ -40,6 +40,11 @@ pub struct AgentRunParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub permission_mode: Option<String>,
+    /// Override for the model context window (tokens). Drives the context usage
+    /// report and the auto-compact history budget; defaults to 128k.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub context_window_tokens: Option<u64>,
 }
 
 fn default_max_steps() -> usize {
@@ -95,6 +100,15 @@ pub enum AgentEventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         file_path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        action: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        insertions: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        deletions: Option<u32>,
     },
     CommandApprovalRequired {
         approval_id: String,
@@ -112,6 +126,9 @@ pub enum AgentEventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         risk_reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        suggest_managed: Option<bool>,
     },
     DiagnosticsRequested {
         diag_id: String,
@@ -138,6 +155,11 @@ pub enum AgentEventKind {
         name: String,
         detail: String,
     },
+    /// Non-terminal progress signal (e.g. "compacting", "thinking") so the UI
+    /// can show a phase instead of appearing frozen during silent work.
+    Status {
+        phase: String,
+    },
     Done,
     Error {
         message: String,
@@ -148,6 +170,10 @@ pub enum AgentEventKind {
 pub struct AgentEvent {
     pub session_id: String,
     pub request_id: String,
+    /// Monotonic per-session sequence number for gap detection and resync.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub seq: u64,
     pub event: AgentEventKind,
 }
 
@@ -237,6 +263,9 @@ pub struct AgentApprovalParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub managed_retry: Option<bool>,
 }
 
 /// Result for `agent/approve`
@@ -310,6 +339,16 @@ pub struct CheckpointSummary {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct McpStatusParams {
     pub workspace_root: String,
+}
+
+/// Params for `context/report`
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct ContextReportParams {
+    pub workspace_root: String,
+    /// Model context window (tokens) override used for the usage report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub context_window_tokens: Option<u64>,
 }
 
 /// Live status of a configured MCP server

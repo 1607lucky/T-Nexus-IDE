@@ -3,7 +3,15 @@ import { useT } from '../i18n';
 import { postToHost } from '../services/host';
 import { PendingApproval } from '../types';
 
-type ApproveHandler = (approvalId: string, approved: boolean, reason?: string) => void;
+type ApproveHandler = (
+  approvalId: string,
+  approved: boolean,
+  reason?: string,
+  managedRetry?: boolean
+) => void;
+
+const MANAGED_RETRY_REASON =
+  '用户要求改用托管方式执行：请调用 run_background（或移除 &、nohup、setsid、disown、subprocess.Popen、start_new_session，改为可托管的前台常驻命令）重新发起，不要重复原脱离命令。';
 
 export const ApprovalCards: React.FC<{
   approvals: PendingApproval[];
@@ -47,8 +55,12 @@ export const ApprovalDock: React.FC<{
       }
       if (e.key === 'Enter' || e.key.toLowerCase() === 'y') {
         e.preventDefault();
-        onApprove(current.approvalId, true);
-      } else if (e.key.toLowerCase() === 'a') {
+        if (current.suggestManaged) {
+          onApprove(current.approvalId, false, MANAGED_RETRY_REASON, true);
+        } else {
+          onApprove(current.approvalId, true);
+        }
+      } else if (e.key.toLowerCase() === 'a' && !current.suggestManaged) {
         e.preventDefault();
         postToHost('config/allowCommand', { command: current.command });
         onApprove(current.approvalId, true);
@@ -81,6 +93,7 @@ export const ApprovalDock: React.FC<{
           {current.dangerous && (
             <span className="tnexus-dock-risk">{current.riskReason || t('highRiskCmd')}</span>
           )}
+          {current.suggestManaged && <span className="tnexus-dock-risk">无法纳入任务面板</span>}
         </span>
         {approvals.length > 1 && (
           <span className="tnexus-dock-count">待审核 1 / {approvals.length}</span>
@@ -126,6 +139,33 @@ export const ApprovalDock: React.FC<{
           </button>
           <button type="button" className="tnexus-dock-btn" onClick={() => setRejectOpen(false)}>
             返回
+          </button>
+        </div>
+      ) : current.suggestManaged ? (
+        <div className="tnexus-dock-actions">
+          <button
+            type="button"
+            className="tnexus-dock-btn primary"
+            onClick={() => onApprove(current.approvalId, false, MANAGED_RETRY_REASON, true)}
+          >
+            改用托管执行
+          </button>
+          <button
+            type="button"
+            className="tnexus-dock-btn"
+            onClick={() => onApprove(current.approvalId, true)}
+          >
+            仍要脱离执行
+          </button>
+          <button
+            type="button"
+            className="tnexus-dock-btn danger"
+            onClick={() => onApprove(current.approvalId, false)}
+          >
+            {t('reject')}
+          </button>
+          <button type="button" className="tnexus-dock-btn" onClick={() => setRejectOpen(true)}>
+            附带原因拒绝
           </button>
         </div>
       ) : (

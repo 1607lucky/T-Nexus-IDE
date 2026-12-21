@@ -3,13 +3,43 @@ use std::sync::Arc;
 use tnexus_agent::{mcp::status::probe_workspace_mcp, AgentRunner};
 use tnexus_checkpoint::CheckpointManager;
 use tnexus_protocol::{
-    AcceptedRequestResult, AgentEvent, AgentRunParams, CheckpointListParams,
-    CheckpointOriginalParams, CheckpointOriginalResult, CheckpointRestoreParams,
-    CheckpointRestoreResult, McpStatusParams, McpStatusResult, RpcRequest,
+    AcceptedRequestResult, AgentActiveRequestsResult, AgentEvent, AgentRunParams,
+    CheckpointListParams, CheckpointOriginalParams, CheckpointOriginalResult,
+    CheckpointRestoreParams, CheckpointRestoreResult, ContextReportParams, McpStatusParams,
+    McpStatusResult, RpcRequest,
 };
 
 use crate::cancel::CancellationRegistry;
 use crate::rpc::{send_err, send_notification, send_ok, Outbox};
+
+pub fn handle_active_requests(req: RpcRequest, tx: Outbox, cancellations: &CancellationRegistry) {
+    send_ok(
+        &tx,
+        req.id,
+        &AgentActiveRequestsResult {
+            request_ids: cancellations.active_ids(),
+        },
+    );
+}
+
+pub async fn handle_context_report(req: RpcRequest, tx: Outbox) {
+    let params: ContextReportParams = match serde_json::from_value(req.params) {
+        Ok(p) => p,
+        Err(err) => {
+            send_err(&tx, req.id, -32602, format!("Invalid params: {err}"));
+            return;
+        }
+    };
+    let root = PathBuf::from(params.workspace_root);
+    match tokio::task::spawn_blocking(move || {
+        tnexus_agent::context_report::build_context_report(&root, params.context_window_tokens)
+    })
+    .await
+    {
+        Ok(report) => send_ok(&tx, req.id, &report),
+        Err(err) => send_err(&tx, req.id, -32000, format!("Context report failed: {err}")),
+    }
+}
 
 pub async fn handle_mcp_status(req: RpcRequest, tx: Outbox) {
     let params: McpStatusParams = match serde_json::from_value(req.params) {
@@ -100,6 +130,7 @@ pub async fn handle_run(
     tx: Outbox,
     agent_runner: Arc<AgentRunner>,
     cancellations: Arc<CancellationRegistry>,
+    sequencer: Arc<crate::sequencer::EventSequencer>,
 ) {
     let params: AgentRunParams = match serde_json::from_value(req.params) {
         Ok(p) => p,
@@ -124,17 +155,24 @@ pub async fn handle_run(
     let request_id = params.request_id.clone();
     let tx_ev = tx.clone();
 
+    let clock = crate::watchdog::new_activity_clock();
+    let watchdog = crate::watchdog::Watchdog::start(guard.token(), std::sync::Arc::clone(&clock));
+
     agent_runner
         .run_cancellable(params, guard.token(), move |kind| {
+            crate::watchdog::touch(&clock);
             if matches!(kind, tnexus_protocol::AgentEventKind::Done) {
                 crate::transport::persist_agent_done(&session_id, &request_id);
             }
+            let seq = sequencer.next(&session_id);
             let payload = AgentEvent {
                 session_id: session_id.clone(),
                 request_id: request_id.clone(),
+                seq,
                 event: kind,
             };
             send_notification(&tx_ev, "agent/event", &payload);
         })
         .await;
+    watchdog.finish();
 }

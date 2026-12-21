@@ -1,7 +1,9 @@
 mod cancel;
 mod handlers;
 mod rpc;
+mod sequencer;
 mod transport;
+mod watchdog;
 
 use std::sync::Arc;
 use tracing::info;
@@ -50,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
         steers,
         questions,
         hosts,
+        sequencer: sequencer::EventSequencer::new(),
     });
 
     transport::serve(state).await?;

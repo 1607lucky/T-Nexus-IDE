@@ -119,6 +119,7 @@ export type PermissionMode = 'ask' | 'auto' | 'always';
 export interface WebSettings {
   language: 'zh-CN' | 'en';
   theme: ThemeMode;
+  accent: string;
   model: string;
   models: string[];
   base_url: string;
@@ -132,6 +133,8 @@ export interface WebSettings {
   update_repo: string;
   allow_commands: string[];
   deny_commands: string[];
+  context_window_tokens?: number | null;
+  max_output_tokens?: number | null;
 }
 
 export interface ConnectionTestResult {
@@ -149,6 +152,8 @@ export interface McpServerItem {
   name: string;
   enabled: boolean;
   command: string;
+  args: string[];
+  url: string;
 }
 
 export function getSettings(): Promise<WebSettings> {

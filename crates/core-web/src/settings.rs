@@ -12,6 +12,8 @@ pub struct WebSettings {
     pub language: String,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_accent")]
+    pub accent: String,
     #[serde(default = "default_model")]
     pub model: String,
     #[serde(default = "default_models")]
@@ -38,6 +40,13 @@ pub struct WebSettings {
     pub allow_commands: Vec<String>,
     #[serde(default)]
     pub deny_commands: Vec<String>,
+    /// Model context window in tokens; drives context usage report and
+    /// auto-compaction budgets. None = provider default (128k).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window_tokens: Option<u64>,
+    /// Max output tokens per LLM turn. None = provider default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u32>,
 }
 
 fn default_language() -> String {
@@ -46,6 +55,10 @@ fn default_language() -> String {
 
 fn default_theme() -> String {
     "dark".into()
+}
+
+fn default_accent() -> String {
+    "#6f8f3f".into()
 }
 
 fn default_model() -> String {
@@ -86,6 +99,7 @@ impl Default for WebSettings {
         Self {
             language: default_language(),
             theme: default_theme(),
+            accent: default_accent(),
             model: default_model(),
             models: default_models(),
             base_url: String::new(),
@@ -99,6 +113,8 @@ impl Default for WebSettings {
             update_repo: default_update_repo(),
             allow_commands: Vec::new(),
             deny_commands: Vec::new(),
+            context_window_tokens: None,
+            max_output_tokens: None,
         }
     }
 }
@@ -152,6 +168,7 @@ pub fn save_settings(mut next: WebSettings) -> Result<WebSettings> {
         "system" => "system".into(),
         _ => "dark".into(),
     };
+    next.accent = normalize_accent(&next.accent);
     next.model = next.model.trim().to_string();
     if next.model.is_empty() {
         next.model = default_model();
@@ -204,6 +221,18 @@ pub fn add_allow_command(raw: &str) -> Result<()> {
     Ok(())
 }
 
+fn normalize_accent(raw: &str) -> String {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let valid = trimmed.len() == 7
+        && trimmed.starts_with('#')
+        && trimmed[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if valid {
+        trimmed
+    } else {
+        default_accent()
+    }
+}
+
 fn normalize_allow_rule(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -241,9 +270,10 @@ pub fn llm_config(settings: &WebSettings) -> LlmConfig {
         fallback_model: non_empty(&settings.fallback_model),
         embedding_model: None,
         temperature: None,
-        max_tokens: None,
+        max_tokens: settings.max_output_tokens,
         max_mode: None,
         reasoning_effort: None,
+        context_window_tokens: settings.context_window_tokens,
     }
 }
 

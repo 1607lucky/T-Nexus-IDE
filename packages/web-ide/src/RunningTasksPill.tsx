@@ -6,7 +6,10 @@ import {
   sendBackgroundJobStdin,
 } from './apiExtra';
 
-export const RunningTasksPill: React.FC = () => {
+export const RunningTasksPill: React.FC<{
+  runningSessions?: { id: string; title: string }[];
+  onSelectSession?: (id: string) => void;
+}> = ({ runningSessions = [], onSelectSession }) => {
   const [open, setOpen] = useState(false);
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
@@ -56,8 +59,9 @@ export const RunningTasksPill: React.FC = () => {
   }, [open, fetchJobs]);
 
   const runningJobs = useMemo(() => jobs.filter((j) => j.running), [jobs]);
+  const totalRunning = runningJobs.length + runningSessions.length;
 
-  if (jobs.length === 0) {
+  if (jobs.length === 0 && runningSessions.length === 0) {
     return null;
   }
 
@@ -87,25 +91,47 @@ export const RunningTasksPill: React.FC = () => {
     <div className="tn-tasks-wrap" ref={rootRef}>
       <button
         type="button"
-        className={`tn-tasks-pill${runningJobs.length === 0 ? ' idle' : ''}${open ? ' open' : ''}`}
+        className={`tn-tasks-pill${totalRunning === 0 ? ' idle' : ''}${open ? ' open' : ''}`}
         onClick={() => setOpen((v) => !v)}
-        title="查看后台进程任务"
+        title="查看运行中的任务与后台进程"
       >
-        {runningJobs.length > 0 && <span className="tn-tasks-dot" />}
+        {totalRunning > 0 && <span className="tn-tasks-dot" />}
         <span>
-          {runningJobs.length > 0
-            ? `${runningJobs.length} 个任务运行中`
-            : `后台任务 (${jobs.length})`}
+          {totalRunning > 0 ? `${totalRunning} 个任务运行中` : `后台任务 (${jobs.length})`}
         </span>
       </button>
 
       {open && (
         <div className="tn-tasks-popover tn-tasks-popover-wide" role="dialog" aria-label="后台任务">
           <div className="tn-tasks-pop-head">
-            <span>后台任务（{runningJobs.length} 个运行中）</span>
+            <span>
+              运行中任务（{totalRunning} 个）· 后台进程（{runningJobs.length} 个）
+            </span>
           </div>
 
           <div className="tn-tasks-list">
+            {runningSessions.map((session) => (
+              <button
+                key={session.id}
+                type="button"
+                className="tn-task-row tn-task-session"
+                onClick={() => {
+                  onSelectSession?.(session.id);
+                  setOpen(false);
+                }}
+              >
+                <div className="tn-task-main">
+                  <div className="tn-task-top">
+                    <span className="tn-tasks-dot" />
+                    <strong className="tn-truncate">{session.title || '新对话'}</strong>
+                    <span className="tn-task-time">AI 运行中</span>
+                  </div>
+                  <div className="tn-task-meta">
+                    <span>{session.id}</span>
+                  </div>
+                </div>
+              </button>
+            ))}
             {jobs.map((job) => {
               const expanded = expandedJobId === job.id;
               const secs = Math.max(0, Math.floor((nowMs - job.started_at_ms) / 1000));
@@ -120,12 +146,17 @@ export const RunningTasksPill: React.FC = () => {
                           {job.command}
                         </strong>
                         <span className="tn-task-time">
-                          {job.running ? formatDuration(secs) : `exit ${job.exit_code ?? 0}`}
+                          {job.running
+                            ? formatDuration(secs)
+                            : job.exit_code === -1
+                              ? '已停止'
+                              : `exit ${job.exit_code ?? 0}`}
                         </span>
                       </div>
                       <div className="tn-task-meta">
                         <span className="tn-task-target">{folder}</span>
                         <span>{job.id}</span>
+                        {job.pid ? <span>PID {job.pid}</span> : null}
                       </div>
                     </div>
                     <div className="tn-ext-actions">

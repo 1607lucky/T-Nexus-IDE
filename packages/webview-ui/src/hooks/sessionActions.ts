@@ -1,8 +1,9 @@
 import React from 'react';
 import { postToHost } from '../services/host';
+import { finalizeInterruptedMessage } from './finalizeMessage';
 import { ChatMessage, ContextAttachment, SessionMode, ToolTrace } from '../types';
 import { extractTypedMentions, mentionKind } from '../mentions';
-import { formatSessionMarkdown, markApprovalDecision } from './sessionEvents';
+import { formatSessionMarkdown, markApprovalDecision } from './sessionFormatters';
 
 export interface ActionDeps {
   indexing: boolean;
@@ -37,8 +38,13 @@ export function createSessionActions(d: ActionDeps) {
       }
     },
     restoreCheckpoint: (checkpointId: string) => postToHost('checkpoint/restore', { checkpointId }),
-    resolveApproval: (approvalId: string, approved: boolean, reason?: string) => {
-      postToHost('agent/approve', { approvalId, approved, reason });
+    resolveApproval: (
+      approvalId: string,
+      approved: boolean,
+      reason?: string,
+      managedRetry?: boolean
+    ) => {
+      postToHost('agent/approve', { approvalId, approved, reason, managedRetry });
       d.setMessages((prev) => markApprovalDecision(prev, approvalId, approved));
     },
     cancelActiveRequest: () => {
@@ -48,7 +54,7 @@ export function createSessionActions(d: ActionDeps) {
       d.setBusy(false);
       d.activeReqIdRef.current = null;
       const finishedAt = Date.now();
-      d.setMessages((prev) => prev.map((m) => finalizeInterrupted(m, finishedAt)));
+      d.setMessages((prev) => prev.map((m) => finalizeInterruptedMessage(m, finishedAt)));
     },
     addFileAttachment: (filePath: string) => {
       const kind = resolveAttachmentKind(filePath);
@@ -273,17 +279,6 @@ function resolveAttachmentKind(filePath: string): ContextAttachment['kind'] {
     return 'doc';
   }
   return filePath.startsWith('notepad:') ? 'notepad' : 'file';
-}
-
-function finalizeInterrupted(msg: ChatMessage, finishedAt: number): ChatMessage {
-  const startedAt = msg.startedAt ?? msg.reasoningStartedAt;
-  return {
-    ...msg,
-    streaming: false,
-    finishedAt: msg.finishedAt ?? finishedAt,
-    durationMs: msg.durationMs ?? (startedAt ? Math.max(0, finishedAt - startedAt) : undefined),
-    approvals: msg.approvals?.map((a) => (a.decision ? a : { ...a, decision: 'rejected' })),
-  };
 }
 
 function createAssistantMessage(requestId: string): ChatMessage {

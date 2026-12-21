@@ -21,7 +21,6 @@ interface CommandPaletteProps {
   onOpenEditor: () => void;
   onToggleTheme: () => void;
   onToggleInspector: () => void;
-  onReindex: () => void;
   onSwitchTarget: (target: WorkspaceTarget) => void;
   onSelectSession: (sessionId: string) => void;
 }
@@ -44,7 +43,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (p) => {
       { id: 'act-ed', group: '快捷操作', label: '在本地编辑器中打开当前项目', run: p.onOpenEditor },
       { id: 'act-th', group: '快捷操作', label: '切换深色 / 浅色主题', run: p.onToggleTheme },
       { id: 'act-in', group: '快捷操作', label: '展开 / 收起右侧检查器', run: p.onToggleInspector },
-      { id: 'act-idx', group: '快捷操作', label: '重建代码库索引', run: p.onReindex },
     ];
     const targetEntries: PaletteEntry[] = p.targets.map((t) => ({
       id: `tgt-${t.path}`,

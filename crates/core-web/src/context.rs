@@ -32,7 +32,8 @@ pub fn models_message() -> Value {
             "activeModel": settings.model,
             "models": settings.models,
             "language": settings.language,
-            "permissionMode": settings.permission_mode
+            "permissionMode": settings.permission_mode,
+            "contextWindowTokens": settings.context_window_tokens
         }
     })
 }
@@ -218,7 +219,7 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut Vec<String>) {
 pub fn prepare_unbound_messages(raw: Value) -> Value {
     let mut out = vec![json!({
         "role": "system",
-        "content": "当前会话未绑定任何本地项目或工作空间。你没有本地文件、目录或终端工具权限，也看不到任何本地项目。请直接用自然语言如实告知用户当前未绑定项目（如需访问本地代码请先在页面顶部绑定项目或工作空间），切勿尝试调用工具或输出任何工具调用标签。"
+        "content": "当前会话未绑定任何本地项目或工作空间。你可以正常对话；如果用户要求执行本机操作（例如卸载软件、查看系统信息、执行终端命令），可以调用 run_command 等工具发起请求，系统会弹出授权审批，只有用户批准后才会执行。文件读写/搜索工具仅限空的工作目录 ~/.t-nexus/unbound，不能直接访问用户的本地项目文件；不要虚构已执行的操作，也不要声称自己完全无法执行任何本机操作。"
     })];
     if let Some(items) = raw.as_array() {
         for item in items {

@@ -6,9 +6,7 @@ use tokio_util::sync::CancellationToken;
 use tnexus_llm::LlmClient;
 use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, LlmConfig, ToolCall};
 
-use crate::approval::{
-    gate_mcp_tool, gate_shell_tool, gate_write_tool, ApprovalRegistry, ApprovalRejected,
-};
+use crate::approval::{gate_mcp_tool, gate_write_tool, ApprovalRegistry, ApprovalRejected};
 use crate::diagnostics::DiagnosticsRegistry;
 use crate::hooks::run_hooks;
 use crate::host_bridge::HostRegistry;
@@ -17,7 +15,10 @@ use crate::mcp::McpToolManager;
 use crate::questions::QuestionRegistry;
 use crate::todos::TodoStore;
 use crate::tool_parallel::{blocked_in_readonly, can_parallelize, run_readonly_parallel};
-use crate::tool_support::{count_recent_failures, is_network_tool, parse_tool_args};
+use crate::tool_support::{
+    count_recent_failures, handle_shell_detached, is_network_tool, parse_tool_args,
+    truncate_streamed_output,
+};
 use crate::tools::execute_tool;
 use crate::tools::subagent::run_research_subagent;
 use crate::tools::system::search_codebase_semantic;
@@ -113,7 +114,11 @@ where
         gate_write_tool(ctx, tool_call_id, tool_name, parsed_args, emit).await?;
     }
     if tool_name == "run_command" || tool_name == "run_background" {
-        gate_shell_tool(ctx, tool_call_id, parsed_args, emit).await?;
+        if let Some(out) =
+            handle_shell_detached(ctx, tool_call_id, tool_name, parsed_args, emit).await?
+        {
+            return Ok(out);
+        }
     }
     if let Some(out) =
         dispatch_builtin_tool(ctx, tool_call_id, tool_name, parsed_args, emit).await?
@@ -317,14 +322,18 @@ where
     if ctx.cancel.is_cancelled() {
         return false;
     }
-    let (rejected, success, mut output) = match exec_result {
-        Ok(out) => (false, true, out),
+    let (rejected, managed_retry, success, mut output) = match exec_result {
+        Ok(out) => (false, false, true, out),
         Err(err) => {
-            let rejected = err.downcast_ref::<ApprovalRejected>().is_some();
-            (rejected, false, format!("Tool error: {err:#}"))
+            let approval = err.downcast_ref::<ApprovalRejected>();
+            let managed = approval.is_some_and(|a| a.managed_retry);
+            let rejected = approval.is_some_and(|a| !a.managed_retry);
+            (rejected, managed, false, format!("Tool error: {err:#}"))
         }
     };
-    if rejected {
+    if managed_retry {
+        output.push_str("\n\n[Hint] The user requires this operation to run as a managed background job. Retry it with `run_background`, or rewrite it as a manageable foreground command (remove `&`, `nohup`, `setsid`, `disown`, `subprocess.Popen`, `start_new_session`).");
+    } else if rejected {
         output.push_str("\n\n[Hint] The user rejected this operation. Stop calling tools in this turn, finish with a concise text reply, and wait for the user's next instruction.");
     }
     if !success && count_recent_failures(history, &tool_name) >= 2 {
@@ -341,7 +350,8 @@ where
     loop_guard.annotate(&tool_name, &raw_args, success, repeats, &mut output);
     crate::hooks::run_hooks(&ctx.workspace_roots[0], "post_tool", &tool_name, ctx.cancel).await;
     if matches!(tool_name.as_str(), "run_background" | "await_job") {
-        for chunk in output.as_bytes().chunks(800) {
+        let streamed = truncate_streamed_output(&output);
+        for chunk in streamed.as_bytes().chunks(800) {
             emit(AgentEventKind::ToolOutputDelta {
                 tool_call_id: tc.id.clone(),
                 delta: String::from_utf8_lossy(chunk).to_string(),
@@ -352,7 +362,7 @@ where
         tool_call_id: tc.id.clone(),
         tool_name,
         success,
-        output: output.clone(),
+        output: truncate_streamed_output(&output),
     });
     history.push(ChatMessage {
         role: ChatRole::Tool,

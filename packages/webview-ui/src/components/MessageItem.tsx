@@ -11,7 +11,12 @@ interface MessageItemProps {
   message: ChatMessage;
   busy: boolean;
   debugMode?: boolean;
-  onApprove: (approvalId: string, approved: boolean) => void;
+  onApprove: (
+    approvalId: string,
+    approved: boolean,
+    reason?: string,
+    managedRetry?: boolean
+  ) => void;
   onEdit: (messageId: string, nextContent: string) => void;
   onRetry: (messageId: string) => void;
   onFork: (messageId: string) => void;

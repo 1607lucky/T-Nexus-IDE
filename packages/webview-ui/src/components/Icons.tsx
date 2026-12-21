@@ -124,6 +124,32 @@ export const CopyIcon: React.FC<IconProps> = ({ size }) => (
   </Svg>
 );
 
+export const UndoIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <path d="M3 6.5h6.5a3.5 3.5 0 010 7H6" />
+    <path d="M5.5 3.5L2.5 6.5l3 3" />
+  </Svg>
+);
+
+export const FileIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <path d="M4 2.5h4.5L12 6v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1v-10a1 1 0 011-1z" />
+    <path d="M8.5 2.5V6H12" />
+  </Svg>
+);
+
+export const ChevronRightIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <path d="M6 3.5L10.5 8 6 12.5" />
+  </Svg>
+);
+
+export const ChevronDownIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <path d="M3.5 6L8 10.5 12.5 6" />
+  </Svg>
+);
+
 export const ContextRing: React.FC<{ pct: number; title: string }> = ({ pct, title }) => {
   const clamped = Math.max(0, Math.min(100, pct));
   const radius = 6;

@@ -2623,6 +2623,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tantivy",
+ "tempfile",
  "tnexus-protocol",
  "tracing",
 ]

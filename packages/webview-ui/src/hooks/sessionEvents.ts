@@ -1,8 +1,9 @@
 import React from 'react';
-import type { AgentEvent, ChatChunkEvent, IndexStats } from '@t-nexus/shared-protocol';
+import type { AgentEvent, ChatChunkEvent } from '@t-nexus/shared-protocol';
 import { UiLanguage } from '../i18n';
 import {
   ChatMessage,
+  ContextReport,
   ContextAttachment,
   OpenChatTab,
   SavedSession,
@@ -12,11 +13,18 @@ import {
   SlashCommandItem,
 } from '../types';
 import { applyAgentEvent } from './messageTimeline';
+import { finalizeAllInterrupted, finalizeInterruptedMessage } from './finalizeMessage';
+import {
+  buildCompactedMessages,
+  formatIndexStatus,
+  markCheckpointRestored,
+} from './sessionFormatters';
 
 export interface RouterSetters {
   activeReqIdRef: React.MutableRefObject<string | null>;
   setIndexing: React.Dispatch<React.SetStateAction<boolean>>;
   setIndexLabel: React.Dispatch<React.SetStateAction<string>>;
+  setContextReport?: React.Dispatch<React.SetStateAction<ContextReport | null>>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   setBusy: React.Dispatch<React.SetStateAction<boolean>>;
   setAttachments: React.Dispatch<React.SetStateAction<ContextAttachment[]>>;
@@ -29,10 +37,18 @@ export interface RouterSetters {
   setModels: React.Dispatch<React.SetStateAction<string[]>>;
   setLanguage: React.Dispatch<React.SetStateAction<UiLanguage>>;
   setSlashCommands: React.Dispatch<React.SetStateAction<SlashCommandItem[]>>;
+  /** Configured model context window (tokens), null = default 128k. */
+  setContextWindow?: React.Dispatch<React.SetStateAction<number | null>>;
   setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>;
   setTarget: React.Dispatch<React.SetStateAction<SessionTarget | undefined>>;
   setAutoRun?: React.Dispatch<React.SetStateAction<boolean>>;
   setPermissionMode?: React.Dispatch<React.SetStateAction<'ask' | 'auto' | 'always'>>;
+  /** Last seen agent-event seq per session for gap detection. */
+  lastSeqRef?: React.MutableRefObject<Record<string, number>>;
+  /** Re-pull the authoritative session snapshot after a detected gap. */
+  requestResync?: () => void;
+  /** Finalize a streaming request that the daemon reports as no longer active. */
+  reconcileActive?: (requestId: string, active: boolean) => void;
 }
 
 type MessageHandler = (payload: Record<string, unknown>, s: RouterSetters) => void;
@@ -40,7 +56,16 @@ type MessageHandler = (payload: Record<string, unknown>, s: RouterSetters) => vo
 const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
   'index/status': (p, s) => {
     s.setIndexing(false);
+    // Transient query failures (daemon restarting, connection blip) must not
+    // downgrade the pill to 未索引: keep the previous label until a fresh
+    // successful status arrives.
+    if (p?.error) {
+      return;
+    }
     s.setIndexLabel(formatIndexStatus(p));
+  },
+  'context/reportResult': (p, s) => {
+    s.setContextReport?.(p as unknown as ContextReport);
   },
   'checkpoint/restored': (p, s) => {
     s.setMessages((prev) => markCheckpointRestored(prev, p.checkpointId as string));
@@ -49,7 +74,50 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     applyChatChunk(p as never, s.activeReqIdRef, s.setMessages, s.setBusy, s.setTabs);
   },
   'agent/event': (p, s) => {
-    applyAgentPayload(p as never, s.activeReqIdRef, s.setMessages, s.setBusy, s.setTabs);
+    const ev = p as unknown as AgentEvent;
+    if (hasSeqGap(ev, s)) {
+      s.requestResync?.();
+    }
+    applyAgentPayload(ev, s.activeReqIdRef, s.setMessages, s.setBusy, s.setTabs);
+  },
+  'ui/resyncRequired': (_p, s) => {
+    s.requestResync?.();
+  },
+  'agent/requestsDropped': (p, s) => {
+    // Host reconciled after a daemon reconnect: these requests died without
+    // their terminal events reaching us. The synthesized `agent/event`
+    // (error+done) frames usually handle finalization; this handler is the
+    // safety net for requests that match no known tab message (e.g. before a
+    // tabs/load rehydrate). Never leave a tab stuck busy.
+    const ids = new Set((p.request_ids as string[]) || []);
+    if (ids.size === 0) {
+      return;
+    }
+    const finishedAt = Date.now();
+    if (s.activeReqIdRef.current && ids.has(s.activeReqIdRef.current)) {
+      s.activeReqIdRef.current = null;
+      s.setBusy(false);
+      s.setMessages((prev) => prev.map((m) => finalizeInterruptedMessage(m, finishedAt)));
+    }
+    s.setTabs((prev) =>
+      prev.map((tab) => {
+        const hit =
+          (tab.activeRequestId && ids.has(tab.activeRequestId)) ||
+          tab.messages.some((m) => m.streaming && ids.has(m.id));
+        if (!hit) {
+          return tab;
+        }
+        return {
+          ...tab,
+          busy: false,
+          activeRequestId: null,
+          messages: tab.messages.map((m) => finalizeInterruptedMessage(m, finishedAt)),
+        };
+      })
+    );
+  },
+  'session/isActiveResult': (p, s) => {
+    s.reconcileActive?.(String(p.requestId || ''), Boolean(p.active));
   },
   'context/addSnippet': (p, s) => {
     s.setAttachments((prev) => [...prev, p as unknown as ContextAttachment]);
@@ -85,30 +153,15 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
   'config/models': (p, s) => {
     s.setActiveModel(String(p.activeModel || 'mock'));
     s.setModels((p.models as string[]) || []);
-    if (p.language === 'zh-CN' || p.language === 'en') {
-      s.setLanguage(p.language);
-    }
-    if (
-      p.permissionMode === 'ask' ||
-      p.permissionMode === 'auto' ||
-      p.permissionMode === 'always'
-    ) {
-      s.setPermissionMode?.(p.permissionMode);
-      s.setAutoRun?.(p.permissionMode !== 'ask');
-    }
+    s.setContextWindow?.(
+      typeof p.contextWindowTokens === 'number' && p.contextWindowTokens > 0
+        ? p.contextWindowTokens
+        : null
+    );
+    applyLanguageAndPermission(p, s);
   },
   'config/language': (p, s) => {
-    if (p.language === 'zh-CN' || p.language === 'en') {
-      s.setLanguage(p.language);
-    }
-    if (
-      p.permissionMode === 'ask' ||
-      p.permissionMode === 'auto' ||
-      p.permissionMode === 'always'
-    ) {
-      s.setPermissionMode?.(p.permissionMode);
-      s.setAutoRun?.(p.permissionMode !== 'ask');
-    }
+    applyLanguageAndPermission(p, s);
   },
   'chat/compactResult': (p, s) => {
     const summary = String(p.summary || '');
@@ -178,27 +231,13 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     const reqId = s.activeReqIdRef.current;
     s.activeReqIdRef.current = null;
     const finishedAt = Date.now();
-    const stopMsg = (m: ChatMessage): ChatMessage => {
-      const interrupted = Boolean(m.streaming || m.id === reqId);
-      const startedAt = m.startedAt ?? m.reasoningStartedAt;
-      return {
-        ...m,
-        streaming: false,
-        finishedAt: interrupted ? (m.finishedAt ?? finishedAt) : m.finishedAt,
-        durationMs: interrupted
-          ? (m.durationMs ?? (startedAt ? Math.max(0, finishedAt - startedAt) : undefined))
-          : m.durationMs,
-        error: interrupted ? m.error || '服务已重启，该轮对话已中断，可点击重试。' : m.error,
-        approvals: m.approvals?.map((a) => (a.decision ? a : { ...a, decision: 'rejected' })),
-      };
-    };
-    s.setMessages((prev) => prev.map(stopMsg));
+    s.setMessages((prev) => finalizeAllInterrupted(prev, reqId, finishedAt));
     s.setTabs((prev) =>
       prev.map((tab) => ({
         ...tab,
         busy: false,
         activeRequestId: null,
-        messages: tab.messages.map(stopMsg),
+        messages: finalizeAllInterrupted(tab.messages, reqId, finishedAt),
       }))
     );
   },
@@ -232,66 +271,69 @@ export function routeHostMessage(
   }
 }
 
-export type IndexStatusPayload = Partial<IndexStats> & { error?: string };
-
-export function formatIndexStatus(payload: IndexStatusPayload): string {
-  if (payload?.error) {
-    return `Index error: ${payload.error}`;
+function applyLanguageAndPermission(p: Record<string, unknown>, s: RouterSetters): void {
+  if (p.language === 'zh-CN' || p.language === 'en') {
+    s.setLanguage(p.language);
   }
-  return `${payload.total_files} files · ${payload.total_chunks} chunks (${payload.elapsed_ms}ms)`;
-}
-
-export function formatSessionMarkdown(messages: ChatMessage[]): string {
-  return messages
-    .map((m) => {
-      const heading = m.role === 'user' ? '## User' : '## T-Nexus IDE';
-      const body = m.content.trim() || (m.error ? `Error: ${m.error}` : '');
-      return `${heading}\n\n${body}`;
-    })
-    .join('\n\n---\n\n');
-}
-
-export function buildCompactedMessages(
-  messages: ChatMessage[],
-  modelSummary?: string
-): ChatMessage[] {
-  if (messages.length < 4) {
-    return messages;
+  if (p.permissionMode === 'ask' || p.permissionMode === 'auto' || p.permissionMode === 'always') {
+    s.setPermissionMode?.(p.permissionMode);
+    s.setAutoRun?.(p.permissionMode !== 'ask');
   }
-  const older = messages.slice(0, -2);
-  const recent = messages.slice(-2);
-  const summary: ChatMessage = {
-    id: `compact-${Date.now()}`,
-    role: 'assistant',
-    content:
-      modelSummary ||
-      `**Compacted earlier context (${older.length} messages):**\n${older
-        .filter((m) => m.content.trim().length > 0)
-        .map((m) => `- **${m.role}**: ${m.content.replace(/\s+/g, ' ').trim().slice(0, 180)}`)
-        .join('\n')}`,
-  };
-  return [summary, ...recent];
 }
 
-export function markApprovalDecision(
-  messages: ChatMessage[],
-  approvalId: string,
-  approved: boolean
-): ChatMessage[] {
-  const decision = approved ? 'approved' : 'rejected';
-  return messages.map((m) => ({
-    ...m,
-    approvals: m.approvals?.map((a) => (a.approvalId === approvalId ? { ...a, decision } : a)),
-  }));
+function hasSeqGap(ev: AgentEvent, s: RouterSetters): boolean {
+  if (!s.lastSeqRef) {
+    return false;
+  }
+  const sessionId = ev.session_id;
+  if (!sessionId) {
+    return false;
+  }
+  const prev = s.lastSeqRef.current[sessionId] ?? 0;
+  const next = ev.seq ?? 0;
+  if (next > 0 && prev > 0 && next !== prev + 1) {
+    s.lastSeqRef.current[sessionId] = next;
+    return true;
+  }
+  if (next > 0) {
+    s.lastSeqRef.current[sessionId] = next;
+  }
+  return false;
 }
 
-export function markCheckpointRestored(messages: ChatMessage[], restoredId: string): ChatMessage[] {
-  return messages.map((m) => ({
-    ...m,
-    checkpoints: m.checkpoints?.map((cp) =>
-      cp.checkpointId === restoredId ? { ...cp, restored: true } : cp
-    ),
-  }));
+export function applyAgentPayload(
+  payload: AgentEvent,
+  activeReqIdRef: React.MutableRefObject<string | null>,
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
+  setBusy: React.Dispatch<React.SetStateAction<boolean>>,
+  setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>
+): void {
+  const isDone = payload.event.kind === 'done';
+  if (payload.request_id === activeReqIdRef.current) {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m))
+    );
+    if (isDone) {
+      setBusy(false);
+      activeReqIdRef.current = null;
+    }
+    return;
+  }
+  setTabs((prev) =>
+    prev.map((tab) =>
+      tab.activeRequestId === payload.request_id
+        ? {
+            ...tab,
+            messages: tab.messages.map((m) =>
+              m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m
+            ),
+            busy: !isDone,
+            unread: isDone ? true : tab.unread,
+            activeRequestId: isDone ? null : tab.activeRequestId,
+          }
+        : tab
+    )
+  );
 }
 
 function applyChatChunkToList(messages: ChatMessage[], payload: ChatChunkEvent): ChatMessage[] {
@@ -341,41 +383,6 @@ export function applyChatChunk(
             messages: applyChatChunkToList(tab.messages, payload),
             busy: !payload.done,
             activeRequestId: payload.done ? null : tab.activeRequestId,
-          }
-        : tab
-    )
-  );
-}
-
-export function applyAgentPayload(
-  payload: AgentEvent,
-  activeReqIdRef: React.MutableRefObject<string | null>,
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
-  setBusy: React.Dispatch<React.SetStateAction<boolean>>,
-  setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>
-): void {
-  const isDone = payload.event.kind === 'done';
-  if (payload.request_id === activeReqIdRef.current) {
-    setMessages((prev) =>
-      prev.map((m) => (m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m))
-    );
-    if (isDone) {
-      setBusy(false);
-      activeReqIdRef.current = null;
-    }
-    return;
-  }
-  setTabs((prev) =>
-    prev.map((tab) =>
-      tab.activeRequestId === payload.request_id
-        ? {
-            ...tab,
-            messages: tab.messages.map((m) =>
-              m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m
-            ),
-            busy: !isDone,
-            unread: isDone ? true : tab.unread,
-            activeRequestId: isDone ? null : tab.activeRequestId,
           }
         : tab
     )

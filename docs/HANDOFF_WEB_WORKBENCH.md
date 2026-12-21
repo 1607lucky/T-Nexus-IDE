@@ -16,7 +16,7 @@
 3. **关键交互红线（此前踩过的坑，禁止回退）**：
    - **中文输入法（IME）保护**：所有 `<input>` / `<textarea>` 的 `onKeyDown` 必须判断 `e.nativeEvent.isComposing || e.keyCode === 229`（`Composer.tsx` 还包含 `onCompositionStart/End` 时间窗防抖），严禁中文选字回车直接发送消息。
    - **会话列表禁止乱跳**：侧边栏会话按 `pinned` + 稳定 `createdAt` 排序，切换会话或收到回复后**严禁**把第 2 个会话顶到第 1 位。
-   - **未绑定项目严格隔离**：未绑定本地项目/工作空间的会话，**严禁**调用本地工具或访问任何本地路径（后端 `host.rs` 强制降级为纯聊天 `chat/send` 且 `workspace_root: null` + 系统提示词防 `<｜DSML｜...>` 工具标签泄露；前端 `MarkdownBody.tsx` 同时兜底过滤 `<｜DSML｜...>` 残留）。
+   - **未绑定项目隔离**：未绑定本地项目/工作空间的会话使用空工作目录 `~/.t-nexus/unbound`，文件读写/搜索工具不能访问用户项目路径；需要执行本机操作（如终端命令）时必须走工具授权审批，用户批准后才会执行（前端 `MarkdownBody.tsx` 同时兜底过滤 `<｜DSML｜...>` 残留）。
    - **非深色模式视觉一致**：浅色/深色/跟随系统三态无缝切换，`index.html` 内联 `<head>` 主题脚本防止刷新闪屏。
    - **会话框禁止横向滚动**：对话区 `overflow-x: hidden`，底部不能被审阅栏/输入框遮挡；自动跟随滚动仅在用户主动向上滚时脱离，且提供回到底部按钮。
    - **服务重启状态复位**：`tnexus-web` 启动时调用 `sessions::reset_inflight_tabs()` 清理残留的 `busy`/`streaming`/未决审批状态。

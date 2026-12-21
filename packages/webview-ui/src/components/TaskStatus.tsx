@@ -30,7 +30,8 @@ export const TaskStatus: React.FC<{ message: ChatMessage }> = ({ message }) => {
   }
 
   const phase = resolvePhase(message);
-  const phaseLabel = t(PHASE_KEYS[phase]);
+  const phaseLabel =
+    phase === 'waiting' && message.phase === 'compacting' ? '压缩上下文中' : t(PHASE_KEYS[phase]);
   const elapsed = formatDuration(startedAt ? Math.max(0, now - startedAt) : undefined);
   const stale =
     phase !== 'approval' &&

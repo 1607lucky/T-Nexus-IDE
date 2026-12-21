@@ -36,7 +36,8 @@ Guidelines:
 9. Use `todo_write` for multi-step work and `ask_question` when a decision belongs to the user.
 10. Use `web_search` / `web_fetch` when up-to-date external docs or error references are needed.
 11. Use `browser_navigate`, `browser_snapshot`, `browser_click`, and `browser_type` to inspect and operate the IDE browser.
-12. Be concise and summarize what you changed.";
+12. Prefer `run_background` when starting/restarting a server, web app, watcher, or daemon. Simple detached `run_command` forms (`&`, nohup, setsid, disown) are auto-promoted into tracked background jobs; script-internal daemonizing (`subprocess.Popen`, `start_new_session`, `os.fork`) requires user approval and runs untracked.
+13. Be concise and summarize what you changed.";
 
 pub const MANUAL_MODE_NOTE: &str =
     "\n\nManual Mode is on: every file write, command, and MCP tool requires user approval.";

@@ -12,6 +12,7 @@ use crate::stream_tools::StreamDelta;
 struct AnthropicStreamState {
     content: String,
     tools: BTreeMap<usize, (String, String, String)>,
+    saw_stop: bool,
 }
 
 pub async fn consume_anthropic_sse<F>(
@@ -38,6 +39,12 @@ where
             },
         };
         let Some(chunk_res) = next_chunk else {
+            // Premature EOF without `message_stop`: partial output would be
+            // silently accepted otherwise, leaving the agent mid-thought with
+            // no terminal event. Fail so `error` + `done` reach the UI.
+            if !state.saw_stop && (!state.content.is_empty() || !state.tools.is_empty()) {
+                anyhow::bail!("Anthropic stream ended unexpectedly before message_stop");
+            }
             break;
         };
         let chunk = chunk_res.context("Error reading Anthropic SSE stream")?;
@@ -116,6 +123,8 @@ fn apply_sse_json<F: FnMut(StreamDelta)>(
             }
             _ => {}
         }
+    } else if ev_type == "message_stop" {
+        state.saw_stop = true;
     }
 }
 

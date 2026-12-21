@@ -156,6 +156,27 @@ describe('applyAgentEvent tool result pairing', () => {
     expect(msg.durationMs).toBeGreaterThanOrEqual(1500);
   });
 
+  it('records file change checkpoints with stats as timeline blocks', () => {
+    let msg = emptyMessage();
+    msg = applyAgentEvent(msg, {
+      kind: 'checkpoint_created',
+      checkpoint_id: 'cp-1',
+      summary: 'Edit src/app.ts',
+      file_path: 'src/app.ts',
+      action: 'modify',
+      insertions: 12,
+      deletions: 3,
+    } as AgentEventKind);
+    expect(msg.checkpoints?.[0]).toMatchObject({
+      checkpointId: 'cp-1',
+      filePath: 'src/app.ts',
+      action: 'modify',
+      insertions: 12,
+      deletions: 3,
+    });
+    expect(msg.blocks?.some((b) => b.kind === 'checkpoint')).toBe(true);
+  });
+
   it('keeps parallel subagent blocks separate while updating the matching worker', () => {
     let msg = emptyMessage();
     msg = applyAgentEvent(msg, {

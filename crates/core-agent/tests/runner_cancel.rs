@@ -36,6 +36,7 @@ async fn pre_cancelled_token_emits_error_and_done() {
             max_tokens: None,
             max_mode: None,
             reasoning_effort: None,
+            context_window_tokens: None,
         },
         max_steps: 4,
         plan_only: false,
@@ -49,6 +50,7 @@ async fn pre_cancelled_token_emits_error_and_done() {
         deny_commands: Vec::new(),
         privacy_mode: false,
         permission_mode: None,
+        context_window_tokens: None,
     };
     let mut events = Vec::new();
     runner

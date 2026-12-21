@@ -71,6 +71,24 @@ To prevent monolithic "god files", ad-hoc AI coding, and architectural drift:
 
 ---
 
+## 3.1 UI & Motion (Design Engineering Rules)
+
+All UI work in `packages/web-ide/` and `packages/webview-ui/` follows [emilkowalski/skills](https://github.com/emilkowalski/skills) (`emil-design-eng`, `review-animations`, `animate`). When building or reviewing any component interaction, load the skill first and apply its review checklist. Non-negotiable rules:
+
+- **Motion budget by frequency**: keyboard-initiated actions (command palette, shortcuts, tab switching) get **no animation**. Hover/list states: minimal. Modals, drawers, toasts only: standard animation.
+- **Easing**: always `var(--ease-out)` for entering/leaving, `var(--ease-in-out)` for on-screen movement, `var(--ease-drawer)` for drawers. **Never `ease-in`, never `linear` for UI** (constant-motion indicators excepted). Curves live in `packages/web-ide/src/tokens.css`.
+- **Duration**: UI interactions **≤ 300ms** (buttons 100–160ms, popovers/tooltips 125–200ms). Only modals/drawers/sheets/toasts may exceed it (≤ 500ms).
+- **Properties**: `transition: all` is forbidden — name the exact properties. Only animate `transform` / `opacity` (GPU-composited); never animate `width` / `height` / `padding` / `margin`.
+- **Enter/exit**: never start from `scale(0)`; use `scale(0.95)` + `opacity: 0`. Exits are faster than entrances.
+- **Press feedback**: every pressable element needs `:active { transform: scale(0.97) }` (0.95–0.98).
+- **Popovers**: `transform-origin` must follow the trigger; modals stay centered.
+- **Interruptibility**: use CSS transitions (not keyframes) for rapidly-triggered UI (toasts, toggles, tabs).
+- **Hover on touch**: gate hover-only effects behind `@media (hover: hover) and (pointer: fine)`.
+- **Accessibility**: respect `prefers-reduced-motion` — drop movement, keep opacity/color fades.
+- **Review format**: UI review findings are reported as a single markdown table with `Before | After | Why` columns, one row per issue.
+
+---
+
 ## 4. Mandatory Pre-Completion Verification
 
 Before claiming a task is done or opening a PR, **every developer and agent MUST run**:

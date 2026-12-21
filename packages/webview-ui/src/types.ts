@@ -16,12 +16,16 @@ export type TimelineBlock =
   | { kind: 'subagent'; name: string; detail: string }
   | { kind: 'question'; questionId: string }
   | { kind: 'todos' }
-  | { kind: 'plan' };
+  | { kind: 'plan' }
+  | { kind: 'checkpoint'; checkpointId: string };
 
 export interface CheckpointBadge {
   checkpointId: string;
   summary: string;
   filePath?: string;
+  action?: string;
+  insertions?: number;
+  deletions?: number;
   restored?: boolean;
   kept?: boolean;
 }
@@ -61,6 +65,7 @@ export interface PendingApproval {
   cwd?: string;
   preview?: string;
   riskReason?: string;
+  suggestManaged?: boolean;
   decision?: 'approved' | 'rejected';
   output?: string;
 }
@@ -89,6 +94,8 @@ export interface ChatMessage {
   finishedAt?: number;
   durationMs?: number;
   lastActivityAt?: number;
+  /** Current non-terminal phase (e.g. "compacting") while streaming. */
+  phase?: string;
   streaming?: boolean;
   error?: string;
   tools?: ToolTrace[];
@@ -157,6 +164,17 @@ export interface OpenChatTab {
   activeRequestId?: string | null;
   unread?: boolean;
   target?: SessionTarget;
+}
+
+export interface ContextCategory {
+  label: string;
+  tokens: number;
+}
+
+export interface ContextReport {
+  max_tokens: number;
+  used_tokens: number;
+  categories: ContextCategory[];
 }
 
 export interface ChatStateSnapshot {

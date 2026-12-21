@@ -10,7 +10,7 @@ use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, LlmConfig};
 use crate::tools::{explore, fs, read_only_tool_definitions, system};
 
 const MAX_SUBAGENT_STEPS: usize = 20;
-const SUBAGENT_PROMPT: &str = "\
+pub const SUBAGENT_PROMPT: &str = "\
 You are a Worker Subagent spawned by T-Nexus IDE's main Agent.
 Work only on the delegated task and keep your context focused.
 Use dedicated search/list/grep/read tools; prefer parallel read-only calls when useful.
@@ -271,4 +271,12 @@ where
         }
         other => Err(anyhow::anyhow!("Tool `{other}` not allowed in subagent")),
     }
+}
+
+pub fn subagent_prompt() -> &'static str {
+    SUBAGENT_PROMPT
+}
+
+pub fn subagent_tool_definitions() -> Vec<Value> {
+    subagent_tools("edit")
 }

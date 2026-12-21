@@ -110,3 +110,18 @@ pub struct RequestCancelResult {
     pub request_id: String,
     pub cancelled: bool,
 }
+
+/// Result for `agent/activeRequests`: request ids still registered as cancellable.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentActiveRequestsResult {
+    pub request_ids: Vec<String>,
+}
+
+/// Payload for the host `agent/requestsDropped` notification: requests that the
+/// host considered active but that vanished from the daemon registry after a
+/// reconnect (their terminal events were lost in transit).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+pub struct AgentRequestsDroppedPayload {
+    pub request_ids: Vec<String>,
+    pub reason: String,
+}

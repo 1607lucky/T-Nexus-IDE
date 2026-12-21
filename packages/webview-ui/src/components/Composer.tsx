@@ -1,13 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { postToHost } from '../services/host';
-import {
-  extractMentionQuery,
-  extractSlashQuery,
-  looksLikeCodePaste,
-  resolveComposerKey,
-  startDictation,
-} from '../composerKeys';
+import { looksLikeCodePaste, resolveComposerKey, startDictation } from '../composerKeys';
+import { syncPopupMenus, useAutosize, useFocusOnMessage } from './composerHooks';
 import { composerPlaceholderKey } from '../composerPlaceholder';
 import { ContextAttachment, QueuedPrompt, SessionMode, SlashCommandItem } from '../types';
 import {
@@ -19,6 +14,8 @@ import {
   SlashMenu,
 } from './ContextChips';
 import { ComposerBar, cycleMode, cycleModel } from './ComposerBar';
+import { useContextPopover } from './useContextPopover';
+import { useComposerDrag } from './useComposerDrag';
 
 interface ComposerProps {
   busy: boolean;
@@ -29,6 +26,10 @@ interface ComposerProps {
   autoRun: boolean;
   permissionMode?: 'ask' | 'auto' | 'always';
   estimatedTokens: number;
+  /** Real prompt size (tokens) from the last LLM response; primary meter value when present. */
+  realPromptTokens?: number | null;
+  /** Configured model context window (tokens); null/undefined = default 128k. */
+  contextWindow?: number | null;
   usageLabel?: string;
   attachments: ContextAttachment[];
   fileSuggestions: string[];
@@ -58,48 +59,7 @@ interface ComposerProps {
   onMoveQueued: (from: number, to: number) => void;
   onSend: (text: string, opts?: { steer?: boolean }) => void;
   onStop: () => void;
-}
-
-function useFocusOnMessage(ref: React.RefObject<HTMLTextAreaElement>): void {
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === 'ui/focusInput') {
-        ref.current?.focus();
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [ref]);
-}
-
-function syncPopupMenus(
-  next: string,
-  setSlashOpen: (v: boolean) => void,
-  setMentionOpen: (v: boolean) => void
-): void {
-  const slashQ = extractSlashQuery(next);
-  setSlashOpen(slashQ !== null);
-  if (slashQ !== null) {
-    setMentionOpen(false);
-    postToHost('commands/list', { query: slashQ });
-    return;
-  }
-  const query = extractMentionQuery(next);
-  setMentionOpen(query !== null);
-  if (query !== null) {
-    postToHost('context/listFiles', { query });
-  }
-}
-
-function useAutosize(ref: React.RefObject<HTMLTextAreaElement>, value: string): void {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) {
-      return;
-    }
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
-  }, [ref, value]);
+  onAutoCompact?: () => void;
 }
 
 export const Composer: React.FC<ComposerProps> = (props) => {
@@ -110,6 +70,12 @@ export const Composer: React.FC<ComposerProps> = (props) => {
   const [mentionIdx, setMentionIdx] = useState(0);
   const [slashIdx, setSlashIdx] = useState(0);
   const [modeMenu, setModeMenu] = useState(false);
+  // The meter prefers the REAL prompt size reported by the last LLM response
+  // (system prompt + tool defs + full history as actually sent), falling back
+  // to the local estimator while the conversation is still fresh.
+  const conversationMeterTokens =
+    props.realPromptTokens ?? props.estimatedTokens + Math.ceil(input.length / 4);
+  const contextPopover = useContextPopover(conversationMeterTokens, props.contextWindow);
   const lastEnterAt = useRef(0);
   const pasteAsText = useRef(false);
   const composingRef = useRef(false);
@@ -254,21 +220,16 @@ export const Composer: React.FC<ComposerProps> = (props) => {
     }
   };
 
-  const [dragging, setDragging] = useState(false);
+  const { dragging, onDragOver, onDragLeave, onDrop } = useComposerDrag(
+    props.onAddImage,
+    props.onAddFile
+  );
   return (
     <footer
       className="tnexus-composer"
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setDragging(false);
-      }}
-      onDrop={(e) => {
-        setDragging(false);
-        handleDropFiles(e, props.onAddImage, props.onAddFile);
-      }}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
     >
       {props.queuedPrompts.length > 0 && (
         <QueuedStrip
@@ -370,7 +331,8 @@ export const Composer: React.FC<ComposerProps> = (props) => {
           permissionMode={props.permissionMode}
           maxMode={props.maxMode}
           reasoning={props.reasoning}
-          estimatedTokens={props.estimatedTokens + Math.ceil(input.length / 4)}
+          estimatedTokens={conversationMeterTokens}
+          contextWindow={props.contextWindow}
           usageLabel={props.usageLabel}
           canSend={
             Boolean(input.trim()) ||
@@ -390,8 +352,10 @@ export const Composer: React.FC<ComposerProps> = (props) => {
           onMention={() => handleChange(`${input}${input.endsWith(' ') || !input ? '@' : ' @'}`)}
           onAttach={() => fileRef.current?.click()}
           onVoice={() => startDictation((text) => setInput((prev) => `${prev} ${text}`.trim()))}
-          onCompact={() => props.onSend('/compact')}
+          contextOpen={contextPopover.open}
+          onToggleContext={contextPopover.toggle}
         />
+        {contextPopover.node}
       </div>
     </footer>
   );

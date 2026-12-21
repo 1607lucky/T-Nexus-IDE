@@ -14,10 +14,12 @@ import {
   WorkspaceState,
   WorkspaceTarget,
 } from './api';
+import { postToHost } from '@chat/services/host';
 import { dispatchChatAction, dispatchNewChatSession } from './chatActions';
 import type { FileDiffData } from './DiffModal';
 import { connectHostBridge } from './hostBridge';
 import type { UnifiedSession } from './Sidebar';
+import { hexToRgba, lighten, resolveTheme } from './theme';
 import { useToasts } from './Toast';
 
 interface PendingSession {
@@ -26,18 +28,34 @@ interface PendingSession {
   target: SessionTarget;
 }
 
+const SIDEBAR_COLLAPSED_KEY = 'tnexus-sidebar-collapsed';
+const SIDEBAR_LAST_USED_KEY = 'tnexus-sidebar-last-used';
+/** Collapse the sidebar automatically after this long without expanding it. */
+const SIDEBAR_AUTO_COLLAPSE_MS = 24 * 60 * 60 * 1000;
+
+function readSidebarCollapsed(): boolean {
+  try {
+    if (localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1') {
+      return true;
+    }
+    const lastUsed = Number(localStorage.getItem(SIDEBAR_LAST_USED_KEY) ?? '0');
+    return lastUsed > 0 && Date.now() - lastUsed > SIDEBAR_AUTO_COLLAPSE_MS;
+  } catch {
+    return false;
+  }
+}
+
 export function useWorkbench() {
   const [hydrated, setHydrated] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
   const [targets, setTargets] = useState<WorkspaceTarget[]>([]);
   const [settings, setSettings] = useState<WebSettings | null>(null);
   const [snapshot, setSnapshot] = useState<ChatStateSnapshot | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [modalIntent, setModalIntent] = useState<'new' | 'bind'>('new');
   const [presetTarget, setPresetTarget] = useState<WorkspaceTarget | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [activeDiff, setActiveDiff] = useState<FileDiffData | null>(null);
   const [pendingSession, setPendingSession] = useState<PendingSession | null>(null);
@@ -56,12 +74,39 @@ export function useWorkbench() {
     }
   }, [resolvedTheme]);
 
+  useEffect(() => {
+    const accent = settings?.accent?.trim();
+    if (!accent) {
+      return;
+    }
+    const root = document.documentElement;
+    root.style.setProperty('--accent', accent);
+    root.style.setProperty('--accent-hover', lighten(accent, 0.12));
+    root.style.setProperty('--accent-soft', hexToRgba(accent, 0.16));
+  }, [settings?.accent]);
+
+  // Persist the sidebar collapse state; while expanded, keep stamping the
+  // last-used time so the auto-collapse-after-idle check stays fresh.
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? '1' : '0');
+      if (!sidebarCollapsed) {
+        localStorage.setItem(SIDEBAR_LAST_USED_KEY, String(Date.now()));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [sidebarCollapsed]);
+
   const refreshData = useCallback(() => {
     void Promise.all([getWorkspace(), getTargets(), getSettings()])
       .then(([ws, tgt, cfg]) => {
         setWorkspace(ws);
         setTargets(tgt.targets);
         setSettings(cfg);
+        if (ws.primary || ws.workspace_file) {
+          postToHost('index/status');
+        }
       })
       .catch(() => undefined)
       .finally(() => setHydrated(true));
@@ -73,20 +118,29 @@ export function useWorkbench() {
   }, [refreshData]);
 
   useEffect(() => {
-    const onSettings = () => setSettingsOpen(true);
     const onDiff = (e: Event) => {
       const detail = (e as CustomEvent<FileDiffData>).detail;
       if (detail?.filePath) {
         setActiveDiff(detail);
       }
     };
-    window.addEventListener('tnexus-open-settings', onSettings);
     window.addEventListener('tnexus-open-diff', onDiff);
+    // After a daemon restart the index pill can hold a stale value; re-query.
+    const onDaemonRestart = () => {
+      if (workspace?.primary || workspace?.workspace_file) {
+        postToHost('index/status');
+      }
+    };
+    window.addEventListener('message', (event) => {
+      const data = event as MessageEvent;
+      if (data.data?.type === 'ui/daemonRestarted') {
+        onDaemonRestart();
+      }
+    });
     return () => {
-      window.removeEventListener('tnexus-open-settings', onSettings);
       window.removeEventListener('tnexus-open-diff', onDiff);
     };
-  }, []);
+  }, [workspace?.primary, workspace?.workspace_file]);
 
   useEffect(() => {
     const onUpdate = (event: MessageEvent) => {
@@ -118,7 +172,7 @@ export function useWorkbench() {
         setNewSessionOpen(true);
       } else if (key === ',') {
         e.preventDefault();
-        setSettingsOpen(true);
+        window.dispatchEvent(new CustomEvent('tnexus-open-settings'));
       } else if (key === 'b') {
         e.preventDefault();
         setSidebarCollapsed((prev) => !prev);
@@ -198,28 +252,55 @@ export function useWorkbench() {
     setNewSessionOpen(true);
   }, []);
 
-  const confirmNewSession = async (target: WorkspaceTarget, title: string, mode: SessionMode) => {
-    const nextState = await openWorkspace(target.path);
-    const wasOpen = Boolean(workspace?.primary);
+  const confirmNewSession = async (
+    target: WorkspaceTarget | null,
+    title: string,
+    mode: SessionMode
+  ) => {
+    const wasOpen = Boolean(workspace?.primary || workspace?.workspace_file);
+    const nextState = target ? await openWorkspace(target.path) : await closeWorkspace();
     setWorkspace(nextState);
     setNewSessionOpen(false);
     setPresetTarget(null);
-    void getTargets().then((res) => setTargets(res.targets));
-    const bound: SessionTarget = { kind: target.kind, name: target.name, path: target.path };
+    if (target) {
+      void getTargets().then((res) => setTargets(res.targets));
+      postToHost('index/status');
+    }
+    const bound: SessionTarget | undefined = target
+      ? { kind: target.kind, name: target.name, path: target.path }
+      : undefined;
     if (modalIntent === 'bind') {
       dispatchChatAction({ action: 'bindTarget', target: bound });
-      toast.push(`已将当前会话绑定到「${target.name}」`, 'success');
+      toast.push(
+        target ? `已将当前会话绑定到「${target.name}」` : '已解除绑定，当前会话为纯对话',
+        'success'
+      );
       return;
     }
-    const payload: PendingSession = { title, mode, target: bound };
-    if (wasOpen) {
-      dispatchNewChatSession({ title, target: payload.target });
-      dispatchChatAction({ action: 'setMode', mode });
+    if (target && !wasOpen) {
+      setPendingSession({ title, mode, target: bound as SessionTarget });
     } else {
-      setPendingSession(payload);
+      dispatchNewChatSession({ title, target: bound });
+      dispatchChatAction({ action: 'setMode', mode });
     }
-    toast.push(`已在新会话中切换到「${target.name}」`, 'success');
+    toast.push(
+      target ? `已在新会话中切换到「${target.name}」` : '已创建未绑定会话（纯对话）',
+      'success'
+    );
   };
+
+  const startUnboundSession = useCallback(() => {
+    void closeWorkspace()
+      .then((empty) => {
+        setWorkspace(empty);
+        dispatchNewChatSession({ target: undefined });
+        dispatchChatAction({ action: 'setMode', mode: 'agent' });
+        toast.push('已创建未绑定会话（纯对话）', 'success');
+      })
+      .catch((err: unknown) =>
+        toast.push(err instanceof Error ? err.message : String(err), 'error')
+      );
+  }, [toast]);
 
   const handleSessionTargetChange = useCallback(
     (target: SessionTarget | undefined) => {
@@ -299,8 +380,6 @@ export function useWorkbench() {
     setNewSessionOpen,
     modalIntent,
     presetTarget,
-    settingsOpen,
-    setSettingsOpen,
     paletteOpen,
     setPaletteOpen,
     activeDiff,
@@ -309,27 +388,11 @@ export function useWorkbench() {
     openNewSession,
     openBindTarget,
     confirmNewSession,
+    startUnboundSession,
     handleRemoveTarget,
     handleSessionTargetChange,
     selectUnifiedSession,
     openEditor,
     toggleTheme,
   };
-}
-
-function resolveTheme(mode?: ThemeMode): 'dark' | 'light' {
-  if (mode === 'light' || mode === 'dark') {
-    return mode;
-  }
-  if (!mode) {
-    try {
-      const cached = localStorage.getItem('tnexus-theme');
-      if (cached === 'light' || cached === 'dark') {
-        return cached;
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }
-  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }

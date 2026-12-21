@@ -203,6 +203,9 @@ where
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
         file_path: Some(rel.to_string()),
+        action: Some("modify".into()),
+        insertions: Some(applied.insertions),
+        deletions: Some(applied.deletions),
     });
 
     fs::write(&target, &applied.content)?;
@@ -258,6 +261,9 @@ where
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
         file_path: Some(rel.to_string()),
+        action: Some("modify".into()),
+        insertions: Some(applied.insertions),
+        deletions: Some(applied.deletions),
     });
     fs::write(&target, &applied.content)?;
     Ok(format!(
@@ -288,16 +294,26 @@ where
         .context("Missing `content` argument")?;
 
     let (workspace_root, target, inner) = resolve_multi_root(roots, rel)?;
+    let existed = target.is_file();
+    let original = if existed {
+        fs::read_to_string(&target).unwrap_or_default()
+    } else {
+        String::new()
+    };
     let cp = CheckpointManager::create_snapshot(
         workspace_root,
         session_id,
         &format!("Write {rel}"),
         &[inner],
     )?;
+    let (insertions, deletions) = tnexus_edit::line_change_counts(&original, content);
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
         file_path: Some(rel.to_string()),
+        action: Some(if existed { "modify" } else { "create" }.into()),
+        insertions: Some(insertions),
+        deletions: Some(deletions),
     });
 
     if let Some(parent) = target.parent() {

@@ -18,6 +18,7 @@ pub struct DaemonClient {
     next_id: AtomicU64,
     pending: Mutex<std::collections::HashMap<u64, tokio::sync::oneshot::Sender<Value>>>,
     events: broadcast::Sender<Value>,
+    closed_notify: tokio::sync::Notify,
     _child: Mutex<Option<Child>>,
 }
 
@@ -28,12 +29,13 @@ impl DaemonClient {
             .await
             .with_context(|| format!("connect daemon 127.0.0.1:{port}"))?;
         let (reader, writer) = stream.into_split();
-        let (events, _) = broadcast::channel(2048);
+        let (events, _) = broadcast::channel(16384);
         let client = Arc::new(Self {
             writer: Mutex::new(writer),
             next_id: AtomicU64::new(1),
             pending: Mutex::new(std::collections::HashMap::new()),
             events,
+            closed_notify: tokio::sync::Notify::new(),
             _child: Mutex::new(None),
         });
         let reader_client = Arc::clone(&client);
@@ -47,6 +49,11 @@ impl DaemonClient {
 
     pub fn subscribe(&self) -> broadcast::Receiver<Value> {
         self.events.subscribe()
+    }
+
+    /// Resolves once the reader loop has exited (daemon TCP connection lost).
+    pub async fn closed(&self) {
+        self.closed_notify.notified().await;
     }
 
     pub async fn request(&self, method: &str, params: Value) -> Result<Value> {
@@ -92,6 +99,9 @@ async fn read_loop(
             let _ = client.events.send(value);
         }
     }
+    // Reader loop exited: the TCP connection to the daemon is gone. Wake any
+    // task waiting in `closed()` so the host can reconcile dropped runs.
+    client.closed_notify.notify_waiters();
     Ok(())
 }
 

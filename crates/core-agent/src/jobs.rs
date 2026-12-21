@@ -22,6 +22,7 @@ pub struct JobSummary {
     pub started_at_ms: u64,
     pub running: bool,
     pub exit_code: Option<i32>,
+    pub pid: Option<u32>,
     pub output: String,
 }
 
@@ -30,6 +31,7 @@ struct Job {
     command: String,
     cwd: String,
     started_at_ms: u64,
+    pid: Option<u32>,
     child: Child,
     stdin: Option<ChildStdin>,
     output: Arc<Mutex<String>>,
@@ -73,6 +75,8 @@ pub async fn start_job(workspace_root: &Path, args: &Value) -> Result<String> {
         c.args(["-c", &command]);
         c
     };
+    #[cfg(unix)]
+    cmd.process_group(0);
     let mut child = cmd
         .current_dir(workspace_root)
         .stdin(Stdio::piped())
@@ -81,6 +85,7 @@ pub async fn start_job(workspace_root: &Path, args: &Value) -> Result<String> {
         .kill_on_drop(true)
         .spawn()
         .with_context(|| format!("Failed to spawn background job: {command}"))?;
+    let pid = child.id();
     let stdin = child.stdin.take();
     let output = Arc::new(Mutex::new(String::new()));
     if let Some(stdout) = child.stdout.take() {
@@ -96,6 +101,7 @@ pub async fn start_job(workspace_root: &Path, args: &Value) -> Result<String> {
             command,
             cwd: workspace_root.display().to_string(),
             started_at_ms: now_ms(),
+            pid,
             child,
             stdin,
             output,
@@ -153,6 +159,7 @@ pub async fn list_jobs() -> Vec<JobSummary> {
             started_at_ms: job.started_at_ms,
             running: job.exit_code.is_none(),
             exit_code: job.exit_code,
+            pid: job.pid,
             output: text,
         });
     }
@@ -171,12 +178,37 @@ pub async fn kill_job(id: &str) -> Result<Vec<JobSummary>> {
         let Some(job) = jobs.get_mut(id) else {
             bail!("Unknown job {id}");
         };
-        let _ = job.child.kill().await;
-        let _ = job.child.wait().await;
+        terminate_job(job).await;
         job.exit_code = Some(-1);
         job.stdin = None;
     }
     Ok(list_jobs().await)
+}
+
+async fn terminate_job(job: &mut Job) {
+    let Some(pid) = job.pid else {
+        let _ = job.child.kill().await;
+        let _ = job.child.wait().await;
+        return;
+    };
+    #[cfg(unix)]
+    {
+        // The child was spawned in its own process group (pgid == pid), so
+        // signalling -pid terminates the shell and every descendant it spawned.
+        let pgid = format!("-{pid}");
+        let _ = Command::new("kill").args(["-TERM", &pgid]).status().await;
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let _ = Command::new("kill").args(["-KILL", &pgid]).status().await;
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status()
+            .await;
+    }
+    let _ = job.child.kill().await;
+    let _ = job.child.wait().await;
 }
 
 fn refresh_status(job: &mut Job) {

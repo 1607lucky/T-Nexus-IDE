@@ -22,6 +22,12 @@ where
         .and_then(Value::as_str)
         .context("Missing `path`")?;
     let (workspace_root, target, inner) = resolve_multi_root(roots, rel)?;
+    let original = if target.is_file() {
+        fs::read_to_string(&target).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let deletions = original.lines().count() as u32;
     let cp = CheckpointManager::create_snapshot(
         workspace_root,
         session_id,
@@ -32,6 +38,9 @@ where
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
         file_path: Some(rel.to_string()),
+        action: Some("delete".into()),
+        insertions: Some(0),
+        deletions: Some(deletions),
     });
     if target.is_dir() {
         fs::remove_dir_all(&target)?;
@@ -70,6 +79,9 @@ where
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
         file_path: Some(from.to_string()),
+        action: Some("rename".into()),
+        insertions: Some(0),
+        deletions: Some(0),
     });
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
