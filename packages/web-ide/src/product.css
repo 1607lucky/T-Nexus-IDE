@@ -1422,3 +1422,225 @@
     animation: none;
   }
 }
+
+/* ---------- Dedicated project page ---------- */
+
+.tn-project-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  padding: 20px 24px 32px;
+  gap: 16px;
+}
+
+.tn-project-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tn-project-kind-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tn-project-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.tn-project-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.tn-project-path {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: var(--tnexus-ui-editor-font-family, ui-monospace, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tn-project-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.tn-project-stats {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.tn-project-stat strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tn-project-stat.running strong {
+  color: var(--accent);
+}
+
+.tn-project-stat.approval strong {
+  color: var(--danger);
+}
+
+.tn-project-stat.unread strong {
+  color: var(--warning);
+}
+
+.tn-project-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tn-project-session {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.tn-project-session.active {
+  background: var(--bg-surface-hover);
+}
+
+.tn-project-session:hover {
+  background: var(--bg-surface-hover);
+}
+
+.tn-project-session-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background 150ms var(--ease-out);
+}
+
+.tn-project-session-open:active {
+  transform: scale(0.995);
+}
+
+.tn-status-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--text-muted);
+  opacity: 0.35;
+}
+
+.tn-status-dot.running {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.tn-status-dot.approval {
+  background: var(--danger);
+  opacity: 1;
+}
+
+.tn-status-dot.unread {
+  background: var(--warning);
+  opacity: 1;
+}
+
+.tn-project-session-time {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tn-project-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 48px 0;
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+.tn-project-empty p {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* Press feedback for the group navigate + chevron targets */
+.tn-group-toggle {
+  border-radius: var(--radius-sm);
+  transition: transform 160ms var(--ease-out);
+}
+
+.tn-group-toggle:active {
+  transform: scale(0.98);
+}
+
+.tn-group-chevron-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease-out),
+    color 160ms var(--ease-out);
+}
+
+.tn-group-chevron-btn:hover {
+  color: var(--text-primary);
+}
+
+.tn-group-chevron-btn:active {
+  transform: scale(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tn-group-toggle,
+  .tn-group-chevron-btn,
+  .tn-project-session-open {
+    transition-duration: 0ms;
+  }
+}

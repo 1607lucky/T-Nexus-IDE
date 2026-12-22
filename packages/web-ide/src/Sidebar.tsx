@@ -45,6 +45,8 @@ interface SidebarProps {
   activeTargetPath: string;
   resolvedTheme: 'dark' | 'light';
   onToggleCollapse: () => void;
+  /** Opens the dedicated project/workspace/unbound page for a group key. */
+  onOpenProject: (path: string) => void;
   onNewSession: (presetTarget?: WorkspaceTarget) => void;
   onQuickNewSession: (target: WorkspaceTarget) => void;
   onRemoveTarget: (target: WorkspaceTarget) => void;
@@ -158,13 +160,21 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
                 >
                   <button
                     type="button"
-                    className="tn-group-toggle"
+                    className="tn-group-chevron-btn"
                     aria-expanded={!collapsed}
+                    aria-label={collapsed ? '展开会话列表' : '收起会话列表'}
                     onClick={() => toggleGroup(group.key)}
                   >
                     <span className="tn-group-chevron" aria-hidden="true">
                       {collapsed ? <ChevronRightIcon size={12} /> : <ChevronDownIcon size={12} />}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="tn-group-toggle"
+                    title={`打开「${group.name}」页面`}
+                    onClick={() => p.onOpenProject(group.path || '__unbound__')}
+                  >
                     <span className="tn-group-title">
                       {!group.path ? (
                         <span className="tn-kind-unbound" title="未绑定项目">
