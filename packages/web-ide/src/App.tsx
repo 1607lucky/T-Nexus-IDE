@@ -4,6 +4,7 @@ import { I18nProvider } from '@chat/i18n';
 import { postToHost } from '@chat/services/host';
 import { dispatchChatAction } from './chatActions';
 import { CommandPalette } from './CommandPalette';
+import { ConnectionBanner } from './ConnectionBanner';
 import { ContextHeader } from './ContextHeader';
 import { DiffModal } from './DiffModal';
 import { EmptyStage } from './EmptyStage';
@@ -43,7 +44,7 @@ export const WebIdeApp: React.FC = () => {
 
   useEffect(() => {
     const sessionId = wb.snapshot?.sessionId;
-    if (!sessionId) {
+    if (!sessionId || !wb.snapshot?.tabsReady) {
       return;
     }
     if (!restoredSessionRef.current) {
@@ -64,7 +65,7 @@ export const WebIdeApp: React.FC = () => {
     }
     setRoute({ kind: 'session', id: sessionId });
     writeRoute({ kind: 'session', id: sessionId }, 'push');
-  }, [wb.snapshot?.sessionId, settingsOpen]);
+  }, [wb.snapshot?.sessionId, wb.snapshot?.tabsReady, settingsOpen]);
 
   useEffect(() => {
     installFrontendErrorTracker();
@@ -146,10 +147,16 @@ export const WebIdeApp: React.FC = () => {
       />
 
       <main className="tn-main">
+        <ConnectionBanner
+          status={wb.connection.status}
+          attempt={wb.connection.attempt}
+          frontendOutdated={wb.connection.frontendOutdated}
+          onRetry={wb.connection.retryNow}
+        />
         <ContextHeader
           title={wb.snapshot?.title ?? '新对话'}
           workspace={wb.workspace}
-          editorName={wb.settings?.external_editor ?? 'cursor'}
+          customEditors={wb.settings?.custom_editors ?? []}
           sidebarCollapsed={wb.sidebarCollapsed}
           inspectorOpen={wb.inspectorOpen}
           changeCount={wb.snapshot?.checkpoints.length ?? 0}
@@ -166,7 +173,8 @@ export const WebIdeApp: React.FC = () => {
             }
           }}
           onSwitchTarget={wb.openBindTarget}
-          onOpenInEditor={() => wb.openEditor()}
+          onOpenInEditor={(editor, label) => wb.openEditor(undefined, editor, label)}
+          onSaveCustomEditors={wb.saveCustomEditors}
           onExport={() => {
             dispatchChatAction({ action: 'export' });
             wb.toast.push('已复制 Markdown 到剪贴板', 'success');
@@ -183,6 +191,10 @@ export const WebIdeApp: React.FC = () => {
             .filter((tab) => tab.busy)
             .map((tab) => ({ id: tab.id, title: tab.title }))}
           onSelectSession={(id) => dispatchChatAction({ action: 'selectTab', id })}
+          connectionStatus={wb.connection.status}
+          connectionAttempt={wb.connection.attempt}
+          frontendOutdated={wb.connection.frontendOutdated}
+          onReconnect={wb.connection.retryNow}
         />
 
         <div className="tn-stage">

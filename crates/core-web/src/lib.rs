@@ -3,6 +3,7 @@ mod context;
 mod daemon;
 mod diagnostics;
 mod dialog;
+mod editor_open;
 mod extras;
 mod extras_crud;
 mod files;

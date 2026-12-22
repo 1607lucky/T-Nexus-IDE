@@ -3,6 +3,7 @@ import type { ChatStateSnapshot, SessionMode, SessionTarget } from '@chat/types'
 import {
   closeWorkspace,
   addWorkspaceFolder,
+  CustomEditor,
   getSettings,
   getTargets,
   getWorkspace,
@@ -25,6 +26,7 @@ import type { UnifiedSession } from './Sidebar';
 import { hexToRgba, lighten, resolveTheme } from './theme';
 import { persistSidebarCollapsed, readSidebarCollapsed } from './sidebarPrefs';
 import { useToasts } from './Toast';
+import { useConnectionHealth } from './useConnectionHealth';
 import { useWorkbenchNotifications } from './useWorkbenchNotifications';
 
 interface PendingSession {
@@ -103,6 +105,11 @@ export function useWorkbench() {
   useEffect(() => {
     refreshData();
   }, [refreshData]);
+
+  const connection = useConnectionHealth({
+    onFullRefresh: refreshData,
+    onNotify: toast.push,
+  });
 
   useEffect(() => {
     const onDiff = (e: Event) => {
@@ -287,14 +294,28 @@ export function useWorkbench() {
   }, []);
 
   const openEditor = useCallback(
-    (path?: string) => {
-      void openInExternalEditor(path)
-        .then(() => toast.push('已在本地编辑器中打开', 'success'))
+    (path?: string, editor?: string, label?: string) => {
+      void openInExternalEditor(path, undefined, editor)
+        .then(() => toast.push(label ? `已在 ${label} 中打开` : '已在本地打开', 'success'))
         .catch((err: unknown) =>
           toast.push(err instanceof Error ? err.message : String(err), 'error')
         );
     },
     [toast]
+  );
+
+  const saveCustomEditors = useCallback(
+    (custom_editors: CustomEditor[]) => {
+      if (!settings) {
+        return;
+      }
+      const updated: WebSettings = { ...settings, custom_editors };
+      setSettings(updated);
+      void saveSettings(updated).catch((err: unknown) =>
+        toast.push(err instanceof Error ? err.message : String(err), 'error')
+      );
+    },
+    [settings, toast]
   );
 
   const handleRemoveTarget = useCallback(
@@ -343,6 +364,7 @@ export function useWorkbench() {
     setPaletteOpen,
     activeDiff,
     setActiveDiff,
+    connection,
     toast,
     openNewSession,
     openBindTarget,
@@ -353,6 +375,7 @@ export function useWorkbench() {
     handleSessionTargetChange,
     selectUnifiedSession,
     openEditor,
+    saveCustomEditors,
     toggleTheme,
   };
 }

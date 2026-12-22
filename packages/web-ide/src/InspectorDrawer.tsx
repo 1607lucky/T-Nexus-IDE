@@ -6,6 +6,7 @@ import { GitPanel, QuickRunnerSection } from './GitPanel';
 import { CloseIcon, FolderIcon, PlusIcon, RefreshIcon, SparklesIcon, WorkspaceIcon } from './Icons';
 import { InspectorChangesTab } from './InspectorChangesTab';
 import { InspectorRootsTab } from './InspectorRootsTab';
+import { SelectMenu } from './SelectMenu';
 
 type InspectorTab = 'roots' | 'changes' | 'git' | 'terminal';
 
@@ -252,18 +253,14 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = (p) => {
                 {isWorkspace && roots.length > 1 && (
                   <div className="tn-root-picker">
                     <label htmlFor="tn-root-select">目标项目</label>
-                    <select
+                    <SelectMenu
                       id="tn-root-select"
-                      className="tn-git-select"
+                      className="tn-select-flex"
+                      ariaLabel="目标项目"
                       value={effectiveRoot}
-                      onChange={(e) => setSelectedRoot(e.target.value)}
-                    >
-                      {roots.map((r) => (
-                        <option key={r} value={r}>
-                          {shortName(r)}
-                        </option>
-                      ))}
-                    </select>
+                      options={roots.map((r) => ({ value: r, label: shortName(r) }))}
+                      onChange={setSelectedRoot}
+                    />
                   </div>
                 )}
                 <GitPanel

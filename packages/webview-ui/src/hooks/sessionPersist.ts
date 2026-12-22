@@ -94,18 +94,30 @@ export function useAutoSaveSession(
   );
 }
 
-export function usePersistTabs(tabs: OpenChatTab[], activeId: string): void {
+export function usePersistTabs(tabs: OpenChatTab[], activeId: string, ready: boolean): void {
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
   const buildRef = useRef<() => unknown>(() => null);
-  buildRef.current = () => ({
-    tabs: tabs.map((tab) => ({ ...tab, messages: [] })),
-    activeId,
-  });
+  buildRef.current = () => {
+    if (!readyRef.current) {
+      return null;
+    }
+    return {
+      tabs: tabs.map((tab) => ({ ...tab, messages: [] })),
+      activeId,
+    };
+  };
   const prevCountRef = useRef(tabs.length);
   const prevActiveRef = useRef(activeId);
   const timerRef = useRef<number | null>(null);
   const lastRef = useRef(0);
 
   useEffect(() => {
+    if (!ready) {
+      prevCountRef.current = tabs.length;
+      prevActiveRef.current = activeId;
+      return;
+    }
     const structural = prevCountRef.current !== tabs.length || prevActiveRef.current !== activeId;
     prevCountRef.current = tabs.length;
     prevActiveRef.current = activeId;
@@ -133,7 +145,7 @@ export function usePersistTabs(tabs: OpenChatTab[], activeId: string): void {
     if (timerRef.current === null) {
       timerRef.current = window.setTimeout(fire, wait);
     }
-  }, [tabs, activeId]);
+  }, [tabs, activeId, ready]);
 
   useEffect(() => {
     const flush = () => {

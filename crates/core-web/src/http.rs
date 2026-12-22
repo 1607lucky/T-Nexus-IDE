@@ -115,7 +115,22 @@ pub async fn serve() -> Result<()> {
 }
 
 async fn health() -> Json<Value> {
-    Json(json!({ "ok": true, "name": "T-Nexus IDE" }))
+    Json(json!({
+        "ok": true,
+        "name": "T-Nexus IDE",
+        "version": env!("CARGO_PKG_VERSION"),
+        "webBuildId": web_build_id()
+    }))
+}
+
+fn web_build_id() -> String {
+    let index = web_dist().join("index.html");
+    let Ok(raw) = std::fs::read(&index) else {
+        return env!("CARGO_PKG_VERSION").to_string();
+    };
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(&raw);
+    format!("{:x}", hash).chars().take(12).collect()
 }
 
 fn write_pid_file() {

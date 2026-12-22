@@ -30,8 +30,17 @@ pub fn spawn_forwarder(host: Arc<HostState>) {
                 }
             };
             // Newly (re)connected: finalize runs whose terminal events were
-            // lost while the previous connection was down.
+            // lost while the previous connection was down, and push fresh
+            // workspace index status to any already-connected UI tabs.
             reconcile_dropped_requests(&host, &client, "daemon-reconnected").await;
+            let host_for_index = Arc::clone(&host);
+            tokio::spawn(async move {
+                if let Ok(frames) = crate::host_index::index_status(&host_for_index).await {
+                    for frame in frames {
+                        let _ = host_for_index.events.send(frame);
+                    }
+                }
+            });
             let mut rx = client.subscribe();
             let closed = Arc::clone(&client);
             loop {

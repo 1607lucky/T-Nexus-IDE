@@ -9,6 +9,7 @@ pub enum DialogMode {
     File,
     Folder,
     Workspace,
+    App,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,8 +50,13 @@ fn pick_macos(
 ) -> Result<DialogResult> {
     use std::path::PathBuf;
     let prompt_text = escape_applescript(prompt.unwrap_or(default_prompt(mode)));
-    let location = default_dir
+    let resolved_dir = default_dir
         .filter(|dir| !dir.trim().is_empty() && PathBuf::from(dir).is_dir())
+        .or_else(|| {
+            (mode == DialogMode::App && PathBuf::from("/Applications").is_dir())
+                .then_some("/Applications")
+        });
+    let location = resolved_dir
         .map(|dir| {
             format!(
                 " default location (POSIX file \"{}\")",
@@ -64,6 +70,9 @@ fn pick_macos(
         DialogMode::File => format!("choose file with prompt \"{prompt_text}\"{location}"),
         DialogMode::Workspace => format!(
             "choose file with prompt \"{prompt_text}\" of type {{\"code-workspace\"}}{location}"
+        ),
+        DialogMode::App => format!(
+            "choose file with prompt \"{prompt_text}\" of type {{\"com.apple.application-bundle\", \"public.unix-executable\"}}{location}"
         ),
     };
 
@@ -138,11 +147,15 @@ fn pick_windows(
         DialogMode::Folder => format!(
             "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{title}'; if ($d.ShowDialog() -eq 'OK') {{ $d.SelectedPath }}"
         ),
-        DialogMode::File | DialogMode::Workspace => {
-            let filter = if mode == DialogMode::Workspace {
-                "Workspace (*.code-workspace)|*.code-workspace|All Files (*.*)|*.*"
-            } else {
-                "All Files (*.*)|*.*"
+        DialogMode::File | DialogMode::Workspace | DialogMode::App => {
+            let filter = match mode {
+                DialogMode::Workspace => {
+                    "Workspace (*.code-workspace)|*.code-workspace|All Files (*.*)|*.*"
+                }
+                DialogMode::App => {
+                    "Applications (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|All Files (*.*)|*.*"
+                }
+                _ => "All Files (*.*)|*.*",
             };
             format!(
                 "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '{title}'; $d.Filter = '{filter}'; if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }}"
@@ -166,6 +179,7 @@ fn default_prompt(mode: DialogMode) -> &'static str {
         DialogMode::File => "选择文件",
         DialogMode::Folder => "选择文件夹",
         DialogMode::Workspace => "选择工作空间 (.code-workspace)",
+        DialogMode::App => "选择应用",
     }
 }
 

@@ -324,16 +324,7 @@ async fn open_editor_file(state: &HostState, payload: &Value) -> Result<Vec<Valu
     let abs = files::resolve_in_workspace(&workspace, path)
         .or_else(|_| crate::paths::canonicalize_existing(std::path::Path::new(path)))?;
     let line = payload.get("startLine").and_then(|v| v.as_u64());
-    let editor = load_settings().external_editor;
-    let target = match line {
-        Some(n) if editor == "cursor" || editor == "code" => format!("{}:{n}", abs.display()),
-        _ => abs.display().to_string(),
-    };
-    let mut cmd = std::process::Command::new(&editor);
-    if editor == "cursor" || editor == "code" {
-        cmd.arg("-g");
-    }
-    let _ = cmd.arg(&target).spawn();
+    let _ = crate::editor_open::open_in_external_editor(&abs.display().to_string(), line);
     Ok(vec![])
 }
 

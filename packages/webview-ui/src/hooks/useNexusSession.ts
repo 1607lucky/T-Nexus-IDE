@@ -134,7 +134,7 @@ export function useNexusSession() {
   const { state, setters } = useSessionState();
   useHostSync(setters);
   useAutoSaveSession(state.sessionId, state.mode, state.busy, state.messages, state.target);
-  usePersistTabs(state.tabs, state.sessionId);
+  usePersistTabs(state.tabs, state.sessionId, state.tabsReady);
   useAutoCompact(state.busy, state.messages, () => {
     postToHost('chat/compact', { messages: serializeHistory(state.messages) });
   });

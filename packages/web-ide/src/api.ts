@@ -135,7 +135,7 @@ export function removeTarget(path: string): Promise<{ targets: WorkspaceTarget[]
   });
 }
 
-export type NativeDialogMode = 'file' | 'folder' | 'workspace';
+export type NativeDialogMode = 'file' | 'folder' | 'workspace' | 'app';
 
 export function pickNativeDialog(
   mode: NativeDialogMode,
@@ -152,6 +152,11 @@ export function pickNativeDialog(
 export type ThemeMode = 'dark' | 'light' | 'system';
 export type PermissionMode = 'ask' | 'auto' | 'always';
 
+export interface CustomEditor {
+  name: string;
+  command: string;
+}
+
 export interface WebSettings {
   language: 'zh-CN' | 'en';
   theme: ThemeMode;
@@ -163,6 +168,7 @@ export interface WebSettings {
   proxy_url: string;
   fallback_model: string;
   external_editor: string;
+  custom_editors?: CustomEditor[];
   permission_mode: PermissionMode;
   allow_network: boolean;
   auto_check_updates: boolean;
@@ -222,12 +228,13 @@ export function testSettingsConnection(payload: {
 
 export function openInExternalEditor(
   path?: string,
-  line?: number
+  line?: number,
+  editor?: string
 ): Promise<{ ok: boolean; path: string }> {
   return request('/api/editor/open-workspace', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path, line }),
+    body: JSON.stringify({ path, line, editor }),
   });
 }
 

@@ -2447,3 +2447,420 @@
     transform: none;
   }
 }
+
+/* Global suppression of ugly native number-input spin arrows */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+/* Custom SelectMenu replacing all native <select> elements */
+.tn-select-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 100%;
+}
+
+.tn-select-wrap.tn-select-sm {
+  width: 180px;
+  max-width: 100%;
+}
+
+.tn-select-wrap.tn-select-flex {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tn-select-trigger {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition:
+    border-color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out),
+    transform 100ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tn-select-trigger:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+  }
+}
+
+.tn-select-trigger.open {
+  border-color: var(--accent);
+}
+
+.tn-select-trigger:active {
+  transform: scale(0.98);
+}
+
+.tn-select-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tn-select-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tn-select-icon svg {
+  display: block;
+}
+
+.tn-select-caret {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: transform 150ms var(--ease-out);
+}
+
+.tn-select-trigger.open .tn-select-caret {
+  transform: rotate(180deg);
+}
+
+.tn-select-menu {
+  position: fixed;
+  min-width: 160px;
+  z-index: 9999;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--bg-elevated, var(--bg-surface));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  transform-origin: top left;
+}
+
+.tn-select-menu.flip {
+  transform-origin: bottom left;
+}
+
+.tn-select-search-wrap {
+  padding: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tn-select-search {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.tn-select-search:focus {
+  border-color: var(--accent);
+}
+
+.tn-select-list {
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.tn-select-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tn-select-option:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.tn-select-option.active {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.tn-select-option-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tn-select-check {
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.tn-select-empty {
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tn-select-trigger:active,
+  .tn-select-trigger.open .tn-select-caret {
+    transform: none;
+  }
+}
+
+/* Connection self-healing / version update banner */
+.tn-conn-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--border-subtle);
+  flex: none;
+}
+
+.tn-conn-banner.reconnecting {
+  background: color-mix(in srgb, var(--warn, #f59e0b) 10%, var(--bg-surface));
+  color: var(--text-primary);
+}
+
+.tn-conn-banner.updated {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface));
+  color: var(--text-primary);
+}
+
+.tn-conn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.tn-conn-banner.reconnecting .tn-conn-dot {
+  background: var(--warn, #f59e0b);
+}
+
+.tn-conn-banner.updated .tn-conn-dot {
+  background: var(--accent);
+}
+
+.tn-conn-action {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out),
+    transform 100ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tn-conn-action:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.tn-conn-action.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tn-conn-action.primary:hover {
+    background: var(--accent-hover, var(--accent));
+  }
+}
+
+.tn-conn-action:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tn-conn-action:active {
+    transform: none;
+  }
+}
+
+/* Header connection status lamp */
+.tn-conn-lamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  cursor: default;
+  transition:
+    background-color 140ms var(--ease-out),
+    transform 100ms var(--ease-out);
+}
+
+.tn-conn-lamp.reconnecting,
+.tn-conn-lamp.updated {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tn-conn-lamp:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.tn-conn-lamp.reconnecting:active,
+.tn-conn-lamp.updated:active {
+  transform: scale(0.95);
+}
+
+.tn-conn-lamp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--success, #34d399);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--success, #34d399) 22%, transparent);
+  transition:
+    background-color 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out);
+}
+
+.tn-conn-lamp.reconnecting .tn-conn-lamp-dot {
+  background: var(--warn, #f59e0b);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn, #f59e0b) 28%, transparent);
+  animation: tn-lamp-pulse 1.4s ease-in-out infinite;
+}
+
+.tn-conn-lamp.updated .tn-conn-lamp-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+@keyframes tn-lamp-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tn-conn-lamp.reconnecting .tn-conn-lamp-dot {
+    animation: none;
+  }
+  .tn-conn-lamp:active {
+    transform: none;
+  }
+}
+
+/* Open-with dropdown menu */
+.tn-open-with-btn {
+  gap: 5px;
+}
+
+.tn-open-with-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-subtle);
+}
+
+.tn-open-with-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tn-open-with-custom-row .tn-select-option {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tn-open-with-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex: none;
+  opacity: 0.6;
+  transition:
+    opacity 120ms var(--ease-out),
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tn-open-with-del:hover {
+    opacity: 1;
+    background: var(--bg-hover);
+    color: var(--danger, #db5c5c);
+  }
+}
+
+.tn-open-with-foot {
+  border-top: 1px solid var(--border-subtle);
+  padding: 4px;
+}
+
+.tn-open-with-add {
+  color: var(--text-secondary);
+}

@@ -1,21 +1,21 @@
 import React, { useState } from 'react';
-import { WorkspaceState } from './api';
+import { CustomEditor, WorkspaceState } from './api';
 import {
   BugIcon,
   CommandIcon,
   DownloadIcon,
-  ExternalIcon,
   FolderIcon,
   PanelLeftIcon,
   PanelRightIcon,
   WorkspaceIcon,
 } from './Icons';
+import { OpenWithMenu } from './OpenWithMenu';
 import { RunningTasksPill } from './RunningTasksPill';
 
 interface ContextHeaderProps {
   title: string;
   workspace: WorkspaceState | null;
-  editorName: string;
+  customEditors: CustomEditor[];
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
   changeCount: number;
@@ -24,13 +24,18 @@ interface ContextHeaderProps {
   onExpandSidebar: () => void;
   onRenameTitle: (nextTitle: string) => void;
   onSwitchTarget: () => void;
-  onOpenInEditor: () => void;
+  onOpenInEditor: (editor: string, label: string) => void;
+  onSaveCustomEditors: (next: CustomEditor[]) => void;
   onExport: () => void;
   onExportDiagnostics: () => void;
   onOpenPalette: () => void;
   onToggleInspector: () => void;
   runningSessions?: { id: string; title: string }[];
   onSelectSession?: (id: string) => void;
+  connectionStatus?: 'connected' | 'reconnecting';
+  connectionAttempt?: number;
+  frontendOutdated?: boolean;
+  onReconnect?: () => void;
 }
 
 export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
@@ -40,8 +45,6 @@ export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
   const fullPath = p.workspace?.workspace_file ?? p.workspace?.primary ?? '';
   const targetName = shortName(fullPath);
   const displayTitle = p.title === 'New Chat' ? '新对话' : p.title;
-  const editorLabel =
-    p.editorName === 'code' ? 'VS Code' : p.editorName === 'open' ? '本地打开' : 'Cursor';
 
   const commitRename = () => {
     const trimmed = draft.trim();
@@ -122,17 +125,46 @@ export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
       </div>
 
       <div className="tn-header-right">
+        <button
+          type="button"
+          className={`tn-conn-lamp ${
+            p.connectionStatus === 'reconnecting'
+              ? 'reconnecting'
+              : p.frontendOutdated
+                ? 'updated'
+                : 'connected'
+          }`}
+          title={
+            p.connectionStatus === 'reconnecting'
+              ? `与本地服务断开，正在重连${(p.connectionAttempt ?? 0) > 1 ? `（第 ${p.connectionAttempt} 次）` : ''}，点击立即重试`
+              : p.frontendOutdated
+                ? '本地服务已更新，点击刷新加载最新界面'
+                : '本地服务已连接'
+          }
+          aria-label={
+            p.connectionStatus === 'reconnecting'
+              ? '本地服务重连中'
+              : p.frontendOutdated
+                ? '本地服务已更新，点击刷新'
+                : '本地服务已连接'
+          }
+          onClick={() => {
+            if (p.connectionStatus === 'reconnecting') {
+              p.onReconnect?.();
+            } else if (p.frontendOutdated) {
+              window.location.reload();
+            }
+          }}
+        >
+          <span className="tn-conn-lamp-dot" aria-hidden="true" />
+        </button>
         <RunningTasksPill runningSessions={p.runningSessions} onSelectSession={p.onSelectSession} />
         {fullPath && (
-          <button
-            type="button"
-            className="tn-btn-subtle"
-            title={`在 ${editorLabel} 中打开当前${isWs ? '工作空间' : '项目'}`}
-            onClick={p.onOpenInEditor}
-          >
-            <ExternalIcon size={13} />
-            <span>在 {editorLabel} 打开</span>
-          </button>
+          <OpenWithMenu
+            customEditors={p.customEditors}
+            onOpen={p.onOpenInEditor}
+            onSaveCustomEditors={p.onSaveCustomEditors}
+          />
         )}
         {p.canExport && (
           <button

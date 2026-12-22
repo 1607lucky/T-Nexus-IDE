@@ -1,14 +1,12 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::paths::{reject_dotdot, tnexus_home};
-use crate::settings::load_settings;
+use crate::paths::tnexus_home;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RuleItem {
@@ -63,23 +61,6 @@ pub fn list_mcp_servers() -> Vec<McpServerItem> {
 
 pub fn toggle_mcp_server(name: &str, enabled: bool) -> Result<Vec<McpServerItem>> {
     toggle_mcp_in(&tnexus_home(), name, enabled)
-}
-
-pub fn open_in_external_editor(path: &str, line: Option<u64>) -> Result<()> {
-    reject_dotdot(path)?;
-    let editor = load_settings().external_editor;
-    let target = match line {
-        Some(n) if editor == "cursor" || editor == "code" => format!("{path}:{n}"),
-        _ => path.to_string(),
-    };
-    let mut cmd = Command::new(&editor);
-    if editor == "cursor" || editor == "code" {
-        cmd.arg("-g");
-    }
-    cmd.arg(&target)
-        .spawn()
-        .with_context(|| format!("launch external editor `{editor}`"))?;
-    Ok(())
 }
 
 pub async fn test_llm_connection(body: TestConnectionBody) -> ConnectionTestResult {

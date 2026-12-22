@@ -191,4 +191,5 @@ export interface ChatStateSnapshot {
   indexing: boolean;
   indexLabel: string;
   activeModel: string;
+  tabsReady?: boolean;
 }

@@ -48,7 +48,10 @@ pub async fn index_status(state: &HostState) -> Result<Vec<Value>> {
             "payload": { "indexed": false, "error": "No workspace folder open" }
         })]);
     };
-    let daemon = state.daemon().await?;
+    let Ok(daemon) = state.daemon().await else {
+        tracing::warn!("index/status deferred until daemon is ready");
+        return Ok(vec![]);
+    };
     // A transient daemon failure must not flip the pill to 未索引: retry once,
     // and if it still fails emit nothing so the UI keeps its previous state.
     let mut result = daemon
@@ -56,11 +59,11 @@ pub async fn index_status(state: &HostState) -> Result<Vec<Value>> {
         .await;
     if result.is_err() {
         state.invalidate_daemon().await;
-        result = state
-            .daemon()
-            .await?
-            .request("index/status", json!({ "workspace_root": root }))
-            .await;
+        if let Ok(retry_daemon) = state.daemon().await {
+            result = retry_daemon
+                .request("index/status", json!({ "workspace_root": root }))
+                .await;
+        }
     }
     match result {
         Ok(stats) => {

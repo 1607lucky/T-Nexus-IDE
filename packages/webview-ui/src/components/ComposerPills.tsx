@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { fuzzyScore } from '../fuzzyMatch';
 
 export interface PillOption<T extends string> {
   value: T;
@@ -51,14 +52,20 @@ export function PillSelect<T extends string>(props: {
   };
   useDismiss(open, wrapRef, close);
 
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim();
   const filtered = needle
-    ? props.options.filter(
-        (opt) =>
-          opt.label.toLowerCase().includes(needle) ||
-          opt.value.toLowerCase().includes(needle) ||
-          (opt.desc && opt.desc.toLowerCase().includes(needle))
-      )
+    ? props.options
+        .map((opt, idx) => {
+          const score = Math.max(
+            fuzzyScore(opt.label, needle),
+            fuzzyScore(opt.value, needle),
+            opt.desc ? fuzzyScore(opt.desc, needle) : -1
+          );
+          return { opt, score, idx };
+        })
+        .filter((item) => item.score >= 0)
+        .sort((a, b) => b.score - a.score || a.idx - b.idx)
+        .map((item) => item.opt)
     : props.options;
 
   const iconOnly = Boolean(props.icon && !props.label);
@@ -106,6 +113,9 @@ export function PillSelect<T extends string>(props: {
                 aria-label="搜索选项"
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                    return;
+                  }
                   if (e.key === 'Enter' && filtered.length > 0) {
                     e.preventDefault();
                     props.onChange(filtered[0].value);

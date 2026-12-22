@@ -18,6 +18,12 @@ fn next_settings_seq() -> u64 {
     SEQ.fetch_add(1, Ordering::Relaxed)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomEditor {
+    pub name: String,
+    pub command: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WebSettings {
     #[serde(default = "default_language")]
@@ -40,6 +46,8 @@ pub struct WebSettings {
     pub fallback_model: String,
     #[serde(default = "default_editor")]
     pub external_editor: String,
+    #[serde(default)]
+    pub custom_editors: Vec<CustomEditor>,
     #[serde(default = "default_permission_mode")]
     pub permission_mode: String,
     #[serde(default = "default_allow_network")]
@@ -78,7 +86,7 @@ fn default_model() -> String {
 }
 
 fn default_editor() -> String {
-    "cursor".into()
+    "open".into()
 }
 
 fn default_permission_mode() -> String {
@@ -119,6 +127,7 @@ impl Default for WebSettings {
             proxy_url: String::new(),
             fallback_model: String::new(),
             external_editor: default_editor(),
+            custom_editors: Vec::new(),
             permission_mode: default_permission_mode(),
             allow_network: default_allow_network(),
             auto_check_updates: default_auto_check_updates(),

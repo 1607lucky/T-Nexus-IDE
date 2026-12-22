@@ -42,6 +42,9 @@ export const FindBar: React.FC<FindBarProps> = ({
         placeholder={language === 'en' ? 'Find in conversation' : '在对话中查找'}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) {
+            return;
+          }
           if (e.key === 'Escape') {
             onClose();
           } else if (e.key === 'Enter' && matchCount > 0) {

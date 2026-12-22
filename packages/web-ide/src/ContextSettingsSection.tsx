@@ -117,14 +117,13 @@ export const ContextSettingsSection: React.FC<{
           <div className="tn-unit-input">
             <input
               className="tn-input"
-              type="number"
-              min={1000}
-              step={1000}
+              type="text"
+              inputMode="numeric"
               value={windowValue}
               placeholder="例如 128000"
               onChange={(e) => {
-                const raw = e.target.value;
-                onPatch({ context_window_tokens: raw === '' ? null : parsePositiveInt(raw) });
+                const digits = e.target.value.replace(/\D+/g, '');
+                onPatch({ context_window_tokens: digits === '' ? null : parsePositiveInt(digits) });
               }}
             />
             <span className="tn-unit-suffix">tokens</span>
@@ -135,14 +134,13 @@ export const ContextSettingsSection: React.FC<{
         <div className="tn-unit-input">
           <input
             className="tn-input"
-            type="number"
-            min={256}
-            step={256}
+            type="text"
+            inputMode="numeric"
             value={outputValue}
             placeholder="默认"
             onChange={(e) => {
-              const raw = e.target.value;
-              onPatch({ max_output_tokens: raw === '' ? null : parsePositiveInt(raw) });
+              const digits = e.target.value.replace(/\D+/g, '');
+              onPatch({ max_output_tokens: digits === '' ? null : parsePositiveInt(digits) });
             }}
           />
           <span className="tn-unit-suffix">tokens</span>

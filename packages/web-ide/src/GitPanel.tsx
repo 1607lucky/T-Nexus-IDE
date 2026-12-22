@@ -11,6 +11,7 @@ import {
 } from './apiExtra';
 import type { FileDiffData } from './DiffModal';
 import { RefreshIcon } from './Icons';
+import { SelectMenu } from './SelectMenu';
 
 interface GitPanelProps {
   rootPath: string;
@@ -112,17 +113,13 @@ export const GitPanel: React.FC<GitPanelProps> = ({ rootPath, onOpenDiff, onNoti
       ) : (
         <div className="tn-git-box">
           <div className="tn-git-branch-row">
-            <select
-              className="tn-git-select"
+            <SelectMenu
+              className="tn-select-flex"
+              ariaLabel="Git 分支"
               value={status.branch}
-              onChange={(e) => void handleBranchChange(e.target.value, false)}
-            >
-              {status.branches.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
+              options={status.branches.map((b) => ({ value: b, label: b }))}
+              onChange={(branch) => void handleBranchChange(branch, false)}
+            />
             <button
               type="button"
               className="tn-mini-btn"

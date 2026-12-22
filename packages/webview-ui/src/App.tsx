@@ -155,6 +155,7 @@ export const App: React.FC<ChatAppProps> = ({
       indexing: session.indexing,
       indexLabel: session.indexLabel,
       activeModel: session.activeModel,
+      tabsReady: session.tabsReady,
     };
     if (snapshotTimerRef.current !== null) {
       return;

@@ -127,6 +127,7 @@ pub async fn test_settings(
 pub struct OpenEditorBody {
     pub path: Option<String>,
     pub line: Option<u64>,
+    pub editor: Option<String>,
 }
 
 pub async fn open_in_editor(
@@ -150,7 +151,7 @@ pub async fn open_in_editor(
             .or(workspace.primary)
             .context("no project or workspace selected")?,
     };
-    extras::open_in_external_editor(&target, body.line)?;
+    crate::editor_open::open_with_editor(body.editor.as_deref(), &target, body.line)?;
     Ok(Json(json!({ "ok": true, "path": target })))
 }
 

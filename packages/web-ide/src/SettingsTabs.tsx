@@ -186,45 +186,56 @@ const AccentPicker: React.FC<{ value: string; onChange: (value: string) => void 
   </div>
 );
 
+const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'dark', label: '深色' },
+  { value: 'light', label: '浅色' },
+];
+
+const LANG_OPTIONS: { value: 'zh-CN' | 'en'; label: string }[] = [
+  { value: 'zh-CN', label: '简体中文' },
+  { value: 'en', label: 'English' },
+];
+
 const AppearanceSection: React.FC<{
   form: WebSettings;
   onPatch: (patch: Partial<WebSettings>) => void;
 }> = ({ form, onPatch }) => (
   <SettingsSection title="外观">
     <SettingsRow title="主题模式" description="跟随系统会自动匹配操作系统的深浅色">
-      <select
-        className="tn-input tn-input-sm"
-        value={form.theme}
-        onChange={(e) => onPatch({ theme: e.target.value as ThemeMode })}
-      >
-        <option value="system">跟随系统</option>
-        <option value="dark">深色</option>
-        <option value="light">浅色</option>
-      </select>
+      <div className="tn-segment-bar" role="radiogroup" aria-label="主题模式">
+        {THEME_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            role="radio"
+            aria-checked={form.theme === opt.value}
+            className={`tn-segment-item${form.theme === opt.value ? ' active' : ''}`}
+            onClick={() => onPatch({ theme: opt.value })}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
     </SettingsRow>
     <SettingsRow title="强调色" description="用于按钮、选中态与链接的主色调" stacked>
       <AccentPicker value={form.accent} onChange={(accent) => onPatch({ accent })} />
     </SettingsRow>
     <SettingsRow title="界面语言" description="切换后立即生效">
-      <select
-        className="tn-input tn-input-sm"
-        value={form.language}
-        onChange={(e) => onPatch({ language: e.target.value as 'zh-CN' | 'en' })}
-      >
-        <option value="zh-CN">简体中文</option>
-        <option value="en">English</option>
-      </select>
-    </SettingsRow>
-    <SettingsRow title="外部编辑器" description="从会话打开文件时使用的本地编辑器">
-      <select
-        className="tn-input tn-input-sm"
-        value={form.external_editor}
-        onChange={(e) => onPatch({ external_editor: e.target.value })}
-      >
-        <option value="cursor">Cursor</option>
-        <option value="code">VS Code</option>
-        <option value="open">系统默认应用</option>
-      </select>
+      <div className="tn-segment-bar" role="radiogroup" aria-label="界面语言">
+        {LANG_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            role="radio"
+            aria-checked={form.language === opt.value}
+            className={`tn-segment-item${form.language === opt.value ? ' active' : ''}`}
+            onClick={() => onPatch({ language: opt.value })}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
     </SettingsRow>
   </SettingsSection>
 );

@@ -10,6 +10,7 @@ import {
   WorkspaceTarget,
 } from './api';
 import { CloseIcon, FolderIcon, SparklesIcon, WorkspaceIcon } from './Icons';
+import { SelectMenu } from './SelectMenu';
 import { useNewSessionState } from './newSessionState';
 import { Picker } from './Picker';
 import { InlineCreateForm, TargetList } from './TargetSections';
@@ -287,15 +288,20 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
                   onChange={(e) => s.setTitle(e.target.value)}
                 />
               </label>
-              <label className="tn-field">
+              <div className="tn-field">
                 <span className="tn-field-label">初始模式</span>
-                <select value={s.mode} onChange={(e) => s.setMode(e.target.value as SessionMode)}>
-                  <option value="agent">Agent</option>
-                  <option value="plan">Plan</option>
-                  <option value="ask">Ask</option>
-                  <option value="debug">Debug</option>
-                </select>
-              </label>
+                <SelectMenu
+                  ariaLabel="初始模式"
+                  value={s.mode}
+                  options={[
+                    { value: 'agent', label: 'Agent' },
+                    { value: 'plan', label: 'Plan' },
+                    { value: 'ask', label: 'Ask' },
+                    { value: 'debug', label: 'Debug' },
+                  ]}
+                  onChange={(mode) => s.setMode(mode as SessionMode)}
+                />
+              </div>
             </div>
           )}
           {!isBind && <p className="tn-option-hint">{modeHint(s.mode)}</p>}
