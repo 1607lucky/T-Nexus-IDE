@@ -1,6 +1,6 @@
 {
   "name": "t-nexus-ide",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "T-Nexus IDE: Open-source local AI-native IDE with standalone Web workbench and Rust Core Engine",
   "workspaces": [
