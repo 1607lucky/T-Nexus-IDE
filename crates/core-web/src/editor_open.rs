@@ -2,7 +2,7 @@
 //! OpenIDEA, local folder open, and user-added custom apps with install checks.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 
@@ -126,6 +126,7 @@ fn macos_app_candidates(editor: &str) -> Vec<String> {
 
 #[cfg(target_os = "macos")]
 fn is_macos_app_installed(app: &str) -> bool {
+    use std::process::Stdio;
     if Path::new(app).exists() {
         return true;
     }

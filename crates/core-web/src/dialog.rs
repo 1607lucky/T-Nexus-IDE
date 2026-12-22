@@ -1,6 +1,6 @@
 use std::process::Command;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub fn pick_native(
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (mode, prompt, default_dir);
-        bail!("native file dialog is not supported on this platform")
+        anyhow::bail!("native file dialog is not supported on this platform")
     }
 }
 
@@ -88,7 +88,7 @@ fn pick_macos(
         if stderr.contains("-128") || stderr.to_lowercase().contains("cancel") {
             return Ok(DialogResult::Cancelled);
         }
-        bail!("native dialog failed: {}", stderr.trim());
+        anyhow::bail!("native dialog failed: {}", stderr.trim());
     }
 
     let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -123,7 +123,7 @@ fn pick_linux(
         if output.status.code() == Some(1) {
             return Ok(DialogResult::Cancelled);
         }
-        bail!("zenity dialog failed");
+        anyhow::bail!("zenity dialog failed");
     }
     let picked = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if picked.is_empty() {
