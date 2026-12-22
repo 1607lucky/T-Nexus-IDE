@@ -22,6 +22,7 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ form, onPatch, onNotify })
   const [checking, setChecking] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [progress, setProgress] = useState<[number, number] | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState('');
 
@@ -60,13 +61,22 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ form, onPatch, onNotify })
     }
     setDownloading(true);
     setError('');
+    // Poll /api/update/status for live progress while the download runs.
+    const poll = window.setInterval(() => {
+      void getUpdateStatus()
+        .then((s) => setProgress(s.downloadProgress ?? null))
+        .catch(() => undefined);
+    }, 400);
     try {
       const res = await downloadUpdate(result.latestVersion);
+      setProgress(null);
       await refresh();
       onNotify?.(`已下载并校验 v${res.version}`, 'success');
     } catch (err: unknown) {
       setError(errText(err));
     } finally {
+      window.clearInterval(poll);
+      setProgress(null);
       setDownloading(false);
     }
   };
@@ -178,14 +188,37 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ form, onPatch, onNotify })
                 <span className="tn-status-err">当前平台没有可用的便携升级包</span>
               )}
               {result.platformAsset && !stagedReady && (
-                <button
-                  type="button"
-                  className="tn-btn-subtle"
-                  onClick={() => void handleDownload()}
-                  disabled={busy}
-                >
-                  {downloading ? '正在下载并校验...' : '下载更新'}
-                </button>
+                <div className="tn-update-download">
+                  <button
+                    type="button"
+                    className="tn-btn-subtle"
+                    onClick={() => void handleDownload()}
+                    disabled={busy}
+                  >
+                    {downloading ? '正在下载并校验...' : '下载更新'}
+                  </button>
+                  {downloading && progress && progress[1] > 0 && (
+                    <div
+                      className="tn-update-progress"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.min(100, Math.round((progress[0] / progress[1]) * 100))}
+                    >
+                      <div
+                        className="tn-update-progress-fill"
+                        style={{
+                          width: `${Math.min(100, Math.round((progress[0] / progress[1]) * 100))}%`,
+                        }}
+                      />
+                      <span className="tn-update-progress-text">
+                        {formatSize(progress[0])} / {formatSize(progress[1])} ·{' '}
+                        {Math.min(100, Math.round((progress[0] / progress[1]) * 100))}%
+                      </span>
+                    </div>
+                  )}
+                  {downloading && !progress && <span className="tn-update-muted">连接中…</span>}
+                </div>
               )}
               {stagedReady && (
                 <button

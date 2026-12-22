@@ -2,6 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -26,6 +27,22 @@ pub fn validate_asset_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Global download progress (bytes received / total), reported via
+/// `/api/update/status` while a download is in flight.
+static PROGRESS_RECEIVED: AtomicU64 = AtomicU64::new(0);
+static PROGRESS_TOTAL: AtomicU64 = AtomicU64::new(0);
+static PROGRESS_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub fn download_progress() -> Option<(u64, u64)> {
+    if !PROGRESS_ACTIVE.load(Ordering::Relaxed) {
+        return None;
+    }
+    Some((
+        PROGRESS_RECEIVED.load(Ordering::Relaxed),
+        PROGRESS_TOTAL.load(Ordering::Relaxed),
+    ))
+}
+
 pub async fn download_file(raw_url: &str, dest: &Path) -> Result<u64> {
     let url = apply_download_prefix(raw_url);
     let client = http_client(DOWNLOAD_TIMEOUT)?;
@@ -37,15 +54,26 @@ pub async fn download_file(raw_url: &str, dest: &Path) -> Result<u64> {
     if !resp.status().is_success() {
         bail!("下载升级包失败: HTTP {}", resp.status());
     }
-    if resp
-        .content_length()
-        .is_some_and(|n| n > MAX_DOWNLOAD_BYTES)
-    {
+    let content_length = resp.content_length().unwrap_or(0);
+    if content_length > MAX_DOWNLOAD_BYTES {
         bail!(
             "升级包超过大小限制 ({} MB)",
             MAX_DOWNLOAD_BYTES / 1024 / 1024
         );
     }
+    PROGRESS_TOTAL.store(content_length, Ordering::Relaxed);
+    PROGRESS_RECEIVED.store(0, Ordering::Relaxed);
+    PROGRESS_ACTIVE.store(true, Ordering::Relaxed);
+    let result = download_to_file(resp, dest, content_length).await;
+    PROGRESS_ACTIVE.store(false, Ordering::Relaxed);
+    result
+}
+
+async fn download_to_file(
+    resp: reqwest::Response,
+    dest: &Path,
+    content_length: u64,
+) -> Result<u64> {
     let part = dest.with_extension("part");
     let mut file = fs::File::create(&part).with_context(|| format!("create {}", part.display()))?;
     let mut stream = resp.bytes_stream();
@@ -62,6 +90,10 @@ pub async fn download_file(raw_url: &str, dest: &Path) -> Result<u64> {
             );
         }
         file.write_all(&bytes).context("写入升级包失败")?;
+        PROGRESS_RECEIVED.store(total, Ordering::Relaxed);
+        if content_length == 0 {
+            PROGRESS_TOTAL.store(total, Ordering::Relaxed);
+        }
     }
     file.flush()?;
     drop(file);

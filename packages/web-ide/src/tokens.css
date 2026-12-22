@@ -1,24 +1,25 @@
 :root,
 [data-theme='dark'] {
-  --bg-sidebar: #111214;
-  --bg-main: #16171a;
-  --bg-surface: #1d1f24;
-  --bg-surface-hover: #252830;
-  --bg-surface-active: #2a2e38;
-  --bg-input: #131518;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text-primary: #eef0f4;
-  --text-secondary: #9aa0ad;
-  --text-muted: #6c7382;
-  --accent: #6f8f3f;
-  --accent-hover: #7fa34a;
-  --accent-soft: rgba(111, 143, 63, 0.18);
-  --success: #34d399;
-  --success-soft: rgba(52, 211, 153, 0.14);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
-  --warning: #fbbf24;
+  /* JetBrains New UI Dark palette */
+  --bg-sidebar: #2b2d30;
+  --bg-main: #1e1f22;
+  --bg-surface: #2b2d30;
+  --bg-surface-hover: #393b40;
+  --bg-surface-active: #43454a;
+  --bg-input: #1e1f22;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.17);
+  --text-primary: #dfe1e5;
+  --text-secondary: #a8abb0;
+  --text-muted: #787c80;
+  --accent: #3574f0;
+  --accent-hover: #4a88c7;
+  --accent-soft: rgba(53, 116, 240, 0.2);
+  --success: #57965c;
+  --success-soft: rgba(87, 150, 92, 0.18);
+  --danger: #db5c5c;
+  --danger-soft: rgba(219, 92, 92, 0.16);
+  --warning: #d6ae58;
   --shadow-lg: 0 20px 60px rgba(0, 0, 0, 0.55);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
   --radius-sm: 6px;
@@ -50,7 +51,7 @@
   --tnexus-ui-list-activeSelectionBackground: var(--bg-surface-active);
   --tnexus-ui-badge-background: var(--accent-soft);
   --tnexus-ui-badge-foreground: var(--accent);
-  --tnexus-ui-textCodeBlock-background: #101216;
+  --tnexus-ui-textCodeBlock-background: #1e1f22;
   --tnexus-ui-font-family:
     'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei',
     sans-serif;
@@ -61,7 +62,7 @@
   --tnexus-pane: var(--bg-main);
   --tnexus-surface: var(--bg-surface);
   --tnexus-surface-raised: var(--bg-surface-hover);
-  --tnexus-code-bg: #111317;
+  --tnexus-code-bg: #1e1f22;
   --tnexus-text: var(--text-primary);
   --tnexus-text-secondary: var(--text-secondary);
   --tnexus-muted: var(--text-muted);
@@ -71,31 +72,32 @@
   --tnexus-btn-primary-bg: var(--accent);
   --tnexus-btn-primary-fg: #ffffff;
   --tnexus-hover-overlay: rgba(22, 23, 26, 0.92);
-  --tnexus-link: #7aa2ff;
+  --tnexus-link: #6f9dff;
   --tnexus-shimmer-edge: #6c7382;
   --tnexus-shimmer-mid: #eef0f4;
 }
 
 [data-theme='light'] {
-  --bg-sidebar: #f4f5f7;
+  /* JetBrains New UI Light palette */
+  --bg-sidebar: #f7f8fa;
   --bg-main: #ffffff;
   --bg-surface: #f7f8fa;
-  --bg-surface-hover: #eceef2;
-  --bg-surface-active: #e4e7ee;
+  --bg-surface-hover: #e9ebee;
+  --bg-surface-active: #dde0e4;
   --bg-input: #ffffff;
-  --border-subtle: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.18);
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-muted: #8b93a1;
-  --accent: #6f8f3f;
-  --accent-hover: #5e7a35;
-  --accent-soft: rgba(111, 143, 63, 0.12);
-  --success: #059669;
-  --success-soft: rgba(5, 150, 105, 0.12);
-  --danger: #dc2626;
-  --danger-soft: rgba(220, 38, 38, 0.12);
-  --warning: #d97706;
+  --border-subtle: rgba(31, 35, 40, 0.13);
+  --border-strong: rgba(31, 35, 40, 0.24);
+  --text-primary: #1f2328;
+  --text-secondary: #6c707e;
+  --text-muted: #a0a4ad;
+  --accent: #3574f0;
+  --accent-hover: #3574f0;
+  --accent-soft: rgba(53, 116, 240, 0.14);
+  --success: #219653;
+  --success-soft: rgba(33, 150, 83, 0.12);
+  --danger: #c43333;
+  --danger-soft: rgba(196, 51, 51, 0.12);
+  --warning: #d6ae58;
   --shadow-lg: 0 20px 60px rgba(15, 23, 42, 0.16);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
 

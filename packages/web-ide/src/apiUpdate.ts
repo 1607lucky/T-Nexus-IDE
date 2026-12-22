@@ -37,6 +37,8 @@ export interface UpdateStatus {
   lastCheckedAt?: number | null;
   lastResult?: UpdateCheckResult | null;
   staged?: StagedUpdate | null;
+  /** In-flight download progress: (received bytes, total bytes). */
+  downloadProgress?: [number, number] | null;
 }
 
 export interface UpdateDownloadResult {

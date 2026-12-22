@@ -58,7 +58,7 @@ fn default_theme() -> String {
 }
 
 fn default_accent() -> String {
-    "#6f8f3f".into()
+    "#3574f0".into()
 }
 
 fn default_model() -> String {

@@ -20,29 +20,13 @@ import type { FileDiffData } from './DiffModal';
 import { connectHostBridge } from './hostBridge';
 import type { UnifiedSession } from './Sidebar';
 import { hexToRgba, lighten, resolveTheme } from './theme';
+import { persistSidebarCollapsed, readSidebarCollapsed } from './sidebarPrefs';
 import { useToasts } from './Toast';
 
 interface PendingSession {
   title: string;
   mode: SessionMode;
   target: SessionTarget;
-}
-
-const SIDEBAR_COLLAPSED_KEY = 'tnexus-sidebar-collapsed';
-const SIDEBAR_LAST_USED_KEY = 'tnexus-sidebar-last-used';
-/** Collapse the sidebar automatically after this long without expanding it. */
-const SIDEBAR_AUTO_COLLAPSE_MS = 24 * 60 * 60 * 1000;
-
-function readSidebarCollapsed(): boolean {
-  try {
-    if (localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1') {
-      return true;
-    }
-    const lastUsed = Number(localStorage.getItem(SIDEBAR_LAST_USED_KEY) ?? '0');
-    return lastUsed > 0 && Date.now() - lastUsed > SIDEBAR_AUTO_COLLAPSE_MS;
-  } catch {
-    return false;
-  }
 }
 
 export function useWorkbench() {
@@ -75,8 +59,11 @@ export function useWorkbench() {
   }, [resolvedTheme]);
 
   useEffect(() => {
-    const accent = settings?.accent?.trim();
-    if (!accent) {
+    // Empty or the legacy olive default both mean "follow the theme accent"
+    // (JetBrains blue); only a user-picked color overrides it.
+    const LEGACY_ACCENT = '#6f8f3f';
+    const accent = settings?.accent?.trim().toLowerCase();
+    if (!accent || accent === LEGACY_ACCENT) {
       return;
     }
     const root = document.documentElement;
@@ -88,14 +75,7 @@ export function useWorkbench() {
   // Persist the sidebar collapse state; while expanded, keep stamping the
   // last-used time so the auto-collapse-after-idle check stays fresh.
   useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? '1' : '0');
-      if (!sidebarCollapsed) {
-        localStorage.setItem(SIDEBAR_LAST_USED_KEY, String(Date.now()));
-      }
-    } catch {
-      // ignore storage quota errors
-    }
+    persistSidebarCollapsed(sidebarCollapsed);
   }, [sidebarCollapsed]);
 
   const refreshData = useCallback(() => {

@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::paths::tnexus_home;
 use crate::settings::load_settings;
 use crate::update_apply;
-use crate::update_archive::{download_file, stage_archive, validate_asset_name, verify_sha256};
+use crate::update_archive::{
+    download_file, download_progress, stage_archive, validate_asset_name, verify_sha256,
+};
 use crate::update_net::fetch_latest;
 
 const CHECK_TTL_MS: u64 = 24 * 60 * 60 * 1000;
@@ -77,6 +79,8 @@ pub struct UpdateStatus {
     pub last_checked_at: Option<u64>,
     pub last_result: Option<UpdateCheckResult>,
     pub staged: Option<StagedUpdate>,
+    /// In-flight download progress: (received bytes, total bytes).
+    pub download_progress: Option<(u64, u64)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -131,6 +135,7 @@ pub fn status() -> UpdateStatus {
         last_checked_at: state.last_checked_at,
         last_result,
         staged,
+        download_progress: download_progress(),
     }
 }
 

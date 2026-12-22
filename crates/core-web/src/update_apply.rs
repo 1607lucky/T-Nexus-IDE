@@ -105,7 +105,7 @@ pub fn apply_staged(staged: &StagedUpdate, restart: bool) -> Result<UpdateApplyR
             version: staged.version.clone(),
             restarting: true,
             install_dir: install_dir.display().to_string(),
-            message: format!("升级包已就绪，正在重启并应用 v{}", staged.version),
+            message: format!("升级包已就绪，正在重启并应用 {}", staged.version),
         });
     }
     apply_sync(&staged_dir, &install_dir)?;
@@ -114,7 +114,7 @@ pub fn apply_staged(staged: &StagedUpdate, restart: bool) -> Result<UpdateApplyR
         version: staged.version.clone(),
         restarting: false,
         install_dir: install_dir.display().to_string(),
-        message: format!("升级文件已替换，重启后生效 (v{})", staged.version),
+        message: format!("升级文件已替换，重启后生效 ({})", staged.version),
     })
 }
 
@@ -195,6 +195,16 @@ fn spawn_script(script: &Path) -> Result<()> {
         c.arg(script);
         c
     };
+    // Neutral working directory: if the script's cwd sits inside the install
+    // dir, `mv INSTALL BACKUP` fails with EBUSY/EPERM on macOS and the update
+    // silently rolls back forever. Run from HOME instead.
+    if let Some(home) = std::env::var("HOME")
+        .ok()
+        .or_else(|| std::env::var("USERPROFILE").ok())
+        .map(PathBuf::from)
+    {
+        cmd.current_dir(home);
+    }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -214,6 +224,7 @@ fn unix_script(staged: &StagedUpdate, install_dir: &Path, pid: u32, port: Option
     format!(
         r#"#!/bin/sh
 set -eu
+cd /
 LOG="$HOME/.t-nexus/update-apply.log"
 exec >> "$LOG" 2>&1
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] applying update {version} (pid {pid})"
@@ -221,7 +232,14 @@ echo "[$(date '+%Y-%m-%d %H:%M:%S')] applying update {version} (pid {pid})"
 STAGE={stage}
 NEW="${{INSTALL}}.new"
 BACKUP="${{INSTALL}}.backup"
-while kill -0 {pid} 2>/dev/null; do sleep 0.2; done
+# Wait for the OLD web process; give it at most 30s before proceeding anyway.
+i=0
+while kill -0 {pid} 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.2; i=$((i+1)); done
+if kill -0 {pid} 2>/dev/null; then
+  echo "old process still alive after 30s, killing it"
+  kill {pid} 2>/dev/null || true
+  sleep 1
+fi
 DAEMON_PID_FILE="$HOME/.t-nexus/web-daemon.pid"
 if [ -f "$DAEMON_PID_FILE" ]; then
   kill "$(cat "$DAEMON_PID_FILE")" 2>/dev/null || true
@@ -261,6 +279,7 @@ fn windows_script(
         .unwrap_or_default();
     format!(
         r#"$ErrorActionPreference = 'Continue'
+cd $env:USERPROFILE
 $log = Join-Path $env:USERPROFILE '.t-nexus\update-apply.log'
 try {{ Start-Transcript -Path $log -Append | Out-Null }} catch {{}}
 Write-Output "applying update {version} (pid {pid})"
