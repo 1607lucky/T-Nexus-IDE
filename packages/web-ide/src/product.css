@@ -863,8 +863,23 @@
   border-color: var(--border-strong);
 }
 
-.tn-inspector-btn {
+.tn-inspector-btn,
+.tn-diag-btn {
   position: relative;
+}
+
+.tn-diag-btn.has-error {
+  color: var(--danger);
+}
+
+.tn-diag-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
 }
 
 .tn-badge-count {

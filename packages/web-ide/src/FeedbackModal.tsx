@@ -133,9 +133,19 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
         </div>
 
         <div className="tn-feedback-body">
-          {context?.messageId && (
+          {(snapshot?.sessionId || context?.messageId) && (
             <div className="tn-feedback-anchor">
-              已锚定消息：<code>{context.messageId}</code>
+              {snapshot?.sessionId && (
+                <>
+                  当前会话：<code>{snapshot.sessionId}</code>
+                </>
+              )}
+              {context?.messageId && (
+                <>
+                  {' '}
+                  · 锚定消息：<code>{context.messageId}</code>
+                </>
+              )}
             </div>
           )}
 

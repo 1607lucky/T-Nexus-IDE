@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { WorkspaceState } from './api';
 import {
+  BugIcon,
   CommandIcon,
   DownloadIcon,
   ExternalIcon,
@@ -19,11 +20,13 @@ interface ContextHeaderProps {
   inspectorOpen: boolean;
   changeCount: number;
   canExport: boolean;
+  hasError?: boolean;
   onExpandSidebar: () => void;
   onRenameTitle: (nextTitle: string) => void;
   onSwitchTarget: () => void;
   onOpenInEditor: () => void;
   onExport: () => void;
+  onExportDiagnostics: () => void;
   onOpenPalette: () => void;
   onToggleInspector: () => void;
   runningSessions?: { id: string; title: string }[];
@@ -141,6 +144,16 @@ export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
             <DownloadIcon size={15} />
           </button>
         )}
+        <button
+          type="button"
+          className={`tn-icon-ghost tn-diag-btn${p.hasError ? ' has-error' : ''}`}
+          title={p.hasError ? '本会话出现异常，点击导出诊断并反馈' : '导出当前会话诊断并反馈'}
+          aria-label="导出当前会话诊断并反馈"
+          onClick={p.onExportDiagnostics}
+        >
+          <BugIcon size={15} />
+          {p.hasError && <span className="tn-diag-dot" aria-hidden="true" />}
+        </button>
         <button type="button" className="tn-icon-ghost" title="快速切换" onClick={p.onOpenPalette}>
           <CommandIcon size={15} />
         </button>

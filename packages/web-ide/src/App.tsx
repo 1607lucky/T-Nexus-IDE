@@ -151,6 +151,11 @@ export const WebIdeApp: React.FC = () => {
           inspectorOpen={wb.inspectorOpen}
           changeCount={wb.snapshot?.checkpoints.length ?? 0}
           canExport={(wb.snapshot?.messageCount ?? 0) > 0}
+          hasError={Boolean(
+            wb.snapshot?.tabs
+              .find((t) => t.id === wb.snapshot?.sessionId)
+              ?.messages.some((m) => Boolean(m.error))
+          )}
           onExpandSidebar={() => wb.setSidebarCollapsed(false)}
           onRenameTitle={(title) => {
             if (wb.snapshot?.sessionId) {
@@ -162,6 +167,12 @@ export const WebIdeApp: React.FC = () => {
           onExport={() => {
             dispatchChatAction({ action: 'export' });
             wb.toast.push('已复制 Markdown 到剪贴板', 'success');
+          }}
+          onExportDiagnostics={() => {
+            const active = wb.snapshot?.tabs.find((t) => t.id === wb.snapshot?.sessionId);
+            const lastErr = [...(active?.messages ?? [])].reverse().find((m) => Boolean(m.error));
+            setFeedbackCtx(lastErr ? { messageId: lastErr.id, error: lastErr.error } : null);
+            setFeedbackOpen(true);
           }}
           onOpenPalette={() => wb.setPaletteOpen(true)}
           onToggleInspector={() => wb.setInspectorOpen((prev) => !prev)}
