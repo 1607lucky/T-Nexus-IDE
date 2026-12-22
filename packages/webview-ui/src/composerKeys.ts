@@ -7,7 +7,8 @@ export function looksLikeCodePaste(text: string): boolean {
   if (trimmed.length < 24) {
     return false;
   }
-  return trimmed.includes('\n') || /[{};=]|function |const |import |error:|Exception/.test(trimmed);
+  const lines = trimmed.split('\n').length;
+  return lines >= 12 || trimmed.length >= 800;
 }
 
 export function extractMentionQuery(text: string): string | null {
@@ -23,24 +24,53 @@ export function extractSlashQuery(text: string): string | null {
 interface SpeechRec {
   lang: string;
   start: () => void;
+  stop: () => void;
   onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
 }
 
-export function startDictation(onText: (text: string) => void): void {
-  const Speech = (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec })
-    .webkitSpeechRecognition;
+type SpeechCtor = new () => SpeechRec;
+
+function getSpeechCtor(): SpeechCtor | undefined {
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechCtor;
+    webkitSpeechRecognition?: SpeechCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition;
+}
+
+export function isDictationSupported(): boolean {
+  return typeof window !== 'undefined' && Boolean(getSpeechCtor());
+}
+
+export function startDictation(
+  onText: (text: string) => void,
+  onEnd?: () => void
+): (() => void) | null {
+  const Speech = getSpeechCtor();
   if (!Speech) {
-    return;
+    onEnd?.();
+    return null;
   }
   const rec = new Speech();
-  rec.lang = 'zh-CN';
+  rec.lang = navigator.language || 'zh-CN';
   rec.onresult = (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => {
     const text = ev.results[0]?.[0]?.transcript;
     if (text) {
       onText(text);
     }
   };
+  rec.onend = () => onEnd?.();
+  rec.onerror = () => onEnd?.();
   rec.start();
+  return () => {
+    try {
+      rec.stop();
+    } catch {
+      // ignore stop errors when already ended
+    }
+  };
 }
 
 export interface ComposerKeyState {
@@ -83,7 +113,7 @@ export function resolveComposerKey(
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       return { type: 'moveMention', dir: e.key === 'ArrowDown' ? 1 : -1 };
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
       return { type: 'pickMention' };
     }
   }
@@ -91,7 +121,7 @@ export function resolveComposerKey(
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       return { type: 'moveSlash', dir: e.key === 'ArrowDown' ? 1 : -1 };
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
       return { type: 'pickSlash', pin: e.altKey };
     }
   }

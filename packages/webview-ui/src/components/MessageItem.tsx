@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useT } from '../i18n';
 import { postToHost } from '../services/host';
 import { ChatMessage } from '../types';
-import { CopyIcon, EditIcon, ForkIcon, RetryIcon } from './Icons';
+import { BugIcon, CopyIcon, EditIcon, ForkIcon, RetryIcon, UndoIcon } from './Icons';
 import { AssistantText, MessageBlocks } from './MessageBlocks';
 import { MessageSources } from './MessageSources';
 import { TaskStatus } from './TaskStatus';
@@ -18,6 +18,7 @@ interface MessageItemProps {
     managedRetry?: boolean
   ) => void;
   onEdit: (messageId: string, nextContent: string) => void;
+  onRecall?: (messageId: string) => void;
   onRetry: (messageId: string) => void;
   onFork: (messageId: string) => void;
   onAnswer: (questionId: string, answer: string) => void;
@@ -69,12 +70,13 @@ const MessageHeader: React.FC<{
   busy: boolean;
   editing: boolean;
   onStartEdit: () => void;
+  onRecall?: () => void;
   onRetry: () => void;
   onFork: () => void;
-}> = ({ message, busy, editing, onStartEdit, onRetry, onFork }) => {
+}> = ({ message, busy, editing, onStartEdit, onRecall, onRetry, onFork }) => {
   const t = useT();
   const [copied, setCopied] = useState(false);
-  if (busy || editing) {
+  if (editing || (busy && message.role !== 'user')) {
     return null;
   }
   const handleCopy = () => {
@@ -85,7 +87,18 @@ const MessageHeader: React.FC<{
   return (
     <div className="tnexus-msg-head">
       <div className="tnexus-msg-actions">
-        {message.role === 'user' && (
+        {message.role === 'user' && onRecall && (
+          <button
+            type="button"
+            className="tnexus-icon-btn tnexus-icon-sm"
+            onClick={onRecall}
+            title="撤回编辑"
+            aria-label="撤回编辑"
+          >
+            <UndoIcon size={12} />
+          </button>
+        )}
+        {message.role === 'user' && !onRecall && !busy && (
           <button
             type="button"
             className="tnexus-icon-btn tnexus-icon-sm"
@@ -107,15 +120,17 @@ const MessageHeader: React.FC<{
             <RetryIcon size={12} />
           </button>
         )}
-        <button
-          type="button"
-          className="tnexus-icon-btn tnexus-icon-sm"
-          onClick={onFork}
-          title={t('forkTitle')}
-          aria-label={t('forkTitle')}
-        >
-          <ForkIcon size={12} />
-        </button>
+        {!busy && (
+          <button
+            type="button"
+            className="tnexus-icon-btn tnexus-icon-sm"
+            onClick={onFork}
+            title={t('forkTitle')}
+            aria-label={t('forkTitle')}
+          >
+            <ForkIcon size={12} />
+          </button>
+        )}
         <button
           type="button"
           className="tnexus-icon-btn tnexus-icon-sm"
@@ -125,6 +140,23 @@ const MessageHeader: React.FC<{
         >
           {copied ? <span style={{ fontSize: 11 }}>✓</span> : <CopyIcon size={12} />}
         </button>
+        {message.role === 'assistant' && !message.streaming && (
+          <button
+            type="button"
+            className="tnexus-icon-btn tnexus-icon-sm"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent('tnexus-open-feedback', {
+                  detail: { messageId: message.id, error: message.error },
+                })
+              )
+            }
+            title="反馈此回复的问题"
+            aria-label="反馈此回复的问题"
+          >
+            <BugIcon size={12} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -210,6 +242,19 @@ const MessageItemInner: React.FC<MessageItemProps> = (p) => {
           <button type="button" className="tnexus-ghost-btn" onClick={() => p.onRetry(message.id)}>
             {t('retryTitle')}
           </button>
+          <button
+            type="button"
+            className="tnexus-ghost-btn"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent('tnexus-open-feedback', {
+                  detail: { messageId: message.id, error: message.error },
+                })
+              )
+            }
+          >
+            导出诊断并反馈
+          </button>
         </div>
       )}
       {message.role === 'assistant' && <TaskStatus message={message} />}
@@ -218,6 +263,7 @@ const MessageItemInner: React.FC<MessageItemProps> = (p) => {
         busy={p.busy}
         editing={editing}
         onStartEdit={() => setEditing(true)}
+        onRecall={p.onRecall ? () => p.onRecall?.(message.id) : undefined}
         onRetry={() => p.onRetry(message.id)}
         onFork={() => p.onFork(message.id)}
       />
@@ -226,3 +272,35 @@ const MessageItemInner: React.FC<MessageItemProps> = (p) => {
 };
 
 export const MessageItem = React.memo(MessageItemInner);
+
+export const MessageList: React.FC<{
+  messages: ChatMessage[];
+  busy: boolean;
+  contentRef: React.RefObject<HTMLDivElement>;
+  debugMode: boolean;
+  onApprove: (id: string, approved: boolean, reason?: string, managedRetry?: boolean) => void;
+  onAnswer: (id: string, answer: string) => void;
+  onBuildPlan: (markdown: string) => void;
+  onEdit: (id: string, next: string) => void;
+  onRecall: (id: string) => void;
+  onRetry: (id: string) => void;
+  onFork: (id: string) => void;
+}> = (p) => (
+  <main className="tnexus-messages" ref={p.contentRef}>
+    {p.messages.map((m) => (
+      <MessageItem
+        key={m.id}
+        message={m}
+        busy={p.busy}
+        debugMode={p.debugMode}
+        onApprove={p.onApprove}
+        onAnswer={p.onAnswer}
+        onBuildPlan={p.onBuildPlan}
+        onEdit={p.onEdit}
+        onRecall={p.onRecall}
+        onRetry={p.onRetry}
+        onFork={p.onFork}
+      />
+    ))}
+  </main>
+);

@@ -1,12 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { postToHost } from '../services/host';
-import { looksLikeCodePaste, resolveComposerKey, startDictation } from '../composerKeys';
+import { looksLikeCodePaste, resolveComposerKey } from '../composerKeys';
+import { saveSessionDraft, useComposerInput } from './composerDrafts';
 import { syncPopupMenus, useAutosize, useFocusOnMessage } from './composerHooks';
 import { composerPlaceholderKey } from '../composerPlaceholder';
 import { ContextAttachment, QueuedPrompt, SessionMode, SlashCommandItem } from '../types';
 import {
   ContextChips,
+  flattenMentionFiles,
   handleDropFiles,
   handlePasteImages,
   MentionMenu,
@@ -18,6 +20,8 @@ import { useContextPopover } from './useContextPopover';
 import { useComposerDrag } from './useComposerDrag';
 
 interface ComposerProps {
+  sessionId: string;
+  userPrompts: string[];
   busy: boolean;
   mode: SessionMode;
   activeModel: string;
@@ -26,9 +30,7 @@ interface ComposerProps {
   autoRun: boolean;
   permissionMode?: 'ask' | 'auto' | 'always';
   estimatedTokens: number;
-  /** Real prompt size (tokens) from the last LLM response; primary meter value when present. */
   realPromptTokens?: number | null;
-  /** Configured model context window (tokens); null/undefined = default 128k. */
   contextWindow?: number | null;
   usageLabel?: string;
   attachments: ContextAttachment[];
@@ -64,46 +66,36 @@ interface ComposerProps {
 
 export const Composer: React.FC<ComposerProps> = (props) => {
   const t = useT();
-  const [input, setInput] = useState('');
   const [mentionOpen, setMentionOpen] = useState(false);
   const [slashOpen, setSlashOpen] = useState(false);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [slashIdx, setSlashIdx] = useState(0);
   const [modeMenu, setModeMenu] = useState(false);
-  // The meter prefers the REAL prompt size reported by the last LLM response
-  // (system prompt + tool defs + full history as actually sent), falling back
-  // to the local estimator while the conversation is still fresh.
-  const conversationMeterTokens =
-    props.realPromptTokens ?? props.estimatedTokens + Math.ceil(input.length / 4);
-  const contextPopover = useContextPopover(conversationMeterTokens, props.contextWindow);
   const lastEnterAt = useRef(0);
   const pasteAsText = useRef(false);
   const composingRef = useRef(false);
   const compEndAt = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const openModeMenu = useCallback(() => setModeMenu(true), []);
+
+  const { input, setInput, recording, toggleVoice, resetHistory, tryPromptHistory } =
+    useComposerInput(props.sessionId, props.userPrompts, textareaRef, openModeMenu);
+
+  const orderedMentions = useMemo(
+    () => flattenMentionFiles(props.fileSuggestions),
+    [props.fileSuggestions]
+  );
+  const conversationMeterTokens =
+    props.realPromptTokens ?? props.estimatedTokens + Math.ceil(input.length / 4);
+  const contextPopover = useContextPopover(conversationMeterTokens, props.contextWindow);
+
   useFocusOnMessage(textareaRef);
   useAutosize(textareaRef, input);
 
-  useEffect(() => {
-    const onMenu = () => setModeMenu(true);
-    window.addEventListener('tnexus-mode-menu', onMenu);
-    return () => window.removeEventListener('tnexus-mode-menu', onMenu);
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && (mentionOpen || slashOpen)) {
-        setMentionOpen(false);
-        setSlashOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [mentionOpen, slashOpen]);
-
   const handleChange = (next: string) => {
     setInput(next);
+    resetHistory();
     setMentionIdx(0);
     setSlashIdx(0);
     syncPopupMenus(next, setSlashOpen, setMentionOpen);
@@ -147,8 +139,10 @@ export const Composer: React.FC<ComposerProps> = (props) => {
     }
     setMentionOpen(false);
     setSlashOpen(false);
+    resetHistory();
     props.onSend(trimmed, { steer });
     setInput('');
+    saveSessionDraft(props.sessionId, '');
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -163,12 +157,15 @@ export const Composer: React.FC<ComposerProps> = (props) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') {
       pasteAsText.current = e.shiftKey;
     }
+    if (tryPromptHistory(e, mentionOpen || slashOpen)) {
+      return;
+    }
     const action = resolveComposerKey(
       e,
       {
         mentionOpen,
         slashOpen,
-        suggestionCount: props.fileSuggestions.length,
+        suggestionCount: orderedMentions.length,
         mentionIdx,
         slashIdx,
         slashCount: props.slashCommands.length,
@@ -181,11 +178,9 @@ export const Composer: React.FC<ComposerProps> = (props) => {
     }
     e.preventDefault();
     if (action.type === 'moveMention') {
-      setMentionIdx(
-        (i) => (i + action.dir + props.fileSuggestions.length) % props.fileSuggestions.length
-      );
+      setMentionIdx((i) => (i + action.dir + orderedMentions.length) % orderedMentions.length);
     } else if (action.type === 'pickMention') {
-      handlePickFile(props.fileSuggestions[mentionIdx] ?? props.fileSuggestions[0]);
+      handlePickFile(orderedMentions[mentionIdx] ?? orderedMentions[0]);
     } else if (action.type === 'moveSlash') {
       setSlashIdx(
         (i) => (i + action.dir + props.slashCommands.length) % props.slashCommands.length
@@ -204,7 +199,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
     } else if (action.type === 'cycleModel') {
       props.onModelChange(cycleModel(props.models, props.activeModel, 1));
     } else if (action.type === 'dictate') {
-      startDictation((text) => setInput((prev) => `${prev} ${text}`.trim()));
+      toggleVoice();
     } else if (action.type === 'submit') {
       lastEnterAt.current = Date.now();
       if (action.steer && props.busy && !input.trim()) {
@@ -222,8 +217,10 @@ export const Composer: React.FC<ComposerProps> = (props) => {
 
   const { dragging, onDragOver, onDragLeave, onDrop } = useComposerDrag(
     props.onAddImage,
-    props.onAddFile
+    props.onAddFile,
+    props.onAddPaste
   );
+
   return (
     <footer
       className="tnexus-composer"
@@ -246,7 +243,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
           onPick={(cmd) => handlePickSlash(cmd, false)}
         />
       )}
-      {mentionOpen && props.fileSuggestions.length > 0 && (
+      {mentionOpen && orderedMentions.length > 0 && (
         <MentionMenu
           files={props.fileSuggestions}
           activeIndex={mentionIdx}
@@ -254,9 +251,22 @@ export const Composer: React.FC<ComposerProps> = (props) => {
         />
       )}
       <div className={`tnexus-composer-card${dragging ? ' dragging' : ''}`}>
+        {dragging && <div className="tnexus-drop-overlay">松开以添加图片或文件到上下文</div>}
         {(props.mode === 'custom' || props.pinnedSkill) && (
           <div className="tnexus-composer-tools">
-            {props.pinnedSkill && <span className="tnexus-skill-badge">/{props.pinnedSkill}</span>}
+            {props.pinnedSkill && (
+              <span className="tnexus-skill-badge">
+                <span>/{props.pinnedSkill}</span>
+                <button
+                  type="button"
+                  className="tnexus-chip-rm"
+                  aria-label="取消固定技能"
+                  onClick={() => props.onPinnedSkillChange('')}
+                >
+                  ×
+                </button>
+              </span>
+            )}
             {props.mode === 'custom' && (
               <input
                 className="tnexus-history-search"
@@ -267,7 +277,17 @@ export const Composer: React.FC<ComposerProps> = (props) => {
             )}
           </div>
         )}
-        <ContextChips attachments={props.attachments} onRemove={props.onRemoveAttachment} />
+        <ContextChips
+          attachments={props.attachments}
+          onRemove={props.onRemoveAttachment}
+          onExpandPaste={(att) => {
+            if (att.content) {
+              setInput((prev) => (prev ? `${prev}\n${att.content}` : (att.content ?? '')));
+              props.onRemoveAttachment(att.id);
+              textareaRef.current?.focus();
+            }
+          }}
+        />
         <textarea
           ref={textareaRef}
           className="tnexus-input"
@@ -316,8 +336,10 @@ export const Composer: React.FC<ComposerProps> = (props) => {
                   dataTransfer: { files: e.target.files },
                 } as React.DragEvent<HTMLElement>,
                 props.onAddImage,
-                props.onAddFile
+                props.onAddFile,
+                props.onAddPaste
               );
+              e.target.value = '';
             }
           }}
         />
@@ -338,6 +360,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
             Boolean(input.trim()) ||
             props.attachments.some((a) => a.kind === 'image' || a.filePath === 'clipboard')
           }
+          recording={recording}
           modeMenuOpen={modeMenu}
           onModeMenuOpenChange={setModeMenu}
           onModeChange={props.onModeChange}
@@ -348,10 +371,12 @@ export const Composer: React.FC<ComposerProps> = (props) => {
           onMaxModeChange={props.onMaxModeChange}
           onReasoningChange={props.onReasoningChange}
           onSubmit={() => handleSubmit(false)}
+          onSteer={() => handleSubmit(true)}
           onStop={props.onStop}
           onMention={() => handleChange(`${input}${input.endsWith(' ') || !input ? '@' : ' @'}`)}
           onAttach={() => fileRef.current?.click()}
-          onVoice={() => startDictation((text) => setInput((prev) => `${prev} ${text}`.trim()))}
+          onVoice={toggleVoice}
+          onAutoCompact={props.onAutoCompact}
           contextOpen={contextPopover.open}
           onToggleContext={contextPopover.toggle}
         />

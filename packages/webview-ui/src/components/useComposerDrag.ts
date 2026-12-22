@@ -3,7 +3,8 @@ import { handleDropFiles } from './ContextChips';
 
 export function useComposerDrag(
   onAddImage: (name: string, dataUrl: string) => void,
-  onAddFile: (path: string) => void
+  onAddFile: (path: string) => void,
+  onAddPaste?: (content: string) => void
 ) {
   const [dragging, setDragging] = useState(false);
   const onDragOver = (e: React.DragEvent) => {
@@ -17,7 +18,7 @@ export function useComposerDrag(
   };
   const onDrop = (e: React.DragEvent<HTMLElement>) => {
     setDragging(false);
-    handleDropFiles(e, onAddImage, onAddFile);
+    handleDropFiles(e, onAddImage, onAddFile, onAddPaste);
   };
   return { dragging, onDragOver, onDragLeave, onDrop };
 }

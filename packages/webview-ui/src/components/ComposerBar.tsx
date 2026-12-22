@@ -1,4 +1,5 @@
 import React from 'react';
+import { isDictationSupported } from '../composerKeys';
 import { useT } from '../i18n';
 import { SessionMode } from '../types';
 import { MoreMenu, PillSelect } from './ComposerPills';
@@ -6,6 +7,16 @@ import { AtIcon, AttachIcon, ContextRing, QueueIcon, SendIcon, StopIcon, VoiceIc
 
 export const MODES: SessionMode[] = ['agent', 'ask', 'plan', 'debug'];
 export const EXTRA_MODES: SessionMode[] = ['manual', 'chat', 'custom'];
+
+const MODE_DESCS: Record<SessionMode, string> = {
+  agent: '自主读写文件与执行命令',
+  ask: '只读问答与代码分析',
+  plan: '先制定计划再逐步执行',
+  debug: '定位根因与修复问题',
+  manual: '仅按指定文件上下文编辑',
+  chat: '纯对话，不自动调用工具',
+  custom: '自定义系统提示词与技能',
+};
 
 export function cycleMode(mode: SessionMode, dir: number): SessionMode {
   const idx = Math.max(0, MODES.indexOf(mode));
@@ -24,11 +35,22 @@ export const SendStopButtons: React.FC<{
   busy: boolean;
   canSend: boolean;
   onSubmit: () => void;
+  onSteer?: () => void;
   onStop: () => void;
-}> = ({ busy, canSend, onSubmit, onStop }) => {
+}> = ({ busy, canSend, onSubmit, onSteer, onStop }) => {
   const t = useT();
   return busy ? (
     <>
+      {canSend && onSteer && (
+        <button
+          type="button"
+          className="tnexus-steer-btn"
+          onClick={onSteer}
+          title="立即插队纠偏（⌘Enter）"
+        >
+          插队
+        </button>
+      )}
       {canSend && (
         <button
           type="button"
@@ -72,10 +94,10 @@ export interface ComposerBarProps {
   maxMode: boolean;
   reasoning: string;
   estimatedTokens: number;
-  /** Configured model context window (tokens); null/undefined = default 128k. */
   contextWindow?: number | null;
   usageLabel?: string;
   canSend: boolean;
+  recording?: boolean;
   modeMenuOpen?: boolean;
   onModeMenuOpenChange?: (open: boolean) => void;
   onModeChange: (mode: SessionMode) => void;
@@ -86,11 +108,13 @@ export interface ComposerBarProps {
   onMaxModeChange: (val: boolean) => void;
   onReasoningChange: (val: string) => void;
   onSubmit: () => void;
+  onSteer?: () => void;
   onStop: () => void;
   onMention: () => void;
   onAttach: () => void;
   onVoice: () => void;
   onToggleContext?: () => void;
+  onAutoCompact?: () => void;
   contextOpen?: boolean;
 }
 
@@ -122,10 +146,11 @@ export const ComposerBar: React.FC<ComposerBarProps> = (p) => {
       : [p.activeModel || 'mock'];
   const modelOptions = uniqueModels.map((m) => ({ value: m, label: m }));
   const modelValue = p.activeModel || uniqueModels[0];
-  const modelLabel = modelValue;
   const agentLike =
     p.mode === 'agent' || p.mode === 'debug' || p.mode === 'manual' || p.mode === 'custom';
   const askLike = p.mode === 'chat' || p.mode === 'ask';
+  const canDictate = isDictationSupported();
+
   return (
     <div className="tnexus-composer-bar">
       <ComposerLeft
@@ -134,20 +159,42 @@ export const ComposerBar: React.FC<ComposerBarProps> = (p) => {
         modeLabel={modeLabel}
         modelOptions={modelOptions}
         modelValue={modelValue}
-        modelLabel={modelLabel}
+        modelLabel={modelValue}
         agentLike={agentLike}
         askLike={askLike}
       />
       <div className="tnexus-composer-right">
-        <button type="button" className="tnexus-icon-btn" title="@" onClick={p.onMention}>
+        <button
+          type="button"
+          className="tnexus-icon-btn"
+          title="引用文件或上下文 (@)"
+          onClick={p.onMention}
+        >
           <AtIcon size={14} />
         </button>
         <button type="button" className="tnexus-icon-btn" title={t('attach')} onClick={p.onAttach}>
           <AttachIcon size={14} />
         </button>
-        <button type="button" className="tnexus-icon-btn" title={t('voice')} onClick={p.onVoice}>
-          <VoiceIcon size={14} />
-        </button>
+        {canDictate && (
+          <button
+            type="button"
+            className={`tnexus-icon-btn${p.recording ? ' recording' : ''}`}
+            title={p.recording ? '点击停止语音输入' : t('voice')}
+            onClick={p.onVoice}
+          >
+            <VoiceIcon size={14} />
+          </button>
+        )}
+        {pct >= 75 && p.onAutoCompact && !p.busy && (
+          <button
+            type="button"
+            className="tnexus-compact-btn"
+            title="上下文用量较高，点击压缩历史消息"
+            onClick={p.onAutoCompact}
+          >
+            压缩
+          </button>
+        )}
         <button
           type="button"
           className={`tnexus-context-btn${pct >= 65 ? ' warn' : ''}${p.contextOpen ? ' active' : ''}`}
@@ -161,6 +208,7 @@ export const ComposerBar: React.FC<ComposerBarProps> = (p) => {
           busy={p.busy}
           canSend={p.canSend}
           onSubmit={p.onSubmit}
+          onSteer={p.onSteer}
           onStop={p.onStop}
         />
       </div>
@@ -186,12 +234,17 @@ const ComposerLeft: React.FC<{
 }> = ({ p, t, modeLabel, modelOptions, modelValue, modelLabel, agentLike, askLike }) => {
   const perm = p.permissionMode ?? (p.autoRun ? 'auto' : 'ask');
   const permLabel = PERMISSION_OPTIONS.find((o) => o.value === perm)?.label ?? '权限: 询问';
+  const hasExtrasActive = p.maxMode || Boolean(p.reasoning);
   return (
     <div className="tnexus-mode-group">
       <PillSelect
         value={p.mode}
         label={modeLabel[p.mode] ?? p.mode}
-        options={[...MODES, ...EXTRA_MODES].map((m) => ({ value: m, label: modeLabel[m] }))}
+        options={[...MODES, ...EXTRA_MODES].map((m) => ({
+          value: m,
+          label: modeLabel[m],
+          desc: MODE_DESCS[m],
+        }))}
         className={`tnexus-mode-pill mode-${p.mode}`}
         onChange={p.onModeChange}
         forceOpen={p.modeMenuOpen}
@@ -216,7 +269,9 @@ const ComposerLeft: React.FC<{
           }}
         />
       )}
-      <MoreMenu title={t('moreOptions')}>
+      {p.maxMode && <span className="tnexus-active-flag">Max</span>}
+      {p.reasoning && <span className="tnexus-active-flag">思考:{p.reasoning}</span>}
+      <MoreMenu title={t('moreOptions')} activeDot={hasExtrasActive}>
         <ComposerExtras
           maxMode={p.maxMode}
           reasoning={p.reasoning}
@@ -252,7 +307,7 @@ const ComposerExtras: React.FC<{
         <span>Max</span>
       </label>
       <label className="tnexus-more-field">
-        <span>{t('thinkOff')}</span>
+        <span>思考深度</span>
         <select
           className="tnexus-select"
           value={p.reasoning}

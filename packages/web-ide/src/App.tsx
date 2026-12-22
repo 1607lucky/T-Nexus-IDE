@@ -7,6 +7,8 @@ import { CommandPalette } from './CommandPalette';
 import { ContextHeader } from './ContextHeader';
 import { DiffModal } from './DiffModal';
 import { EmptyStage } from './EmptyStage';
+import { FeedbackContext, FeedbackModal } from './FeedbackModal';
+import { installFrontendErrorTracker } from './frontendErrors';
 import { InspectorDrawer } from './InspectorDrawer';
 import { NewSessionModal } from './NewSessionModal';
 import { AppRoute, initialSessionId, readRoute, writeRoute } from './sessionUrl';
@@ -17,8 +19,9 @@ import { useWorkbench } from './useWorkbench';
 
 export const WebIdeApp: React.FC = () => {
   const wb = useWorkbench();
-  const activeTargetPath = wb.workspace?.workspace_file ?? wb.workspace?.primary ?? '';
   const [route, setRoute] = useState<AppRoute>(() => readRoute());
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackCtx, setFeedbackCtx] = useState<FeedbackContext | null>(null);
   const initialSessionRef = useRef<string | null>(initialSessionId());
   const restoredSessionRef = useRef(false);
   const settingsOpen = route.kind === 'settings';
@@ -64,6 +67,17 @@ export const WebIdeApp: React.FC = () => {
   }, [wb.snapshot?.sessionId, settingsOpen]);
 
   useEffect(() => {
+    installFrontendErrorTracker();
+    const onFeedback = (e: Event) => {
+      const detail = (e as CustomEvent<FeedbackContext>).detail;
+      setFeedbackCtx(detail ?? null);
+      setFeedbackOpen(true);
+    };
+    window.addEventListener('tnexus-open-feedback', onFeedback);
+    return () => window.removeEventListener('tnexus-open-feedback', onFeedback);
+  }, []);
+
+  useEffect(() => {
     const onOpen = () => openSettings();
     window.addEventListener('tnexus-open-settings', onOpen);
     return () => window.removeEventListener('tnexus-open-settings', onOpen);
@@ -85,6 +99,14 @@ export const WebIdeApp: React.FC = () => {
     return (
       <div className="tn-workbench">
         <SettingsPage onClose={closeSettings} onSaved={wb.setSettings} onNotify={wb.toast.push} />
+        <FeedbackModal
+          open={feedbackOpen}
+          context={feedbackCtx}
+          snapshot={wb.snapshot}
+          onClose={() => setFeedbackOpen(false)}
+          onNotify={wb.toast.push}
+        />
+
         <ToastStack items={wb.toast.toasts} onDismiss={wb.toast.dismiss} />
       </div>
     );
@@ -94,15 +116,16 @@ export const WebIdeApp: React.FC = () => {
     <div className="tn-workbench">
       <Sidebar
         collapsed={wb.sidebarCollapsed}
+        workspace={wb.workspace}
         targets={wb.targets}
         tabs={wb.snapshot?.tabs ?? []}
         sessions={wb.snapshot?.sessions ?? []}
         activeSessionId={wb.snapshot?.sessionId ?? ''}
-        activeTargetPath={activeTargetPath}
         resolvedTheme={wb.resolvedTheme}
         onToggleCollapse={() => wb.setSidebarCollapsed((prev) => !prev)}
         onNewSession={wb.openNewSession}
         onQuickNewSession={(target) => void wb.confirmNewSession(target, '', 'agent')}
+        onStartUnbound={wb.startUnboundSession}
         onRemoveTarget={wb.handleRemoveTarget}
         onSelectSession={wb.selectUnifiedSession}
         onDeleteSession={(id) => {
@@ -112,6 +135,10 @@ export const WebIdeApp: React.FC = () => {
         onRenameSession={(id, title) => dispatchChatAction({ action: 'renameSession', id, title })}
         onPinSession={(id) => dispatchChatAction({ action: 'pinSession', id })}
         onOpenSettings={() => openSettings()}
+        onOpenFeedback={() => {
+          setFeedbackCtx(null);
+          setFeedbackOpen(true);
+        }}
         onToggleTheme={wb.toggleTheme}
       />
 
@@ -131,7 +158,6 @@ export const WebIdeApp: React.FC = () => {
             }
           }}
           onSwitchTarget={wb.openBindTarget}
-          onAddFolder={() => void wb.addFolderToWorkspace()}
           onOpenInEditor={() => wb.openEditor()}
           onExport={() => {
             dispatchChatAction({ action: 'export' });
@@ -143,9 +169,6 @@ export const WebIdeApp: React.FC = () => {
             .filter((tab) => tab.busy)
             .map((tab) => ({ id: tab.id, title: tab.title }))}
           onSelectSession={(id) => dispatchChatAction({ action: 'selectTab', id })}
-          indexing={wb.snapshot?.indexing ?? false}
-          indexLabel={wb.snapshot?.indexLabel ?? ''}
-          onReindex={() => dispatchChatAction({ action: 'reindex' })}
         />
 
         <div className="tn-stage">
@@ -184,6 +207,8 @@ export const WebIdeApp: React.FC = () => {
         indexLabel={wb.snapshot?.indexLabel ?? ''}
         activeTab={wb.snapshot?.tabs.find((t) => t.id === wb.snapshot?.sessionId)}
         onClose={() => wb.setInspectorOpen(false)}
+        onSwitchTarget={wb.openBindTarget}
+        onAddFolder={() => void wb.addFolderToWorkspace()}
         onOpenPath={wb.openEditor}
         onUndoCheckpoint={(id) => dispatchChatAction({ action: 'restoreCheckpoint', id })}
         onKeepCheckpoint={(id) => dispatchChatAction({ action: 'keepCheckpoint', id })}
@@ -233,6 +258,14 @@ export const WebIdeApp: React.FC = () => {
         onOpenInEditor={(filePath) => wb.openEditor(filePath)}
         onUndo={(id) => dispatchChatAction({ action: 'restoreCheckpoint', id })}
         onKeep={(id) => dispatchChatAction({ action: 'keepCheckpoint', id })}
+      />
+
+      <FeedbackModal
+        open={feedbackOpen}
+        context={feedbackCtx}
+        snapshot={wb.snapshot}
+        onClose={() => setFeedbackOpen(false)}
+        onNotify={wb.toast.push}
       />
 
       <ToastStack items={wb.toast.toasts} onDismiss={wb.toast.dismiss} />

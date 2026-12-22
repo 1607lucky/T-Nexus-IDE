@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createSessionId } from '../ids';
 import { postToHost } from '../services/host';
 import { ChatMessage, ContextAttachment, OpenChatTab, SessionMode, SessionTarget } from '../types';
 
@@ -9,10 +10,10 @@ export function deriveTabTitle(
 ): string {
   const firstUser = messages.find((m) => m.role === 'user');
   if (!firstUser) {
-    if (fallbackTitle && fallbackTitle !== 'New Chat') {
+    if (fallbackTitle && fallbackTitle !== 'New Chat' && fallbackTitle !== target?.name) {
       return fallbackTitle;
     }
-    return target?.name || 'New Chat';
+    return 'New Chat';
   }
   const clean = String(firstUser.content || '')
     .replace(/\s+/g, ' ')
@@ -52,8 +53,8 @@ function applyTabState(d: TabSyncDeps, target: OpenChatTab): void {
 
 function makeFreshTab(mode: SessionMode, title?: string, target?: SessionTarget): OpenChatTab {
   return {
-    id: `session-${Date.now()}`,
-    title: title?.trim() || target?.name || 'New Chat',
+    id: createSessionId(),
+    title: title?.trim() || 'New Chat',
     mode,
     messages: [],
     attachments: [],
@@ -123,17 +124,23 @@ export function useChatTabs(d: TabSyncDeps) {
     if (closing?.activeRequestId) {
       postToHost('request/cancel', { requestId: closing.activeRequestId });
     }
+    const preservedTarget = closing?.target ?? d.target;
     const remaining = d.tabs.filter((t) => t.id !== tabId);
-    if (remaining.length === 0) {
-      const fresh = makeFreshTab(d.mode);
-      d.setTabs([fresh]);
-      applyTabState(d, fresh);
+    if (tabId !== d.sessionId) {
+      d.setTabs(remaining);
       return;
     }
-    d.setTabs(remaining);
-    if (tabId === d.sessionId) {
-      applyTabState(d, remaining[remaining.length - 1]);
+    const sameTargetTabs = remaining.filter(
+      (t) => (t.target?.path ?? '') === (preservedTarget?.path ?? '')
+    );
+    if (sameTargetTabs.length > 0) {
+      d.setTabs(remaining);
+      applyTabState(d, sameTargetTabs[sameTargetTabs.length - 1]);
+      return;
     }
+    const fresh = makeFreshTab(d.mode, undefined, preservedTarget);
+    d.setTabs([...remaining, fresh]);
+    applyTabState(d, fresh);
   };
 
   const stepTab = (dir: number) => {

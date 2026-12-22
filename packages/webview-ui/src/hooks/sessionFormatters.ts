@@ -1,4 +1,5 @@
 import type { IndexStats } from '@t-nexus/shared-protocol';
+import { createMessageId } from '../ids';
 import type { ChatMessage } from '../types';
 
 export type IndexStatusPayload = Partial<IndexStats> & { error?: string; indexed?: boolean };
@@ -37,7 +38,7 @@ export function buildCompactedMessages(
   const older = messages.slice(0, -2);
   const recent = messages.slice(-2);
   const summary: ChatMessage = {
-    id: `compact-${Date.now()}`,
+    id: createMessageId(),
     role: 'assistant',
     content:
       modelSummary ||

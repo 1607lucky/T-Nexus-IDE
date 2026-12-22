@@ -1,3 +1,4 @@
+import { extractIdTimestamp } from '@chat/ids';
 import type { OpenChatTab, SavedSessionSummary } from '@chat/types';
 import type { WorkspaceTarget } from './api';
 
@@ -15,6 +16,7 @@ export interface UnifiedSession {
   pinned?: boolean;
   createdAt: number;
   isOpenTab: boolean;
+  isEmptyDraft?: boolean;
 }
 
 export interface SessionGroup {
@@ -69,6 +71,7 @@ export function buildGroups(
       pinned: prev?.pinned,
       createdAt: prev?.createdAt ?? sessionTimestamp(t.id),
       isOpenTab: true,
+      isEmptyDraft: !prev && t.messages.length === 0 && !t.busy,
     });
   }
 
@@ -175,6 +178,5 @@ function inferKind(path: string, fallback?: 'project' | 'workspace'): 'project' 
 }
 
 function sessionTimestamp(id: string): number {
-  const match = /^session-(\d+)$/.exec(id);
-  return match ? Number(match[1]) : 0;
+  return extractIdTimestamp(id);
 }

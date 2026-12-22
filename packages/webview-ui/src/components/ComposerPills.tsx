@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 export interface PillOption<T extends string> {
   value: T;
   label: string;
+  desc?: string;
 }
 
 export function PillSelect<T extends string>(props: {
@@ -58,7 +59,8 @@ export function PillSelect<T extends string>(props: {
                 close();
               }}
             >
-              {opt.label}
+              <span className="tnexus-pill-item-label">{opt.label}</span>
+              {opt.desc && <span className="tnexus-pill-item-desc">{opt.desc}</span>}
             </button>
           ))}
         </div>
@@ -69,8 +71,9 @@ export function PillSelect<T extends string>(props: {
 
 export const MoreMenu: React.FC<{
   title: string;
+  activeDot?: boolean;
   children: React.ReactNode;
-}> = ({ title, children }) => {
+}> = ({ title, activeDot = false, children }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   useDismiss(open, wrapRef, () => setOpen(false));
@@ -78,12 +81,13 @@ export const MoreMenu: React.FC<{
     <div className="tnexus-pill-wrap" ref={wrapRef}>
       <button
         type="button"
-        className={`tnexus-icon-btn${open ? ' active' : ''}`}
+        className={`tnexus-icon-btn tnexus-more-btn${open ? ' active' : ''}`}
         title={title}
         aria-label={title}
         onClick={() => setOpen((prev) => !prev)}
       >
         ···
+        {activeDot && <span className="tnexus-more-dot" aria-hidden="true" />}
       </button>
       {open && <div className="tnexus-more-menu">{children}</div>}
     </div>

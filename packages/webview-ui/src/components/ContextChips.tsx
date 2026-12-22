@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { postToHost } from '../services/host';
 import { ContextAttachment, QueuedPrompt, SlashCommandItem } from '../types';
@@ -11,6 +11,7 @@ function postOpen(att: ContextAttachment): void {
 }
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_TEXT_FILE_BYTES = 256 * 1024;
 
 export function readImageFiles(
   files: FileList | File[],
@@ -51,17 +52,31 @@ export function handleDropImages(
 export function handleDropFiles(
   e: React.DragEvent<HTMLElement>,
   onAddImage: (name: string, dataUrl: string) => void,
-  onAddFile: (path: string) => void
+  onAddFile: (path: string) => void,
+  onAddPaste?: (content: string) => void
 ): void {
   e.preventDefault();
   const files = Array.from(e.dataTransfer.files);
   readImageFiles(files, onAddImage);
   for (const file of files) {
-    if (!file.type.startsWith('image/')) {
-      const rel = (file as File & { path?: string }).path || file.name;
-      if (rel) {
-        onAddFile(rel);
-      }
+    if (file.type.startsWith('image/')) {
+      continue;
+    }
+    const nativePath = (file as File & { path?: string }).path;
+    if (nativePath) {
+      onAddFile(nativePath);
+      continue;
+    }
+    if (onAddPaste && file.size <= MAX_TEXT_FILE_BYTES) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string' && reader.result.trim()) {
+          onAddPaste(`// ${file.name}\n${reader.result}`);
+        }
+      };
+      reader.readAsText(file);
+    } else if (file.name) {
+      onAddFile(file.name);
     }
   }
 }
@@ -109,50 +124,97 @@ export const QueuedStrip: React.FC<{
 interface ContextChipsProps {
   attachments: ContextAttachment[];
   onRemove: (id: string) => void;
+  onExpandPaste?: (att: ContextAttachment) => void;
 }
 
-export const ContextChips: React.FC<ContextChipsProps> = ({ attachments, onRemove }) => {
+export const ContextChips: React.FC<ContextChipsProps> = ({
+  attachments,
+  onRemove,
+  onExpandPaste,
+}) => {
+  const [previewImg, setPreviewImg] = useState<{ src: string; alt: string } | null>(null);
+
+  useEffect(() => {
+    if (!previewImg) {
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewImg(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewImg]);
+
   if (attachments.length === 0) {
     return null;
   }
 
   return (
-    <div className="tnexus-chips">
-      {attachments.map((att) => {
-        const label =
-          att.kind === 'snippet' && att.startLine && att.endLine
-            ? `${att.filePath} L${att.startLine}-${att.endLine}`
-            : att.kind === 'image'
-              ? att.filePath
-              : `@${att.filePath}`;
-        return (
-          <span key={att.id} className="tnexus-chip" title={att.filePath}>
-            {att.kind === 'image' && att.dataUrl && (
-              <img className="tnexus-chip-thumb" src={att.dataUrl} alt={att.filePath} />
-            )}
-            <button
-              type="button"
-              className="tnexus-chip-label"
-              onClick={() => {
-                if (att.kind === 'file' || att.kind === 'snippet' || att.kind === 'folder') {
-                  postOpen(att);
-                }
-              }}
+    <>
+      <div className="tnexus-chips">
+        {attachments.map((att) => {
+          const isPaste = att.kind === 'snippet' && att.filePath === 'clipboard';
+          const label = isPaste
+            ? `粘贴内容 (${att.content?.split('\n').length ?? 1} 行)`
+            : att.kind === 'snippet' && att.startLine && att.endLine
+              ? `${att.filePath} L${att.startLine}-${att.endLine}`
+              : att.kind === 'image'
+                ? att.filePath
+                : `@${att.filePath}`;
+          return (
+            <span
+              key={att.id}
+              className="tnexus-chip"
+              title={isPaste ? '点击展开到输入框编辑' : att.filePath}
             >
-              {label}
-            </button>
-            <button
-              type="button"
-              className="tnexus-chip-rm"
-              aria-label={`Remove ${label}`}
-              onClick={() => onRemove(att.id)}
-            >
-              ×
-            </button>
-          </span>
-        );
-      })}
-    </div>
+              {att.kind === 'image' && att.dataUrl && (
+                <img className="tnexus-chip-thumb" src={att.dataUrl} alt={att.filePath} />
+              )}
+              <button
+                type="button"
+                className="tnexus-chip-label"
+                onClick={() => {
+                  if (att.kind === 'image' && att.dataUrl) {
+                    setPreviewImg({ src: att.dataUrl, alt: att.filePath });
+                  } else if (isPaste && onExpandPaste) {
+                    onExpandPaste(att);
+                  } else if (
+                    att.kind === 'file' ||
+                    att.kind === 'snippet' ||
+                    att.kind === 'folder'
+                  ) {
+                    postOpen(att);
+                  }
+                }}
+              >
+                {label}
+              </button>
+              <button
+                type="button"
+                className="tnexus-chip-rm"
+                aria-label={`Remove ${label}`}
+                onClick={() => onRemove(att.id)}
+              >
+                ×
+              </button>
+            </span>
+          );
+        })}
+      </div>
+
+      {previewImg && (
+        <div
+          className="tnexus-img-lightbox"
+          role="dialog"
+          aria-label="图片预览"
+          onClick={() => setPreviewImg(null)}
+        >
+          <img src={previewImg.src} alt={previewImg.alt} onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
+    </>
   );
 };
 
@@ -160,21 +222,29 @@ export const SlashMenu: React.FC<{
   commands: SlashCommandItem[];
   activeIndex?: number;
   onPick: (cmd: SlashCommandItem) => void;
-}> = ({ commands, activeIndex = 0, onPick }) => (
-  <div className="tnexus-mention-menu" role="listbox">
-    {commands.map((cmd, idx) => (
-      <button
-        key={cmd.name}
-        type="button"
-        className={`tnexus-mention-item tnexus-slash-item${idx === activeIndex ? ' active' : ''}`}
-        onClick={() => onPick(cmd)}
-      >
-        <strong>/{cmd.name}</strong>
-        <span className="tnexus-slash-desc">{cmd.description}</span>
-      </button>
-    ))}
-  </div>
-);
+}> = ({ commands, activeIndex = 0, onPick }) => {
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const activeEl = listRef.current?.querySelector('.tnexus-mention-item.active');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
+
+  return (
+    <div ref={listRef} className="tnexus-mention-menu" role="listbox">
+      {commands.map((cmd, idx) => (
+        <button
+          key={cmd.name}
+          type="button"
+          className={`tnexus-mention-item tnexus-slash-item${idx === activeIndex ? ' active' : ''}`}
+          onClick={() => onPick(cmd)}
+        >
+          <strong>/{cmd.name}</strong>
+          <span className="tnexus-slash-desc">{cmd.description}</span>
+        </button>
+      ))}
+    </div>
+  );
+};
 
 const BUILTIN_MENTIONS = new Set([
   'diagnostics',
@@ -191,21 +261,34 @@ const BUILTIN_MENTIONS = new Set([
   'git:branch',
 ]);
 
+export function flattenMentionFiles(files: string[]): string[] {
+  return groupMentions(files, { context: '', folders: '', docs: '', files: '' }).flatMap(
+    (g) => g.items
+  );
+}
+
 export const MentionMenu: React.FC<{
   files: string[];
   activeIndex?: number;
   onPick: (file: string) => void;
 }> = ({ files, activeIndex = 0, onPick }) => {
   const t = useT();
+  const listRef = useRef<HTMLDivElement>(null);
   const groups = groupMentions(files, {
     context: t('mentionContext'),
     folders: t('mentionFolders'),
     docs: t('mentionDocs'),
     files: t('mentionFiles'),
   });
+
+  useEffect(() => {
+    const activeEl = listRef.current?.querySelector('.tnexus-mention-item.active');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
+
   let cursor = 0;
   return (
-    <div className="tnexus-mention-menu" role="listbox">
+    <div ref={listRef} className="tnexus-mention-menu" role="listbox">
       {groups.map((group) => (
         <div key={group.title} className="tnexus-mention-group">
           <div className="tnexus-mention-label">{group.title}</div>

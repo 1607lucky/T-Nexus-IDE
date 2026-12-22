@@ -20,6 +20,7 @@ import { postToHost } from '@chat/services/host';
 import { dispatchChatAction, dispatchNewChatSession } from './chatActions';
 import type { FileDiffData } from './DiffModal';
 import { connectHostBridge } from './hostBridge';
+import { useInspectorOpen } from './inspectorPrefs';
 import type { UnifiedSession } from './Sidebar';
 import { hexToRgba, lighten, resolveTheme } from './theme';
 import { persistSidebarCollapsed, readSidebarCollapsed } from './sidebarPrefs';
@@ -38,7 +39,7 @@ export function useWorkbench() {
   const [settings, setSettings] = useState<WebSettings | null>(null);
   const [snapshot, setSnapshot] = useState<ChatStateSnapshot | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useInspectorOpen(workspace);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [modalIntent, setModalIntent] = useState<'new' | 'bind'>('new');
   const [presetTarget, setPresetTarget] = useState<WorkspaceTarget | null>(null);

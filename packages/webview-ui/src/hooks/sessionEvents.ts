@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AgentEvent, ChatChunkEvent } from '@t-nexus/shared-protocol';
 import { UiLanguage } from '../i18n';
+import { createSessionId } from '../ids';
 import {
   ChatMessage,
   ContextReport,
@@ -182,7 +183,7 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     });
   },
   'ui/newChat': (p, s) => {
-    const nextId = `session-${Date.now()}`;
+    const nextId = createSessionId();
     const target = p?.target as SessionTarget | undefined;
     const title = typeof p?.title === 'string' && p.title.trim() ? p.title.trim() : undefined;
     s.setMessages([]);
@@ -191,19 +192,17 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     s.activeReqIdRef.current = null;
     s.setTarget(target);
     s.setSessionId(nextId);
-    if (target || title) {
-      s.setTabs((prev) => [
-        ...prev,
-        {
-          id: nextId,
-          title: title || target?.name || 'New Chat',
-          mode: 'agent',
-          messages: [],
-          attachments: [],
-          target,
-        },
-      ]);
-    }
+    s.setTabs((prev) => [
+      ...prev.filter((t) => t.messages.length > 0 || t.busy),
+      {
+        id: nextId,
+        title: title || 'New Chat',
+        mode: 'agent',
+        messages: [],
+        attachments: [],
+        target,
+      },
+    ]);
   },
   'ui/selectTab': (p, s) => {
     const tabId = String(p.tabId || '');

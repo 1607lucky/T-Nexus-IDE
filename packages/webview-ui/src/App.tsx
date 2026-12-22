@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApprovalDock } from './components/ApprovalCards';
 import { Composer } from './components/Composer';
 import { Header } from './components/Header';
-import { MessageItem } from './components/MessageItem';
+import { MessageList } from './components/MessageItem';
+import { RecallConfirmModal } from './components/RecallConfirmModal';
 import { ReviewBar } from './components/ReviewBar';
 import { SessionDrawer } from './components/SessionDrawer';
 import { useAutoScroll } from './hooks/useAutoScroll';
@@ -23,61 +24,12 @@ export interface ChatAppProps {
 }
 
 function usageLabel(messages: ChatMessage[]): string | undefined {
-  const last = [...messages].reverse().find((m) => m.usage);
-  if (!last?.usage) {
-    return undefined;
-  }
-  return `${last.usage.promptTokens}+${last.usage.completionTokens}`;
+  const u = [...messages].reverse().find((m) => m.usage)?.usage;
+  return u ? `${u.promptTokens}+${u.completionTokens}` : undefined;
 }
 
-/** Real prompt size (tokens) from the most recent LLM response, if any. */
 function lastPromptTokens(messages: ChatMessage[]): number | null {
-  const last = [...messages].reverse().find((m) => m.usage);
-  return last?.usage?.promptTokens ?? null;
-}
-
-const MessageList: React.FC<{
-  messages: ChatMessage[];
-  busy: boolean;
-  contentRef: React.RefObject<HTMLDivElement>;
-  debugMode: boolean;
-  onApprove: (id: string, approved: boolean, reason?: string, managedRetry?: boolean) => void;
-  onAnswer: (id: string, answer: string) => void;
-  onBuildPlan: (markdown: string) => void;
-  onEdit: (id: string, next: string) => void;
-  onRetry: (id: string) => void;
-  onFork: (id: string) => void;
-}> = (p) => (
-  <main className="tnexus-messages" ref={p.contentRef}>
-    {p.messages.map((m) => (
-      <MessageItem
-        key={m.id}
-        message={m}
-        busy={p.busy}
-        debugMode={p.debugMode}
-        onApprove={p.onApprove}
-        onAnswer={p.onAnswer}
-        onBuildPlan={p.onBuildPlan}
-        onEdit={p.onEdit}
-        onRetry={p.onRetry}
-        onFork={p.onFork}
-      />
-    ))}
-  </main>
-);
-
-function useReviewItems(messages: ChatMessage[]) {
-  const items = useMemo(
-    () => messages.flatMap((m) => m.checkpoints || []).filter((cp) => !cp.restored && !cp.kept),
-    [messages]
-  );
-  const keepAll = () => {
-    for (const item of items) {
-      // persisted via each keep
-      void item;
-    }
-  };
-  return { items, keepAll };
+  return [...messages].reverse().find((m) => m.usage)?.usage?.promptTokens ?? null;
 }
 
 export const App: React.FC<ChatAppProps> = ({
@@ -91,27 +43,37 @@ export const App: React.FC<ChatAppProps> = ({
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const handleApprove = useCallback(
-    (id: string, approved: boolean, reason?: string, managedRetry?: boolean) =>
-      sessionRef.current.resolveApproval(id, approved, reason, managedRetry),
+    (id: string, ok: boolean, reason?: string, retry?: boolean) =>
+      sessionRef.current.resolveApproval(id, ok, reason, retry),
     []
   );
   const handleAnswer = useCallback(
-    (id: string, answer: string) => sessionRef.current.answerQuestion(id, answer),
+    (id: string, ans: string) => sessionRef.current.answerQuestion(id, ans),
     []
   );
-  const handleBuildPlan = useCallback((markdown: string) => {
+  const handleBuildPlan = useCallback((md: string) => {
     sessionRef.current.setMode('agent');
-    sessionRef.current.sendPrompt(`Build this approved plan:\n\n${markdown}`);
+    sessionRef.current.sendPrompt(`Build this approved plan:\n\n${md}`);
   }, []);
   const handleEdit = useCallback(
     (id: string, next: string) => sessionRef.current.editMessage(id, next),
     []
   );
+  const [pendingRecallId, setPendingRecallId] = useState<string | null>(null);
+  const handleRecall = useCallback((id: string) => setPendingRecallId(id), []);
   const handleRetry = useCallback((id: string) => sessionRef.current.retryMessage(id), []);
   const handleFork = useCallback((id: string) => sessionRef.current.forkMessage(id), []);
+  const userPrompts = useMemo(
+    () => session.messages.filter((m) => m.role === 'user').map((m) => m.content),
+    [session.messages]
+  );
   const snapshotRef = useRef<ChatStateSnapshot | null>(null);
   const snapshotTimerRef = useRef<number | null>(null);
-  const review = useReviewItems(session.messages);
+  const reviewItems = useMemo(
+    () =>
+      session.messages.flatMap((m) => m.checkpoints || []).filter((cp) => !cp.restored && !cp.kept),
+    [session.messages]
+  );
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
 
@@ -171,7 +133,7 @@ export const App: React.FC<ChatAppProps> = ({
 
   const activeTitle = useMemo(() => {
     const tab = session.tabs.find((t) => t.id === session.sessionId);
-    return tab?.title || session.target?.name || 'New Chat';
+    return tab?.title || 'New Chat';
   }, [session.tabs, session.sessionId, session.target?.name]);
 
   useEffect(() => {
@@ -187,7 +149,7 @@ export const App: React.FC<ChatAppProps> = ({
       tabs: session.tabs,
       sessions: session.sessions,
       target: session.target,
-      checkpoints: review.items,
+      checkpoints: reviewItems,
       todos: latestTodos,
       indexing: session.indexing,
       indexLabel: session.indexLabel,
@@ -217,7 +179,7 @@ export const App: React.FC<ChatAppProps> = ({
     session.tabs,
     session.sessions,
     session.target,
-    review.items,
+    reviewItems,
     latestTodos,
     session.indexing,
     session.indexLabel,
@@ -249,7 +211,7 @@ export const App: React.FC<ChatAppProps> = ({
     restoreCheckpoint: session.restoreCheckpoint,
     keepCheckpoint: session.keepCheckpoint,
     stop: session.cancelActiveRequest,
-    reviewItems: review.items,
+    reviewItems: reviewItems,
   });
 
   const visible = findQuery
@@ -320,6 +282,7 @@ export const App: React.FC<ChatAppProps> = ({
                 onAnswer={handleAnswer}
                 onBuildPlan={handleBuildPlan}
                 onEdit={handleEdit}
+                onRecall={handleRecall}
                 onRetry={handleRetry}
                 onFork={handleFork}
               />
@@ -338,9 +301,9 @@ export const App: React.FC<ChatAppProps> = ({
         </div>
 
         <ReviewBar
-          items={review.items}
+          items={reviewItems}
           onUndo={session.restoreCheckpoint}
-          onKeepAll={() => review.items.forEach((i) => session.keepCheckpoint(i.checkpointId))}
+          onKeepAll={() => reviewItems.forEach((i) => session.keepCheckpoint(i.checkpointId))}
           onFindIssues={() => postToHost('review/findIssues')}
         />
 
@@ -348,6 +311,8 @@ export const App: React.FC<ChatAppProps> = ({
 
         <Composer
           key={session.sessionId}
+          sessionId={session.sessionId}
+          userPrompts={userPrompts}
           busy={session.busy}
           mode={session.mode}
           activeModel={session.activeModel}
@@ -368,7 +333,7 @@ export const App: React.FC<ChatAppProps> = ({
           customPrompt={session.customPrompt}
           pinnedSkill={session.pinnedSkill}
           hasHistory={session.messages.length > 0}
-          pendingReview={review.items.length > 0}
+          pendingReview={reviewItems.length > 0}
           onModeChange={session.setMode}
           onModelChange={session.selectModel}
           onUseCodebaseChange={session.setUseCodebase}
@@ -390,6 +355,16 @@ export const App: React.FC<ChatAppProps> = ({
             session.sendPrompt(text, extra);
           }}
           onStop={session.cancelActiveRequest}
+          onAutoCompact={session.compactSession}
+        />
+        <RecallConfirmModal
+          messageId={pendingRecallId}
+          messages={session.messages}
+          onCancel={() => setPendingRecallId(null)}
+          onConfirm={(id) => {
+            setPendingRecallId(null);
+            session.recallMessage(id);
+          }}
         />
       </div>
     </I18nProvider>

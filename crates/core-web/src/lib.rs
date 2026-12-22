@@ -1,6 +1,7 @@
 mod active_requests;
 mod context;
 mod daemon;
+mod diagnostics;
 mod dialog;
 mod extras;
 mod extras_crud;

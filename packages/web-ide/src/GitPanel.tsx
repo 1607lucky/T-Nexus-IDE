@@ -13,12 +13,12 @@ import type { FileDiffData } from './DiffModal';
 import { RefreshIcon } from './Icons';
 
 interface GitPanelProps {
-  workspaceKey: string;
+  rootPath: string;
   onOpenDiff: (diff: FileDiffData) => void;
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
-export const GitPanel: React.FC<GitPanelProps> = ({ workspaceKey, onOpenDiff, onNotify }) => {
+export const GitPanel: React.FC<GitPanelProps> = ({ rootPath, onOpenDiff, onNotify }) => {
   const [status, setStatus] = useState<GitStatusInfo | null>(null);
   const [loading, setLoading] = useState(false);
   const [commitMsg, setCommitMsg] = useState('');
@@ -28,19 +28,19 @@ export const GitPanel: React.FC<GitPanelProps> = ({ workspaceKey, onOpenDiff, on
   const [merging, setMerging] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!workspaceKey) {
+    if (!rootPath) {
       setStatus(null);
       return;
     }
     setLoading(true);
     try {
-      setStatus(await getGitStatus());
+      setStatus(await getGitStatus(rootPath));
     } catch {
       setStatus(null);
     } finally {
       setLoading(false);
     }
-  }, [workspaceKey]);
+  }, [rootPath]);
 
   useEffect(() => {
     void refresh();
@@ -48,7 +48,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({ workspaceKey, onOpenDiff, on
 
   const openFileDiff = async (path: string) => {
     try {
-      const data = await getGitDiff(path);
+      const data = await getGitDiff(path, rootPath);
       onOpenDiff({
         checkpointId: '',
         filePath: data.file_path,
@@ -66,7 +66,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({ workspaceKey, onOpenDiff, on
     }
     setCommitting(true);
     try {
-      const res = await commitGit(commitMsg.trim());
+      const res = await commitGit(commitMsg.trim(), rootPath);
       setStatus(res.status);
       setCommitMsg('');
       onNotify(`已提交：${res.summary}`, 'success');
@@ -79,7 +79,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({ workspaceKey, onOpenDiff, on
 
   const handleBranchChange = async (branch: string, create = false) => {
     try {
-      const next = await checkoutGit(branch, create);
+      const next = await checkoutGit(branch, create, rootPath);
       setStatus(next);
       setShowNewBranch(false);
       setNewBranch('');
@@ -89,7 +89,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({ workspaceKey, onOpenDiff, on
     }
   };
 
-  if (!workspaceKey) {
+  if (!rootPath) {
     return null;
   }
 
@@ -138,7 +138,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({ workspaceKey, onOpenDiff, on
               disabled={merging}
               onClick={() => {
                 setMerging(true);
-                void mergeWorktree()
+                void mergeWorktree(rootPath)
                   .then((r) => onNotify(r.summary, 'success'))
                   .catch((err: unknown) =>
                     onNotify(err instanceof Error ? err.message : String(err), 'error')
@@ -225,13 +225,18 @@ export const GitPanel: React.FC<GitPanelProps> = ({ workspaceKey, onOpenDiff, on
   );
 };
 
-export const QuickRunnerSection: React.FC<{ workspaceKey: string }> = ({ workspaceKey }) => {
+export const QuickRunnerSection: React.FC<{ rootPath: string }> = ({ rootPath }) => {
   const [cmd, setCmd] = useState('');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<QuickExecResult | null>(null);
   const [error, setError] = useState('');
 
-  if (!workspaceKey) {
+  useEffect(() => {
+    setResult(null);
+    setError('');
+  }, [rootPath]);
+
+  if (!rootPath) {
     return null;
   }
 
@@ -242,7 +247,7 @@ export const QuickRunnerSection: React.FC<{ workspaceKey: string }> = ({ workspa
     setRunning(true);
     setError('');
     try {
-      setResult(await execQuickCommand(cmd.trim()));
+      setResult(await execQuickCommand(cmd.trim(), rootPath));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

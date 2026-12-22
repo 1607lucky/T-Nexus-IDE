@@ -91,6 +91,10 @@ pub async fn serve() -> Result<()> {
         .route("/api/jobs", get(http_git::list_jobs))
         .route("/api/jobs/kill", post(http_git::kill_job))
         .route("/api/jobs/stdin", post(http_git::send_job_stdin))
+        .route(
+            "/api/diagnostics/export",
+            post(crate::diagnostics::post_export),
+        )
         .route("/api/file/open", post(open_file))
         .route("/api/fs/browse", get(browse))
         .route("/api/fs/list", get(list_files))

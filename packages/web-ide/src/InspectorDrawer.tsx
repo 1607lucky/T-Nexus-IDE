@@ -1,18 +1,13 @@
-import React from 'react';
-import { postToHost } from '@chat/services/host';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { CheckpointBadge, OpenChatTab, TodoView } from '@chat/types';
 import { WorkspaceState } from './api';
 import type { FileDiffData } from './DiffModal';
 import { GitPanel, QuickRunnerSection } from './GitPanel';
-import {
-  CheckIcon,
-  CloseIcon,
-  ExternalIcon,
-  FolderIcon,
-  RefreshIcon,
-  UndoIcon,
-  WorkspaceIcon,
-} from './Icons';
+import { CloseIcon, FolderIcon, PlusIcon, RefreshIcon, SparklesIcon, WorkspaceIcon } from './Icons';
+import { InspectorChangesTab } from './InspectorChangesTab';
+import { InspectorRootsTab } from './InspectorRootsTab';
+
+type InspectorTab = 'roots' | 'changes' | 'git' | 'terminal';
 
 interface InspectorDrawerProps {
   open: boolean;
@@ -23,6 +18,8 @@ interface InspectorDrawerProps {
   indexLabel: string;
   activeTab?: OpenChatTab;
   onClose: () => void;
+  onSwitchTarget: () => void;
+  onAddFolder: () => void;
   onOpenPath: (path?: string) => void;
   onUndoCheckpoint: (id: string) => void;
   onKeepCheckpoint: (id: string) => void;
@@ -33,163 +30,262 @@ interface InspectorDrawerProps {
 }
 
 export const InspectorDrawer: React.FC<InspectorDrawerProps> = (p) => {
+  const roots = useMemo(() => p.workspace?.roots ?? [], [p.workspace?.roots]);
+  const isWorkspace = Boolean(p.workspace?.workspace_file) || roots.length > 1;
+  const fullPath = p.workspace?.workspace_file ?? p.workspace?.primary ?? '';
+  const targetName = shortName(fullPath);
+
+  const [selectedRoot, setSelectedRoot] = useState<string>(p.workspace?.primary ?? roots[0] ?? '');
+  const [tab, setTab] = useState<InspectorTab>('git');
+
+  useEffect(() => {
+    const nextRoot = p.workspace?.primary ?? roots[0] ?? '';
+    setSelectedRoot((prev) => (prev && roots.includes(prev) ? prev : nextRoot));
+  }, [p.workspace?.primary, roots]);
+
+  useEffect(() => {
+    if (!p.open) {
+      return;
+    }
+    if (p.checkpoints.length > 0) {
+      setTab('changes');
+    } else if (isWorkspace) {
+      setTab('roots');
+    } else {
+      setTab('git');
+    }
+  }, [p.open, fullPath, isWorkspace, p.checkpoints.length]);
+
   if (!p.open) {
     return null;
   }
 
-  const isWs = Boolean(p.workspace?.workspace_file);
-  const fullPath = p.workspace?.workspace_file ?? p.workspace?.primary ?? '';
-  const completedCount = p.todos.filter((t) => t.status === 'completed').length;
-  const msgs = p.activeTab?.messages ?? [];
-  const toolCount = msgs.reduce((sum, m) => sum + (m.tools?.length ?? 0), 0);
-  const estTokens = Math.round(
-    msgs.reduce((sum, m) => sum + m.content.length + (m.reasoning?.length ?? 0), 0) / 4
-  );
+  const effectiveRoot = selectedRoot || p.workspace?.primary || roots[0] || '';
+  const indexed = Boolean(p.indexLabel) && !p.indexLabel.toLowerCase().includes('error');
+  const indexState = p.indexing ? 'indexing' : indexed ? 'ready' : 'idle';
+  const indexText = p.indexing ? '索引中…' : indexed ? p.indexLabel : '尚未索引';
+
+  const copyPath = () => {
+    if (!fullPath) {
+      return;
+    }
+    void navigator.clipboard
+      ?.writeText(fullPath)
+      .then(() => p.onNotify('已复制路径到剪贴板', 'info'))
+      .catch(() => undefined);
+  };
+
+  const tabs: { id: InspectorTab; label: string; count?: number }[] = isWorkspace
+    ? [
+        { id: 'roots', label: '项目', count: roots.length },
+        { id: 'changes', label: '变更', count: p.checkpoints.length },
+        { id: 'git', label: 'Git 与终端' },
+      ]
+    : [
+        { id: 'changes', label: '变更', count: p.checkpoints.length },
+        { id: 'git', label: 'Git' },
+        { id: 'terminal', label: '终端' },
+      ];
+
+  const activeTabId = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
 
   return (
-    <aside className="tn-inspector" aria-label="会话检查器">
-      <div className="tn-inspector-head">
-        <span>检查器</span>
-        <button type="button" className="tn-icon-ghost" aria-label="收起检查器" onClick={p.onClose}>
-          <CloseIcon size={14} />
-        </button>
-      </div>
-
-      <div className="tn-inspector-scroll">
-        <section className="tn-insp-section">
-          <div className="tn-insp-title">
-            <span>本次变更 ({p.checkpoints.length})</span>
-            {p.checkpoints.length > 0 && (
-              <button type="button" className="tn-link-btn" onClick={p.onKeepAll}>
-                全部保留
-              </button>
+    <aside className="tn-inspector" aria-label="上下文工作台">
+      <div className="tn-inspector-identity">
+        <div className="tn-identity-top">
+          <div className="tn-identity-title">
+            {!fullPath ? (
+              <SparklesIcon size={14} className="tn-kind-icon" />
+            ) : isWorkspace ? (
+              <WorkspaceIcon size={14} className="tn-kind-icon kind-workspace" />
+            ) : (
+              <FolderIcon size={14} className="tn-kind-icon kind-project" />
             )}
+            <span className="tn-truncate">{fullPath ? targetName : '纯对话模式'}</span>
           </div>
-          {p.checkpoints.length === 0 ? (
-            <div className="tn-insp-empty">本会话暂无待审阅的文件改动。</div>
-          ) : (
-            <div className="tn-insp-list">
-              {p.checkpoints.map((cp) => (
-                <div key={cp.checkpointId} className="tn-change-card">
-                  <button
-                    type="button"
-                    className="tn-change-file"
-                    title="查看文件 Diff 变更"
-                    onClick={() => {
-                      if (cp.filePath) {
-                        postToHost('checkpoint/diff', {
-                          checkpointId: cp.checkpointId,
-                          filePath: cp.filePath,
-                        });
-                      }
-                    }}
-                  >
-                    <span className="tn-truncate">{cp.filePath || cp.summary}</span>
-                  </button>
-                  <div className="tn-change-actions">
-                    <button
-                      type="button"
-                      className="tn-mini-btn"
-                      onClick={() => p.onOpenPath(cp.filePath)}
-                    >
-                      <ExternalIcon size={11} />
-                      <span>本地打开</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="tn-mini-btn"
-                      onClick={() => p.onUndoCheckpoint(cp.checkpointId)}
-                    >
-                      <UndoIcon size={11} />
-                      <span>回滚</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="tn-mini-btn"
-                      onClick={() => p.onKeepCheckpoint(cp.checkpointId)}
-                    >
-                      <CheckIcon size={11} />
-                      <span>保留</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <GitPanel
-          workspaceKey={p.workspace?.primary ?? ''}
-          onOpenDiff={p.onOpenDiff}
-          onNotify={p.onNotify}
-        />
-
-        <QuickRunnerSection workspaceKey={p.workspace?.primary ?? ''} />
-
-        <section className="tn-insp-section">
-          <div className="tn-insp-title">
-            <span>任务清单</span>
-            {p.todos.length > 0 && (
-              <span className="tn-muted-count">
-                {completedCount}/{p.todos.length}
-              </span>
-            )}
-          </div>
-          {p.todos.length === 0 ? (
-            <div className="tn-insp-empty">Agent 生成多步任务时将在此展示进度。</div>
-          ) : (
-            <div className="tn-todo-list">
-              {p.todos.map((todo) => (
-                <div key={todo.id} className={`tn-todo-item status-${todo.status}`}>
-                  <span className="tn-todo-dot" />
-                  <span>{todo.content}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="tn-insp-section">
-          <div className="tn-insp-title">
-            <span>上下文与索引</span>
+          <div className="tn-identity-actions">
+            <button type="button" className="tn-link-btn" onClick={p.onSwitchTarget}>
+              {fullPath ? '切换' : '绑定'}
+            </button>
             <button
               type="button"
-              className="tn-link-btn"
-              disabled={p.indexing || !fullPath}
-              onClick={p.onReindex}
+              className="tn-icon-ghost"
+              aria-label="收起右侧面板"
+              onClick={p.onClose}
             >
-              <RefreshIcon size={11} />
-              <span>{p.indexing ? '索引中' : '重建'}</span>
+              <CloseIcon size={14} />
             </button>
           </div>
-          {fullPath ? (
-            <div className="tn-context-box">
-              <div className="tn-context-kind">
-                {isWs ? <WorkspaceIcon size={13} /> : <FolderIcon size={13} />}
-                <span>{isWs ? '工作空间' : '项目目录'}</span>
-              </div>
-              <div className="tn-context-path">{fullPath}</div>
-              {p.indexLabel && <div className="tn-context-meta">{p.indexLabel}</div>}
-              {msgs.length > 0 && (
-                <div className="tn-context-meta">
-                  消息 {msgs.length} 条 · 工具调用 {toolCount} 次 · 约{' '}
-                  {estTokens >= 1000 ? `${(estTokens / 1000).toFixed(1)}k` : estTokens} tokens
-                </div>
-              )}
+        </div>
+
+        {fullPath && (
+          <>
+            <div className="tn-identity-sub">
+              <span className="tn-identity-badge">
+                {isWorkspace ? `工作空间 · ${roots.length} 个目录` : '项目'}
+              </span>
               <button
                 type="button"
-                className="tn-btn-subtle tn-btn-block"
-                onClick={() => p.onOpenPath()}
+                className="tn-identity-path tn-truncate"
+                title={`${fullPath}（点击复制）`}
+                onClick={copyPath}
               >
-                <ExternalIcon size={13} />
-                <span>在本地编辑器中打开</span>
+                {compactPath(fullPath)}
               </button>
             </div>
-          ) : (
-            <div className="tn-insp-empty">尚未选择项目或工作空间。</div>
-          )}
-        </section>
+            <div className="tn-identity-index">
+              <span className={`tn-index-dot ${indexState}`} />
+              <span className="tn-truncate" title={indexText}>
+                {indexText}
+              </span>
+              <div className="tn-identity-index-actions">
+                {!isWorkspace && (
+                  <button
+                    type="button"
+                    className="tn-link-btn"
+                    title="添加文件夹升级为多根目录工作空间"
+                    onClick={p.onAddFolder}
+                  >
+                    <PlusIcon size={11} />
+                    <span>加目录</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="tn-link-btn"
+                  disabled={p.indexing}
+                  onClick={p.onReindex}
+                >
+                  <RefreshIcon size={11} />
+                  <span>{p.indexing ? '索引中' : '重建'}</span>
+                </button>
+              </div>
+            </div>
+          </>
+        )}
       </div>
+
+      {!fullPath ? (
+        <div className="tn-inspector-scroll">
+          <div className="tn-unbound-card">
+            <div className="tn-unbound-title">未绑定本地项目或工作空间</div>
+            <p className="tn-unbound-desc">
+              绑定后可在此查看项目成员目录、代码索引、AI 文件变更、Git 状态与快捷终端。
+            </p>
+            <button
+              type="button"
+              className="tn-btn-primary tn-btn-block"
+              onClick={p.onSwitchTarget}
+            >
+              绑定项目或工作空间
+            </button>
+          </div>
+          {(p.todos.length > 0 || (p.activeTab?.messages.length ?? 0) > 0) && (
+            <InspectorChangesTab
+              checkpoints={p.checkpoints}
+              todos={p.todos}
+              activeTab={p.activeTab}
+              onOpenPath={p.onOpenPath}
+              onUndoCheckpoint={p.onUndoCheckpoint}
+              onKeepCheckpoint={p.onKeepCheckpoint}
+              onKeepAll={p.onKeepAll}
+            />
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="tn-insp-tabs" role="tablist" aria-label="上下文视图">
+            {tabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTabId === item.id}
+                className={`tn-insp-tab${activeTabId === item.id ? ' active' : ''}`}
+                onClick={() => setTab(item.id)}
+              >
+                <span>{item.label}</span>
+                {typeof item.count === 'number' && item.count > 0 && (
+                  <span className="tn-insp-tab-badge">{item.count}</span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          <div className="tn-inspector-scroll">
+            {activeTabId === 'roots' && isWorkspace && (
+              <InspectorRootsTab
+                roots={roots}
+                primary={p.workspace?.primary ?? null}
+                selectedRoot={effectiveRoot}
+                onSelectRoot={setSelectedRoot}
+                onOpenRootGit={(root) => {
+                  setSelectedRoot(root);
+                  setTab('git');
+                }}
+                onOpenPath={p.onOpenPath}
+                onAddFolder={p.onAddFolder}
+              />
+            )}
+
+            {activeTabId === 'changes' && (
+              <InspectorChangesTab
+                checkpoints={p.checkpoints}
+                todos={p.todos}
+                activeTab={p.activeTab}
+                onOpenPath={p.onOpenPath}
+                onUndoCheckpoint={p.onUndoCheckpoint}
+                onKeepCheckpoint={p.onKeepCheckpoint}
+                onKeepAll={p.onKeepAll}
+              />
+            )}
+
+            {activeTabId === 'git' && (
+              <div className="tn-insp-tab-body">
+                {isWorkspace && roots.length > 1 && (
+                  <div className="tn-root-picker">
+                    <label htmlFor="tn-root-select">目标项目</label>
+                    <select
+                      id="tn-root-select"
+                      className="tn-git-select"
+                      value={effectiveRoot}
+                      onChange={(e) => setSelectedRoot(e.target.value)}
+                    >
+                      {roots.map((r) => (
+                        <option key={r} value={r}>
+                          {shortName(r)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <GitPanel
+                  rootPath={effectiveRoot}
+                  onOpenDiff={p.onOpenDiff}
+                  onNotify={p.onNotify}
+                />
+                {isWorkspace && <QuickRunnerSection rootPath={effectiveRoot} />}
+              </div>
+            )}
+
+            {activeTabId === 'terminal' && !isWorkspace && (
+              <div className="tn-insp-tab-body">
+                <QuickRunnerSection rootPath={effectiveRoot} />
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </aside>
   );
 };
+
+function shortName(path: string): string {
+  const base = path.split('/').filter(Boolean).pop() ?? path;
+  return base.replace(/\.code-workspace$/i, '');
+}
+
+function compactPath(fullPath: string): string {
+  const parts = fullPath.split('/').filter(Boolean);
+  return parts.length <= 3 ? fullPath : `…/${parts.slice(-3).join('/')}`;
+}

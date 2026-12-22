@@ -59,22 +59,39 @@ const jsonInit = (payload: unknown): RequestInit => ({
   body: JSON.stringify(payload),
 });
 
-export const getGitStatus = (): Promise<GitStatusInfo> => req<GitStatusInfo>('/api/git/status');
+export const getGitStatus = (root?: string): Promise<GitStatusInfo> => {
+  const qs = root ? `?root=${encodeURIComponent(root)}` : '';
+  return req<GitStatusInfo>(`/api/git/status${qs}`);
+};
 
-export const getGitDiff = (path: string): Promise<GitFileDiff> =>
-  req<GitFileDiff>(`/api/git/diff?path=${encodeURIComponent(path)}`);
+export const getGitDiff = (path: string, root?: string): Promise<GitFileDiff> => {
+  const qs = root
+    ? `path=${encodeURIComponent(path)}&root=${encodeURIComponent(root)}`
+    : `path=${encodeURIComponent(path)}`;
+  return req<GitFileDiff>(`/api/git/diff?${qs}`);
+};
 
-export const commitGit = (message: string): Promise<{ summary: string; status: GitStatusInfo }> =>
-  req<{ summary: string; status: GitStatusInfo }>('/api/git/commit', jsonInit({ message }));
+export const commitGit = (
+  message: string,
+  root?: string
+): Promise<{ summary: string; status: GitStatusInfo }> =>
+  req<{ summary: string; status: GitStatusInfo }>(
+    '/api/git/commit',
+    jsonInit({ message, ...(root ? { root } : {}) })
+  );
 
-export const checkoutGit = (branch: string, create = false): Promise<GitStatusInfo> =>
-  req<GitStatusInfo>('/api/git/checkout', jsonInit({ branch, create }));
+export const checkoutGit = (
+  branch: string,
+  create = false,
+  root?: string
+): Promise<GitStatusInfo> =>
+  req<GitStatusInfo>('/api/git/checkout', jsonInit({ branch, create, ...(root ? { root } : {}) }));
 
-export const mergeWorktree = (): Promise<{ summary: string }> =>
-  req<{ summary: string }>('/api/git/merge-worktree', jsonInit({}));
+export const mergeWorktree = (root?: string): Promise<{ summary: string }> =>
+  req<{ summary: string }>('/api/git/merge-worktree', jsonInit(root ? { root } : {}));
 
-export const execQuickCommand = (command: string): Promise<QuickExecResult> =>
-  req<QuickExecResult>('/api/terminal/exec', jsonInit({ command }));
+export const execQuickCommand = (command: string, root?: string): Promise<QuickExecResult> =>
+  req<QuickExecResult>('/api/terminal/exec', jsonInit({ command, ...(root ? { root } : {}) }));
 
 export const getRuleContent = (name: string): Promise<{ name: string; content: string }> =>
   req<{ name: string; content: string }>(`/api/rules/content?name=${encodeURIComponent(name)}`);
@@ -104,6 +121,35 @@ export const listBackgroundJobs = (): Promise<{ jobs: BackgroundJob[] }> =>
 
 export const killBackgroundJob = (job_id: string): Promise<{ jobs: BackgroundJob[] }> =>
   req<{ jobs: BackgroundJob[] }>('/api/jobs/kill', jsonInit({ job_id }));
+
+export interface ExportDiagnosticsPayload {
+  reportId: string;
+  category: string;
+  userNote: string;
+  anchorSessionId?: string;
+  anchorMessageId?: string;
+  errorSummary?: string;
+  includeTimeline: boolean;
+  includeLogs: boolean;
+  browser?: string;
+  indexStatus?: string;
+  mode?: string;
+  timeline?: unknown[];
+  frontendErrors: unknown[];
+}
+
+export interface ExportDiagnosticsResult {
+  filename: string;
+  sizeBytes: number;
+  repo: string;
+  appVersion: string;
+  content: string;
+}
+
+export const exportDiagnostics = (
+  payload: ExportDiagnosticsPayload
+): Promise<ExportDiagnosticsResult> =>
+  req<ExportDiagnosticsResult>('/api/diagnostics/export', jsonInit(payload));
 
 export const sendBackgroundJobStdin = (
   job_id: string,

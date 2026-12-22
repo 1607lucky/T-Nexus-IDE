@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { UiLanguage } from '../i18n';
+import { createMessageId, createSessionId } from '../ids';
 import { postToHost } from '../services/host';
 import {
   ChatMessage,
@@ -26,7 +27,7 @@ import {
 } from './sessionPersist';
 
 function useSessionState() {
-  const [sessionId, setSessionId] = useState(() => `session-${Date.now()}`);
+  const [sessionId, setSessionId] = useState(createSessionId);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<SessionMode>('agent');
@@ -214,7 +215,7 @@ export function useNexusSession() {
       .join('\n')
       .slice(0, 4000);
     const attachment = {
-      id: `side-${Date.now()}`,
+      id: createMessageId(),
       kind: 'pastChat' as const,
       filePath: 'past:parent',
       content: preview || 'Parent chat is empty.',
@@ -234,7 +235,7 @@ export function useNexusSession() {
     pendingSide.current = null;
     sendRef.current(pending.body, [
       {
-        id: `side-${Date.now()}`,
+        id: createMessageId(),
         kind: 'pastChat',
         filePath: 'past:parent',
         content: pending.preview,

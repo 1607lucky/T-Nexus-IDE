@@ -1,4 +1,5 @@
 import React from 'react';
+import { createAttachmentId, createMessageId, createRequestId, createSessionId } from '../ids';
 import { postToHost } from '../services/host';
 import { finalizeInterruptedMessage } from './finalizeMessage';
 import { ChatMessage, ContextAttachment, SessionMode, ToolTrace } from '../types';
@@ -61,14 +62,14 @@ export function createSessionActions(d: ActionDeps) {
       d.setAttachments((prev) =>
         prev.some((a) => a.kind === kind && a.filePath === filePath)
           ? prev
-          : [...prev, { id: `${kind}-${Date.now()}-${filePath}`, kind, filePath }]
+          : [...prev, { id: createAttachmentId(), kind, filePath }]
       );
     },
     addPasteAttachment: (content: string) => {
       d.setAttachments((prev) => [
         ...prev,
         {
-          id: `paste-${Date.now()}`,
+          id: createAttachmentId(),
           kind: 'snippet',
           filePath: 'clipboard',
           content: content.slice(0, 16_000),
@@ -79,7 +80,7 @@ export function createSessionActions(d: ActionDeps) {
       d.setAttachments((prev) =>
         prev.filter((a) => a.kind === 'image').length >= 4
           ? prev
-          : [...prev, { id: `img-${Date.now()}-${name}`, kind: 'image', filePath: name, dataUrl }]
+          : [...prev, { id: createAttachmentId(), kind: 'image', filePath: name, dataUrl }]
       );
     },
     removeAttachment: (id: string) => d.setAttachments((prev) => prev.filter((a) => a.id !== id)),
@@ -87,7 +88,7 @@ export function createSessionActions(d: ActionDeps) {
       if (d.activeReqIdRef.current) {
         postToHost('request/cancel', { requestId: d.activeReqIdRef.current });
       }
-      d.setSessionId(`session-${Date.now()}`);
+      d.setSessionId(createSessionId());
       d.setMessages([]);
       d.setAttachments([]);
       d.setBusy(false);
@@ -129,6 +130,7 @@ export function createSessionActions(d: ActionDeps) {
     },
     editMessage: (messageId: string, nextContent: string) =>
       editAndResendMessage(d, messageId, nextContent),
+    recallMessage: (messageId: string) => recallUserMessage(d, messageId),
     retryMessage: (messageId: string) => retryAssistantMessage(d, messageId),
     forkMessage: (messageId: string) => forkFromMessage(d, messageId),
     exportMarkdown: async (): Promise<boolean> => {
@@ -155,7 +157,7 @@ function runHistoryTurn(
   nextHistory: ChatMessage[],
   attachments: ContextAttachment[]
 ): void {
-  const requestId = `req-${Date.now()}`;
+  const requestId = createRequestId();
   d.setMessages([...nextHistory, createAssistantMessage(requestId)]);
   d.setAttachments([]);
   d.setBusy(true);
@@ -198,7 +200,7 @@ function sendUserPrompt(d: ActionDeps, text: string, queued?: ContextAttachment[
   const nextHistory: ChatMessage[] = [
     ...d.messages,
     {
-      id: `user-${Date.now()}`,
+      id: createMessageId(),
       role: 'user',
       content: trimmed || (hasPaste ? 'Use the pasted context.' : 'Inspect the attached image(s).'),
       attachments: currentAttachments,
@@ -246,7 +248,7 @@ function forkFromMessage(d: ActionDeps, messageId: string): void {
   if (idx < 0) {
     return;
   }
-  d.setSessionId(`session-${Date.now()}`);
+  d.setSessionId(createSessionId());
   d.setMessages(d.messages.slice(0, idx + 1));
   d.setAttachments([]);
   d.setHistoryOpen(false);
@@ -363,6 +365,28 @@ export function serializeHistory(history: ChatMessage[]): Array<Record<string, u
     });
   }
   return out;
+}
+
+function recallUserMessage(d: ActionDeps, messageId: string): void {
+  const idx = d.messages.findIndex((m) => m.id === messageId && m.role === 'user');
+  if (idx < 0) return;
+  if (d.activeReqIdRef.current) {
+    postToHost('request/cancel', { requestId: d.activeReqIdRef.current });
+    d.activeReqIdRef.current = null;
+    d.setBusy(false);
+  }
+  const target = d.messages[idx];
+  const imgs = (target.images ?? []).map((dataUrl, i) => ({
+    id: createAttachmentId(),
+    kind: 'image' as const,
+    filePath: `image-${i + 1}.png`,
+    dataUrl,
+  }));
+  d.setMessages(d.messages.slice(0, idx));
+  d.setAttachments([...(target.attachments ?? []), ...imgs]);
+  window.dispatchEvent(
+    new CustomEvent('tnexus-recall-draft', { detail: { text: target.content } })
+  );
 }
 
 function toolCallFromTrace(tool: ToolTrace, idx: number): Record<string, unknown> {

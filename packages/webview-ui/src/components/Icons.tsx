@@ -181,3 +181,10 @@ export const SettingsIcon: React.FC<IconProps> = ({ size }) => (
     <path d="M8 2.4v1.6M8 12v1.6M2.4 8h1.6M12 8h1.6M4.1 4.1l1.1 1.1M10.8 10.8l1.1 1.1M11.9 4.1l-1.1 1.1M5.2 10.8l-1.1 1.1" />
   </Svg>
 );
+
+export const BugIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <rect x="5" y="5.5" width="6" height="7" rx="3" />
+    <path d="M6.2 5.5V4.8a1.8 1.8 0 013.6 0v.7M8 8v4.5M3 7.5h2M11 7.5h2M2.8 10.5H5M11 10.5h2.2M5.5 3.5L6.5 4.6M10.5 3.5L9.5 4.6" />
+  </Svg>
+);

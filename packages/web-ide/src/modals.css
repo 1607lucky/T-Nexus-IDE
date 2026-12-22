@@ -1368,3 +1368,90 @@ textarea.tn-input {
   background: transparent;
   cursor: pointer;
 }
+
+/* ===== Feedback & Diagnostics Modal ===== */
+.tn-feedback-modal {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.tn-feedback-body {
+  padding: 14px 18px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tn-feedback-anchor {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.tn-feedback-anchor code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-main);
+  font-family: var(--tnexus-ui-editor-font-family);
+  font-size: 11.5px;
+}
+
+.tn-feedback-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tn-feedback-note {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  outline: none;
+}
+
+.tn-feedback-note:focus {
+  border-color: var(--accent);
+}
+
+.tn-feedback-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.tn-feedback-checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.tn-feedback-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.tn-feedback-preview {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-main);
+  color: var(--text-secondary);
+  font-family: var(--tnexus-ui-editor-font-family);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
