@@ -1,6 +1,6 @@
 {
   "name": "@t-nexus/shared-protocol",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "main": "./generated.ts",
   "types": "./generated.ts",
