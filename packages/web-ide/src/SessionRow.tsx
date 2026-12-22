@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { EditIcon, PinIcon, TrashIcon } from './Icons';
 import type { UnifiedSession } from './sidebarGroups';
 
@@ -23,13 +23,29 @@ export const SessionRow: React.FC<SessionRowProps> = ({
 }) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const closedRef = useRef(false);
+
+  const startEdit = () => {
+    closedRef.current = false;
+    setDraft(item.title === 'New Chat' ? '' : item.title);
+    setEditing(true);
+  };
 
   const commit = () => {
+    if (closedRef.current) {
+      return;
+    }
+    closedRef.current = true;
     const trimmed = draft.trim();
     setEditing(false);
     if (trimmed && trimmed !== item.title) {
       onRename(trimmed);
     }
+  };
+
+  const cancel = () => {
+    closedRef.current = true;
+    setEditing(false);
   };
 
   if (editing) {
@@ -49,7 +65,7 @@ export const SessionRow: React.FC<SessionRowProps> = ({
               e.preventDefault();
               commit();
             } else if (e.key === 'Escape') {
-              setEditing(false);
+              cancel();
             }
           }}
         />
@@ -65,10 +81,7 @@ export const SessionRow: React.FC<SessionRowProps> = ({
         type="button"
         className="tn-session-btn"
         onClick={onSelect}
-        onDoubleClick={() => {
-          setDraft(item.title === 'New Chat' ? '' : item.title);
-          setEditing(true);
-        }}
+        onDoubleClick={startEdit}
         title={scopeTag ? `${displayTitle} · ${scopeTag}` : displayTitle}
       >
         {item.pendingApproval && <span className="tn-dot-approval" aria-label="待审核" />}
@@ -102,8 +115,7 @@ export const SessionRow: React.FC<SessionRowProps> = ({
           title="重命名"
           onClick={(e) => {
             e.stopPropagation();
-            setDraft(item.title === 'New Chat' ? '' : item.title);
-            setEditing(true);
+            startEdit();
           }}
         >
           <EditIcon size={12} />

@@ -1,0 +1,154 @@
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Result};
+
+const DEFAULT_STREAM_TOTAL_TIMEOUT_SECS: u64 = 300;
+const DEFAULT_MAX_REASONING_CHARS: usize = 80_000;
+
+/// Guards an SSE stream against three stall modes that bypass per-chunk timeouts:
+/// 1. Proxy keep-alive / empty SSE frames with zero semantic progress.
+/// 2. Excessively slow or infinite streams (total wall-clock budget).
+/// 3. Runaway reasoning loops that emit `reasoning_content` indefinitely.
+pub struct StreamGuard {
+    started_at: Instant,
+    last_progress_at: Instant,
+    idle_limit: Duration,
+    total_limit: Duration,
+    max_reasoning_chars: usize,
+    reasoning_chars: usize,
+}
+
+impl StreamGuard {
+    pub fn new() -> Self {
+        Self::with_limits(
+            crate::STREAM_IDLE_TIMEOUT,
+            total_timeout_limit(),
+            max_reasoning_limit(),
+        )
+    }
+
+    pub fn with_limits(
+        idle_limit: Duration,
+        total_limit: Duration,
+        max_reasoning_chars: usize,
+    ) -> Self {
+        let now = Instant::now();
+        Self {
+            started_at: now,
+            last_progress_at: now,
+            idle_limit,
+            total_limit,
+            max_reasoning_chars,
+            reasoning_chars: 0,
+        }
+    }
+
+    pub fn next_timeout(&self) -> Result<Duration> {
+        let now = Instant::now();
+        let elapsed_total = now.saturating_duration_since(self.started_at);
+        if elapsed_total >= self.total_limit {
+            bail!(
+                "LLM stream exceeded total duration limit of {}s",
+                self.total_limit.as_secs()
+            );
+        }
+        let elapsed_idle = now.saturating_duration_since(self.last_progress_at);
+        if elapsed_idle >= self.idle_limit {
+            bail!(
+                "LLM stream timed out after {}s without progress",
+                self.idle_limit.as_secs()
+            );
+        }
+        let rem_total = self.total_limit.saturating_sub(elapsed_total);
+        let rem_idle = self.idle_limit.saturating_sub(elapsed_idle);
+        Ok(rem_total.min(rem_idle).max(Duration::from_millis(1)))
+    }
+
+    pub fn timeout_error(&self) -> anyhow::Error {
+        let now = Instant::now();
+        if now.saturating_duration_since(self.started_at) >= self.total_limit {
+            anyhow::anyhow!(
+                "LLM stream exceeded total duration limit of {}s",
+                self.total_limit.as_secs()
+            )
+        } else {
+            anyhow::anyhow!(
+                "LLM stream timed out after {}s without progress",
+                self.idle_limit.as_secs()
+            )
+        }
+    }
+
+    pub fn note_progress(&mut self) {
+        self.last_progress_at = Instant::now();
+    }
+
+    pub fn note_reasoning_chars(&mut self, added_chars: usize) -> Result<()> {
+        if added_chars == 0 {
+            return Ok(());
+        }
+        self.note_progress();
+        self.reasoning_chars = self.reasoning_chars.saturating_add(added_chars);
+        if self.reasoning_chars > self.max_reasoning_chars {
+            bail!(
+                "LLM reasoning exceeded safety limit ({} chars) without finishing",
+                self.max_reasoning_chars
+            );
+        }
+        Ok(())
+    }
+}
+
+fn total_timeout_limit() -> Duration {
+    let secs = std::env::var("TNEXUS_LLM_STREAM_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|secs| *secs > 0)
+        .unwrap_or(DEFAULT_STREAM_TOTAL_TIMEOUT_SECS);
+    Duration::from_secs(secs)
+}
+
+fn max_reasoning_limit() -> usize {
+    std::env::var("TNEXUS_LLM_MAX_REASONING_CHARS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(DEFAULT_MAX_REASONING_CHARS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_runaway_reasoning() {
+        let mut guard =
+            StreamGuard::with_limits(Duration::from_secs(10), Duration::from_secs(60), 100);
+        guard.note_reasoning_chars(60).expect("under limit");
+        let err = guard
+            .note_reasoning_chars(41)
+            .expect_err("over limit must fail");
+        assert!(err.to_string().contains("reasoning exceeded"), "{err}");
+    }
+
+    #[test]
+    fn enforces_total_duration_even_with_progress() {
+        let mut guard =
+            StreamGuard::with_limits(Duration::from_secs(10), Duration::from_millis(15), 1000);
+        std::thread::sleep(Duration::from_millis(25));
+        guard.note_progress();
+        let err = guard
+            .next_timeout()
+            .expect_err("total duration must expire");
+        assert!(err.to_string().contains("total duration"), "{err}");
+    }
+
+    #[test]
+    fn enforces_no_progress_idle_timeout() {
+        let guard =
+            StreamGuard::with_limits(Duration::from_millis(15), Duration::from_secs(10), 1000);
+        std::thread::sleep(Duration::from_millis(25));
+        let err = guard.next_timeout().expect_err("idle limit must expire");
+        assert!(err.to_string().contains("without progress"), "{err}");
+    }
+}

@@ -57,10 +57,10 @@ fn collect_nested_skill_roots(dir: &Path, depth: usize, roots: &mut Vec<PathBuf>
         return;
     };
     for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
-        if !path.is_dir() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
+        let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if SKIP_DIRS.contains(&name.as_ref()) {
@@ -90,10 +90,13 @@ fn collect_skills(
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut children: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
-    children.sort();
-    for child in children {
-        if child.is_dir() {
+    let mut children: Vec<(PathBuf, fs::FileType)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_type().ok().map(|ft| (e.path(), ft)))
+        .collect();
+    children.sort_by(|a, b| a.0.cmp(&b.0));
+    for (child, ft) in children {
+        if ft.is_dir() {
             let skill_file = child.join("SKILL.md");
             if skill_file.is_file() {
                 push_skill(&skill_file, names, sections, pinned);
@@ -102,7 +105,7 @@ fn collect_skills(
             }
             continue;
         }
-        if child.file_name().and_then(|n| n.to_str()) == Some("SKILL.md") {
+        if ft.is_file() && child.file_name().and_then(|n| n.to_str()) == Some("SKILL.md") {
             push_skill(&child, names, sections, pinned);
         }
     }

@@ -73,8 +73,10 @@ To prevent monolithic "god files", ad-hoc AI coding, and architectural drift:
 
 ## 3.1 UI & Motion (Design Engineering Rules)
 
-All UI work in `packages/web-ide/` and `packages/webview-ui/` follows [emilkowalski/skills](https://github.com/emilkowalski/skills) (`emil-design-eng`, `review-animations`, `animate`). When building or reviewing any component interaction, load the skill first and apply its review checklist. Non-negotiable rules:
+All UI work in `packages/web-ide/` and `packages/webview-ui/` follows [emilkowalski/skills](https://github.com/emilkowalski/skills) (`emil-design-eng`, `review-animations`, `animate`). **UI craft is a first-class requirement, equal in priority to functionality** — never ship a feature by stacking raw inputs, verbose status paragraphs, and ad-hoc buttons together. When building or reviewing any component interaction, load the skill first and apply its review checklist. Non-negotiable rules:
 
+- **Visual craft & progressive disclosure**: keep settings and toolbars restrained, scannable, and aligned. Prefer a unified segmented control over loose chip rows + bare inputs; hide custom numeric inputs until the user explicitly chooses "Custom"; keep status indicators compact (one scannable line with a subtle badge, never a multi-clause sentence).
+- **Honest disabled states**: if a setting or control cannot take effect while a task is running (e.g. next-turn-only permissions), disable it during execution with a clear, friendly tooltip explaining why and when it becomes editable.
 - **Motion budget by frequency**: keyboard-initiated actions (command palette, shortcuts, tab switching) get **no animation**. Hover/list states: minimal. Modals, drawers, toasts only: standard animation.
 - **Easing**: always `var(--ease-out)` for entering/leaving, `var(--ease-in-out)` for on-screen movement, `var(--ease-drawer)` for drawers. **Never `ease-in`, never `linear` for UI** (constant-motion indicators excepted). Curves live in `packages/web-ide/src/tokens.css`.
 - **Duration**: UI interactions **≤ 300ms** (buttons 100–160ms, popovers/tooltips 125–200ms). Only modals/drawers/sheets/toasts may exceed it (≤ 500ms).

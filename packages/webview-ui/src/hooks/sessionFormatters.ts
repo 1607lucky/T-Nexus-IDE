@@ -63,10 +63,22 @@ export function markApprovalDecision(
 }
 
 export function markCheckpointRestored(messages: ChatMessage[], restoredId: string): ChatMessage[] {
-  return messages.map((m) => ({
-    ...m,
-    checkpoints: m.checkpoints?.map((cp) =>
-      cp.checkpointId === restoredId ? { ...cp, restored: true } : cp
-    ),
-  }));
+  return messages.map((m) => {
+    if (!m.checkpoints) {
+      return m;
+    }
+    const idx = m.checkpoints.findIndex((cp) => cp.checkpointId === restoredId);
+    if (idx < 0) {
+      return m;
+    }
+    const targetPath = m.checkpoints[idx].filePath;
+    return {
+      ...m,
+      checkpoints: m.checkpoints.map((cp, i) =>
+        cp.checkpointId === restoredId || (targetPath && i >= idx && cp.filePath === targetPath)
+          ? { ...cp, restored: true }
+          : cp
+      ),
+    };
+  });
 }

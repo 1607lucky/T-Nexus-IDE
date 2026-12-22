@@ -36,10 +36,7 @@ pub async fn tools_with_fallback(
     tools: Option<&[Value]>,
     cancel: &CancellationToken,
 ) -> Result<LlmToolResponse> {
-    match tool_once(llm, config, messages, tools, cancel, |_| {}).await {
-        Ok(resp) => Ok(resp),
-        Err(err) => retry_tools(llm, config, messages, tools, cancel, err).await,
-    }
+    tools_stream_fallback(llm, config, messages, tools, cancel, |_| {}).await
 }
 
 pub async fn tools_stream_fallback<F>(
@@ -48,33 +45,27 @@ pub async fn tools_stream_fallback<F>(
     messages: &[ChatMessage],
     tools: Option<&[Value]>,
     cancel: &CancellationToken,
-    on_delta: F,
+    mut on_delta: F,
 ) -> Result<LlmToolResponse>
 where
     F: FnMut(StreamDelta) + Send,
 {
-    match tool_once(llm, config, messages, tools, cancel, on_delta).await {
+    match tool_once(llm, config, messages, tools, cancel, &mut on_delta).await {
         Ok(resp) => Ok(resp),
-        Err(err) => retry_tools(llm, config, messages, tools, cancel, err).await,
+        Err(err) => {
+            if cancel.is_cancelled() {
+                return Err(err);
+            }
+            let Some(fb) = fallback_config(config) else {
+                return Err(err);
+            };
+            warn!(
+                "Primary model `{}` failed ({err:#}); falling back to `{}`",
+                config.model, fb.model
+            );
+            tool_once(llm, &fb, messages, tools, cancel, &mut on_delta).await
+        }
     }
-}
-
-async fn retry_tools(
-    llm: &LlmClient,
-    config: &LlmConfig,
-    messages: &[ChatMessage],
-    tools: Option<&[Value]>,
-    cancel: &CancellationToken,
-    err: anyhow::Error,
-) -> Result<LlmToolResponse> {
-    let Some(fb) = fallback_config(config) else {
-        return Err(err);
-    };
-    warn!(
-        "Primary model `{}` failed ({err:#}); falling back to `{}`",
-        config.model, fb.model
-    );
-    tool_once(llm, &fb, messages, tools, cancel, |_| {}).await
 }
 
 async fn tool_once<F>(
@@ -83,7 +74,7 @@ async fn tool_once<F>(
     messages: &[ChatMessage],
     tools: Option<&[Value]>,
     cancel: &CancellationToken,
-    on_delta: F,
+    on_delta: &mut F,
 ) -> Result<LlmToolResponse>
 where
     F: FnMut(StreamDelta) + Send,

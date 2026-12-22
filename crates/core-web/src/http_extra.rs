@@ -85,29 +85,41 @@ pub async fn pick_native_dialog(Json(body): Json<DialogPickBody>) -> Result<Json
     }
 }
 
-pub async fn get_settings() -> Json<WebSettings> {
-    Json(settings::load_settings())
+pub async fn get_settings() -> Json<Value> {
+    Json(settings_response(&settings::load_settings()))
 }
 
 pub async fn put_settings(
     State(app): State<App>,
     Json(body): Json<WebSettings>,
-) -> Result<Json<WebSettings>, AppError> {
+) -> Result<Json<Value>, AppError> {
     let saved = settings::save_settings(body)?;
-    let _ = app.host.events.send(json!({
-        "type": "config/models",
-        "payload": {
-            "activeModel": saved.model,
-            "models": saved.models,
-            "language": saved.language,
-            "permissionMode": saved.permission_mode
-        }
-    }));
-    Ok(Json(saved))
+    crate::model_meta::maybe_probe_models_bg(&saved, app.host.events.clone());
+    let _ = app.host.events.send(crate::context::models_message());
+    Ok(Json(settings_response(&saved)))
 }
 
-pub async fn test_settings(Json(body): Json<TestConnectionBody>) -> Json<Value> {
+fn settings_response(s: &WebSettings) -> Value {
+    let mut val = serde_json::to_value(s).unwrap_or_else(|_| json!({}));
+    let resolved = crate::model_meta::effective_context_window(s);
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("resolved_context_window".into(), json!(resolved.tokens));
+        obj.insert(
+            "resolved_context_source".into(),
+            json!(resolved.source.as_str()),
+        );
+    }
+    val
+}
+
+pub async fn test_settings(
+    State(app): State<App>,
+    Json(body): Json<TestConnectionBody>,
+) -> Json<Value> {
     let result = extras::test_llm_connection(body).await;
+    if result.ok {
+        let _ = app.host.events.send(crate::context::models_message());
+    }
     Json(json!(result))
 }
 
@@ -122,12 +134,22 @@ pub async fn open_in_editor(
     Json(body): Json<OpenEditorBody>,
 ) -> Result<Json<Value>, AppError> {
     let workspace = app.host.workspace.lock().await.clone();
-    let target = body
+    let target = match body
         .path
-        .filter(|p| !p.trim().is_empty())
-        .or(workspace.workspace_file)
-        .or(workspace.primary)
-        .context("no project or workspace selected")?;
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+    {
+        Some(raw) if !std::path::Path::new(&raw).is_absolute() => {
+            crate::files::resolve_in_workspace(&workspace, &raw)?
+                .display()
+                .to_string()
+        }
+        Some(abs) => abs,
+        None => workspace
+            .workspace_file
+            .or(workspace.primary)
+            .context("no project or workspace selected")?,
+    };
     extras::open_in_external_editor(&target, body.line)?;
     Ok(Json(json!({ "ok": true, "path": target })))
 }

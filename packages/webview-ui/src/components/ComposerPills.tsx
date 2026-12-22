@@ -11,58 +11,135 @@ export function PillSelect<T extends string>(props: {
   label: string;
   options: PillOption<T>[];
   onChange: (value: T) => void;
+  icon?: React.ReactNode;
+  hideCaret?: boolean;
+  title?: string;
   forceOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   className?: string;
+  disabled?: boolean;
+  disabledTitle?: string;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const showSearch = props.options.length > 10;
+
   useEffect(() => {
-    if (props.forceOpen) {
+    if (props.disabled) {
+      setOpen(false);
+      setQuery('');
+    } else if (props.forceOpen) {
       setOpen(true);
     }
-  }, [props.forceOpen]);
+  }, [props.disabled, props.forceOpen]);
+
+  useEffect(() => {
+    if (open && showSearch) {
+      searchRef.current?.focus();
+    }
+    if (!open && query) {
+      setQuery('');
+    }
+  }, [open, showSearch, query]);
+
   const close = () => {
     setOpen(false);
+    setQuery('');
     props.onOpenChange?.(false);
   };
   useDismiss(open, wrapRef, close);
+
+  const needle = query.trim().toLowerCase();
+  const filtered = needle
+    ? props.options.filter(
+        (opt) =>
+          opt.label.toLowerCase().includes(needle) ||
+          opt.value.toLowerCase().includes(needle) ||
+          (opt.desc && opt.desc.toLowerCase().includes(needle))
+      )
+    : props.options;
+
+  const iconOnly = Boolean(props.icon && !props.label);
+  const wrapTitle = props.disabled ? props.disabledTitle : props.title;
+
   return (
-    <div className="tnexus-pill-wrap" ref={wrapRef}>
+    <div
+      className={`tnexus-pill-wrap${props.disabled && props.disabledTitle ? ' has-disabled-tip' : ''}`}
+      ref={wrapRef}
+      data-tooltip={props.disabled ? props.disabledTitle : undefined}
+      title={wrapTitle}
+    >
       <button
         type="button"
-        className={`tnexus-pill${open ? ' open' : ''}${props.className ? ` ${props.className}` : ''}`}
-        onClick={() =>
+        disabled={props.disabled}
+        className={`tnexus-pill${open ? ' open' : ''}${iconOnly ? ' icon-only' : ''}${props.className ? ` ${props.className}` : ''}`}
+        onClick={() => {
+          if (props.disabled) {
+            return;
+          }
           setOpen((prev) => {
             const next = !prev;
             props.onOpenChange?.(next);
             return next;
-          })
-        }
+          });
+        }}
+        aria-label={!props.label ? wrapTitle : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        <span className="tnexus-pill-label">{props.label}</span>
-        <span className="tnexus-pill-caret">▾</span>
+        {props.icon && <span className="tnexus-pill-icon">{props.icon}</span>}
+        {props.label && <span className="tnexus-pill-label">{props.label}</span>}
+        {!props.hideCaret && <span className="tnexus-pill-caret">▾</span>}
       </button>
-      {open && (
-        <div className="tnexus-pill-menu" role="listbox">
-          {props.options.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              role="option"
-              aria-selected={opt.value === props.value}
-              className={`tnexus-pill-item${opt.value === props.value ? ' active' : ''}`}
-              onClick={() => {
-                props.onChange(opt.value);
-                close();
-              }}
-            >
-              <span className="tnexus-pill-item-label">{opt.label}</span>
-              {opt.desc && <span className="tnexus-pill-item-desc">{opt.desc}</span>}
-            </button>
-          ))}
+      {open && !props.disabled && (
+        <div className={`tnexus-pill-menu${showSearch ? ' searchable' : ''}`} role="listbox">
+          {showSearch && (
+            <div className="tnexus-pill-search-wrap">
+              <input
+                ref={searchRef}
+                type="text"
+                className="tnexus-pill-search"
+                value={query}
+                placeholder="搜索模型…"
+                aria-label="搜索选项"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && filtered.length > 0) {
+                    e.preventDefault();
+                    props.onChange(filtered[0].value);
+                    close();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    close();
+                  }
+                }}
+              />
+            </div>
+          )}
+          <div className="tnexus-pill-list">
+            {filtered.length === 0 ? (
+              <div className="tnexus-pill-empty">无匹配项</div>
+            ) : (
+              filtered.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={opt.value === props.value}
+                  className={`tnexus-pill-item${opt.value === props.value ? ' active' : ''}`}
+                  onClick={() => {
+                    props.onChange(opt.value);
+                    close();
+                  }}
+                >
+                  <span className="tnexus-pill-item-label">{opt.label}</span>
+                  {opt.desc && <span className="tnexus-pill-item-desc">{opt.desc}</span>}
+                </button>
+              ))
+            )}
+          </div>
         </div>
       )}
     </div>

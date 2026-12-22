@@ -21,7 +21,12 @@ pub async fn send_chat_request(
     tools: Option<&[Value]>,
     cancel: &CancellationToken,
 ) -> Result<Option<reqwest::Response>> {
-    let endpoint = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
+    let base = config.base_url.trim().trim_end_matches('/');
+    let endpoint = if base.ends_with("/chat/completions") {
+        base.to_string()
+    } else {
+        format!("{base}/chat/completions")
+    };
     let sanitized = redact_messages(messages);
     let (temperature, max_tokens, reasoning_effort) = openai_extras(config);
     let payload = OpenAiChatRequest {
@@ -66,11 +71,13 @@ pub async fn send_chat_request(
         }
 
         let retry_after = parse_retry_after(&resp);
-        let body = tokio::time::timeout(BODY_TIMEOUT, resp.text())
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or_default();
+        let body = tokio::select! {
+            _ = cancel.cancelled() => return Ok(None),
+            res = tokio::time::timeout(BODY_TIMEOUT, resp.text()) => res
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default(),
+        };
 
         if is_retryable_status(status) && attempt < MAX_TRANSIENT_RETRIES {
             let delay = compute_retry_delay(attempt, retry_after);

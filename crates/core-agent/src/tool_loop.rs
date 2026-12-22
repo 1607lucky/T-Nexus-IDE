@@ -175,14 +175,14 @@ where
         )),
         "ask_question" => Ok(Some(ask_user(ctx, parsed_args, emit).await?)),
         "todo_write" => {
-            let items = ctx.todos.write(parsed_args);
+            let items = ctx.todos.write(ctx.session_id, parsed_args);
             emit(AgentEventKind::TodoUpdated {
                 items: items.clone(),
             });
             Ok(Some(serde_json::to_string(&items).unwrap_or_default()))
         }
         "todo_read" => Ok(Some(
-            serde_json::to_string(&ctx.todos.list()).unwrap_or_default(),
+            serde_json::to_string(&ctx.todos.list(ctx.session_id)).unwrap_or_default(),
         )),
         "generate_image" => Ok(Some(
             crate::tools::image::generate_image(
@@ -190,6 +190,7 @@ where
                 ctx.session_id,
                 parsed_args,
                 ctx.config,
+                ctx.cancel,
                 emit,
             )
             .await?,

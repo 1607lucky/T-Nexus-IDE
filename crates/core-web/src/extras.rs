@@ -33,6 +33,11 @@ pub struct ConnectionTestResult {
     #[serde(rename = "latencyMs")]
     pub latency_ms: u64,
     pub message: String,
+    #[serde(
+        rename = "detectedContextWindow",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub detected_context_window: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,37 +89,15 @@ pub async fn test_llm_connection(body: TestConnectionBody) -> ConnectionTestResu
             ok: true,
             latency_ms: 0,
             message: "Mock 模式就绪（无需 API Key）".into(),
+            detected_context_window: None,
         };
     }
     if base.is_empty() {
-        return ConnectionTestResult {
-            ok: false,
-            latency_ms: 0,
-            message: "请先填写 API Base URL".into(),
-        };
+        return fail_connection(0, "请先填写 API Base URL");
     }
-    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
-    if !body.proxy_url.trim().is_empty() {
-        match reqwest::Proxy::all(body.proxy_url.trim()) {
-            Ok(proxy) => builder = builder.proxy(proxy),
-            Err(err) => {
-                return ConnectionTestResult {
-                    ok: false,
-                    latency_ms: 0,
-                    message: format!("代理地址无效: {err}"),
-                };
-            }
-        }
-    }
-    let client = match builder.build() {
+    let client = match build_test_client(&body.proxy_url) {
         Ok(c) => c,
-        Err(err) => {
-            return ConnectionTestResult {
-                ok: false,
-                latency_ms: 0,
-                message: format!("初始化 HTTP 客户端失败: {err}"),
-            };
-        }
+        Err(msg) => return fail_connection(0, msg),
     };
     let url = if base.ends_with("/models") {
         base.to_string()
@@ -130,30 +113,81 @@ pub async fn test_llm_connection(body: TestConnectionBody) -> ConnectionTestResu
     }
     match req.send().await {
         Ok(resp) => {
-            let latency_ms = start.elapsed().as_millis() as u64;
-            let status = resp.status();
-            if status.is_success() {
-                ConnectionTestResult {
-                    ok: true,
-                    latency_ms,
-                    message: format!("连接成功（HTTP {}，{latency_ms}ms）", status.as_u16()),
-                }
-            } else {
-                ConnectionTestResult {
-                    ok: false,
-                    latency_ms,
-                    message: format!(
-                        "接口返回 HTTP {}，请检查 Base URL 或 API Key",
-                        status.as_u16()
-                    ),
-                }
-            }
+            probe_models_response(resp, base, &body.model, start.elapsed().as_millis() as u64).await
         }
-        Err(err) => ConnectionTestResult {
-            ok: false,
-            latency_ms: start.elapsed().as_millis() as u64,
-            message: format!("连接失败: {err}"),
-        },
+        Err(err) => fail_connection(
+            start.elapsed().as_millis() as u64,
+            format!("连接失败: {err}"),
+        ),
+    }
+}
+
+fn build_test_client(proxy_url: &str) -> std::result::Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
+    if !proxy_url.trim().is_empty() {
+        let proxy =
+            reqwest::Proxy::all(proxy_url.trim()).map_err(|err| format!("代理地址无效: {err}"))?;
+        builder = builder.proxy(proxy);
+    }
+    builder
+        .build()
+        .map_err(|err| format!("初始化 HTTP 客户端失败: {err}"))
+}
+
+async fn probe_models_response(
+    resp: reqwest::Response,
+    base_url: &str,
+    model: &str,
+    latency_ms: u64,
+) -> ConnectionTestResult {
+    let status = resp.status();
+    if !status.is_success() {
+        return fail_connection(
+            latency_ms,
+            format!(
+                "接口返回 HTTP {}，请检查 Base URL 或 API Key",
+                status.as_u16()
+            ),
+        );
+    }
+    let mut model_count = 0usize;
+    let detected = resp.json::<Value>().await.ok().and_then(|json| {
+        let ids = crate::model_meta::extract_model_ids(&json);
+        model_count = ids.len();
+        crate::model_meta::record_probed_models(base_url, &ids);
+        let limits = crate::model_meta::extract_model_limits(&json);
+        crate::model_meta::record_probed_limits(&limits);
+        crate::model_meta::lookup_probed_limit(model)
+    });
+    let mut extras = Vec::new();
+    if model_count > 0 {
+        extras.push(format!("已获取 {model_count} 个模型"));
+    }
+    if let Some(n) = detected {
+        extras.push(format!("上下文窗口 {}k", n / 1000));
+    }
+    let suffix = if extras.is_empty() {
+        String::new()
+    } else {
+        format!("，{}", extras.join("，"))
+    };
+    ConnectionTestResult {
+        ok: true,
+        latency_ms,
+        message: format!(
+            "连接成功（HTTP {}，{latency_ms}ms{suffix}）",
+            status.as_u16()
+        ),
+        detected_context_window: detected,
+    }
+}
+
+fn fail_connection(latency_ms: u64, message: impl Into<String>) -> ConnectionTestResult {
+    ConnectionTestResult {
+        ok: false,
+        latency_ms,
+        message: message.into(),
+        detected_context_window: None,
     }
 }
 
@@ -169,7 +203,7 @@ fn list_rules_in(home: &Path) -> Vec<RuleItem> {
             continue;
         }
         let body = fs::read_to_string(entry.path()).unwrap_or_default();
-        let enabled = !body.to_lowercase().contains("enabled: false");
+        let enabled = is_rule_enabled(&body);
         out.push(RuleItem { name, enabled });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -190,18 +224,38 @@ fn toggle_rule_in(home: &Path, name: &str, enabled: bool) -> Result<Vec<RuleItem
     Ok(list_rules_in(home))
 }
 
+fn is_rule_enabled(body: &str) -> bool {
+    let trimmed = body.trim_start();
+    let Some(rest) = trimmed.strip_prefix("---") else {
+        return true;
+    };
+    let Some(end) = rest.find("\n---") else {
+        return true;
+    };
+    !rest[..end].lines().any(|line| {
+        let t = line.trim().to_ascii_lowercase();
+        t == "enabled: false" || t == "enabled:false"
+    })
+}
+
 fn update_rule_frontmatter(body: &str, enabled: bool) -> String {
     let flag = if enabled { "true" } else { "false" };
-    let mut lines: Vec<String> = body.lines().map(ToOwned::to_owned).collect();
-    if let Some(pos) = lines
-        .iter()
-        .position(|line| line.trim().to_lowercase().starts_with("enabled:"))
-    {
-        lines[pos] = format!("enabled: {flag}");
-        return format!("{}\n", lines.join("\n"));
-    }
-    if body.trim_start().starts_with("---") {
-        return body.replacen("---", &format!("---\nenabled: {flag}"), 1);
+    let trimmed = body.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("---") {
+        if let Some(end) = rest.find("\n---") {
+            let front = &rest[..end];
+            let tail = &rest[end..];
+            let mut lines: Vec<String> = front.lines().map(ToOwned::to_owned).collect();
+            if let Some(pos) = lines
+                .iter()
+                .position(|line| line.trim().to_ascii_lowercase().starts_with("enabled:"))
+            {
+                lines[pos] = format!("enabled: {flag}");
+            } else {
+                lines.push(format!("enabled: {flag}"));
+            }
+            return format!("---{}{}", lines.join("\n"), tail);
+        }
     }
     format!("---\nenabled: {flag}\n---\n\n{body}")
 }
@@ -261,11 +315,14 @@ fn toggle_mcp_in(home: &Path, name: &str, enabled: bool) -> Result<Vec<McpServer
     };
     server.insert("disabled".into(), Value::Bool(!enabled));
     fs::create_dir_all(home)?;
+    let dest = home.join("mcp.json");
+    let tmp = home.join(format!(".mcp.{}.tmp", std::process::id()));
     fs::write(
-        home.join("mcp.json"),
+        &tmp,
         format!("{}\n", serde_json::to_string_pretty(&parsed)?),
     )
-    .context("write mcp.json")?;
+    .context("write mcp.json tmp")?;
+    fs::rename(&tmp, &dest).context("replace mcp.json")?;
     Ok(list_mcp_in(home))
 }
 
@@ -293,6 +350,22 @@ mod tests {
 
         let list2 = toggle_rule_in(dir.path(), "style.md", true).expect("enable");
         assert!(list2[0].enabled);
+    }
+
+    #[test]
+    fn toggle_rule_ignores_enabled_text_in_markdown_body() {
+        let dir = tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join("rules")).expect("mkdir");
+        let original = "# Example\n```yaml\nenabled: false\n```\n";
+        fs::write(dir.path().join("rules/doc.md"), original).expect("write");
+
+        let listed = list_rules_in(dir.path());
+        assert!(listed[0].enabled, "body text must not disable rule");
+
+        let disabled = toggle_rule_in(dir.path(), "doc.md", false).expect("disable");
+        assert!(!disabled[0].enabled);
+        let saved = fs::read_to_string(dir.path().join("rules/doc.md")).expect("read");
+        assert!(saved.contains("```yaml\nenabled: false\n```"));
     }
 
     #[test]

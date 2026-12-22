@@ -131,7 +131,7 @@ const ReviewRow: React.FC<{ file: FileReview; onUndo: (checkpointId: string) => 
         className="tnexus-review-undo"
         title={t('undo')}
         aria-label={t('undo')}
-        onClick={() => file.items.forEach((item) => onUndo(item.checkpointId))}
+        onClick={() => onUndo(earliest.checkpointId)}
       >
         <UndoIcon size={14} />
       </button>

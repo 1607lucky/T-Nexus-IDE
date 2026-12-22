@@ -76,6 +76,13 @@ pub struct ToolStreamAccumulator {
     saw_done: bool,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DrainStatus {
+    pub done: bool,
+    pub progressed: bool,
+    pub reasoning_chars: usize,
+}
+
 impl ToolStreamAccumulator {
     /// Decides whether a stream that ended without `[DONE]` is a failure.
     /// Partial output means the answer was truncated mid-flight and must be
@@ -92,10 +99,11 @@ impl ToolStreamAccumulator {
         })
     }
 
-    pub fn drain_buffer<F>(&mut self, buffer: &mut String, on_delta: &mut F) -> bool
+    pub fn drain_buffer<F>(&mut self, buffer: &mut String, on_delta: &mut F) -> DrainStatus
     where
         F: FnMut(StreamDelta),
     {
+        let mut status = DrainStatus::default();
         while let Some(newline_idx) = buffer.find('\n') {
             let line = buffer[..newline_idx].trim().to_string();
             buffer.drain(..=newline_idx);
@@ -107,17 +115,21 @@ impl ToolStreamAccumulator {
             let data = line.trim_start_matches("data:").trim();
             if data == "[DONE]" {
                 self.saw_done = true;
-                return true;
+                status.done = true;
+                status.progressed = true;
+                return status;
             }
 
             if let Ok(parsed) = serde_json::from_str::<ToolStreamChunk>(data) {
-                self.apply_chunk(parsed, on_delta);
+                let (progressed, reasoning_chars) = self.apply_chunk(parsed, on_delta);
+                status.progressed |= progressed;
+                status.reasoning_chars = status.reasoning_chars.saturating_add(reasoning_chars);
             }
         }
-        false
+        status
     }
 
-    fn apply_chunk<F>(&mut self, chunk: ToolStreamChunk, on_delta: &mut F)
+    fn apply_chunk<F>(&mut self, chunk: ToolStreamChunk, on_delta: &mut F) -> (bool, usize)
     where
         F: FnMut(StreamDelta),
     {
@@ -127,13 +139,17 @@ impl ToolStreamAccumulator {
             }
         }
         let Some(choice) = chunk.choices.into_iter().next() else {
-            return;
+            return (false, 0);
         };
+        let mut progressed = false;
+        let mut reasoning_chars = 0;
 
         if let Some(reasoning) = choice.delta.reasoning_content.or(choice.delta.reasoning) {
             if !reasoning.is_empty() {
+                reasoning_chars = reasoning.chars().count();
                 self.reasoning.push_str(&reasoning);
                 on_delta(StreamDelta::Reasoning(reasoning));
+                progressed = true;
             }
         }
 
@@ -141,14 +157,19 @@ impl ToolStreamAccumulator {
             if !text.is_empty() {
                 self.content.push_str(&text);
                 on_delta(StreamDelta::Text(text));
+                progressed = true;
             }
         }
 
         if let Some(deltas) = choice.delta.tool_calls {
+            if !deltas.is_empty() {
+                progressed = true;
+            }
             for tc in deltas {
                 self.merge_tool_delta(tc);
             }
         }
+        (progressed, reasoning_chars)
     }
 
     fn merge_tool_delta(&mut self, delta: ToolCallDelta) {
@@ -214,16 +235,15 @@ where
     let mut stream = resp.bytes_stream();
     let mut buffer = String::new();
     let mut acc = ToolStreamAccumulator::default();
+    let mut guard = crate::stream_guard::StreamGuard::new();
 
     loop {
+        let wait = guard.next_timeout()?;
         let next_chunk = tokio::select! {
             _ = cancel.cancelled() => anyhow::bail!("Cancelled"),
-            item = tokio::time::timeout(crate::STREAM_IDLE_TIMEOUT, stream.next()) => match item {
+            item = tokio::time::timeout(wait, stream.next()) => match item {
                 Ok(item) => item,
-                Err(_) => anyhow::bail!(
-                    "LLM stream timed out after {}s without data",
-                    crate::STREAM_IDLE_TIMEOUT.as_secs()
-                ),
+                Err(_) => return Err(guard.timeout_error()),
             },
         };
         let Some(chunk) = next_chunk else {
@@ -234,7 +254,13 @@ where
         };
         let bytes = chunk.context("Error reading LLM tool stream chunk")?;
         buffer.push_str(&String::from_utf8_lossy(&bytes));
-        if acc.drain_buffer(&mut buffer, &mut on_delta) {
+        let status = acc.drain_buffer(&mut buffer, &mut on_delta);
+        if status.reasoning_chars > 0 {
+            guard.note_reasoning_chars(status.reasoning_chars)?;
+        } else if status.progressed {
+            guard.note_progress();
+        }
+        if status.done {
             break;
         }
     }
@@ -258,8 +284,9 @@ mod tests {
              data: [DONE]\n",
         );
 
-        let done = acc.drain_buffer(&mut buf, &mut |d| deltas.push(d));
-        assert!(done);
+        let status = acc.drain_buffer(&mut buf, &mut |d| deltas.push(d));
+        assert!(status.done);
+        assert!(status.progressed);
         assert_eq!(
             deltas,
             vec![
@@ -286,7 +313,7 @@ mod tests {
         let mut buf = String::from(
             "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"half a thought\"}}]}\n",
         );
-        assert!(!acc.drain_buffer(&mut buf, &mut |_| {}));
+        assert!(!acc.drain_buffer(&mut buf, &mut |_| {}).done);
         let err = acc.premature_eof_error().expect("partial EOF must error");
         assert!(err.contains("before [DONE]"), "{err}");
     }
@@ -298,7 +325,7 @@ mod tests {
 
         let mut acc = ToolStreamAccumulator::default();
         let mut buf = String::from("data: [DONE]\n");
-        assert!(acc.drain_buffer(&mut buf, &mut |_| {}));
+        assert!(acc.drain_buffer(&mut buf, &mut |_| {}).done);
         assert!(acc.premature_eof_error().is_none());
     }
 }

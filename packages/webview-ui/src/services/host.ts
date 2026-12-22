@@ -7,12 +7,10 @@ export function setHostPoster(poster: HostPoster): void {
 }
 
 export function postToHost(type: string, payload?: unknown): void {
-  if (type === 'editor/openExternal') {
-    const href =
-      payload && typeof payload === 'object' && 'filePath' in payload
-        ? String((payload as { filePath?: string }).filePath || '')
-        : '';
-    if (/^https?:\/\//.test(href)) {
+  if (type === 'editor/openExternal' && payload && typeof payload === 'object') {
+    const p = payload as { url?: string; filePath?: string };
+    const href = String(p.url || p.filePath || '');
+    if (/^(https?:\/\/|mailto:)/i.test(href)) {
       window.open(href, '_blank', 'noopener,noreferrer');
       return;
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ChatStateSnapshot, SessionMode, SessionTarget } from '@chat/types';
 import {
   closeWorkspace,
@@ -25,6 +25,7 @@ import type { UnifiedSession } from './Sidebar';
 import { hexToRgba, lighten, resolveTheme } from './theme';
 import { persistSidebarCollapsed, readSidebarCollapsed } from './sidebarPrefs';
 import { useToasts } from './Toast';
+import { useWorkbenchNotifications } from './useWorkbenchNotifications';
 
 interface PendingSession {
   title: string;
@@ -66,10 +67,13 @@ export function useWorkbench() {
     // (JetBrains blue); only a user-picked color overrides it.
     const LEGACY_ACCENT = '#6f8f3f';
     const accent = settings?.accent?.trim().toLowerCase();
+    const root = document.documentElement;
     if (!accent || accent === LEGACY_ACCENT) {
+      root.style.removeProperty('--accent');
+      root.style.removeProperty('--accent-hover');
+      root.style.removeProperty('--accent-soft');
       return;
     }
-    const root = document.documentElement;
     root.style.setProperty('--accent', accent);
     root.style.setProperty('--accent-hover', lighten(accent, 0.12));
     root.style.setProperty('--accent-soft', hexToRgba(accent, 0.16));
@@ -108,37 +112,28 @@ export function useWorkbench() {
       }
     };
     window.addEventListener('tnexus-open-diff', onDiff);
-    // After a daemon restart the index pill can hold a stale value; re-query.
-    const onDaemonRestart = () => {
-      if (workspace?.primary || workspace?.workspace_file) {
-        postToHost('index/status');
-      }
-    };
-    window.addEventListener('message', (event) => {
-      const data = event as MessageEvent;
-      if (data.data?.type === 'ui/daemonRestarted') {
-        onDaemonRestart();
-      }
-    });
-    return () => {
-      window.removeEventListener('tnexus-open-diff', onDiff);
-    };
-  }, [workspace?.primary, workspace?.workspace_file]);
-
-  useEffect(() => {
-    const onUpdate = (event: MessageEvent) => {
+    const onHostMessage = (event: MessageEvent) => {
       const data = event.data as
-        { type?: string; payload?: { latestVersion?: string } } | undefined;
-      if (data?.type === 'ui/updateAvailable' && data.payload?.latestVersion) {
+        { type?: string; payload?: { message?: string; latestVersion?: string } } | undefined;
+      if (data?.type === 'ui/daemonRestarted' || data?.type === 'ui/resyncRequired') {
+        if (workspace?.primary || workspace?.workspace_file) {
+          postToHost('index/status');
+        }
+      } else if (data?.type === 'ui/error' && data.payload?.message) {
+        toast.push(String(data.payload.message), 'error');
+      } else if (data?.type === 'ui/updateAvailable' && data.payload?.latestVersion) {
         toast.push(
           `发现新版本 ${data.payload.latestVersion}，可在设置中心「关于与更新」中升级`,
           'info'
         );
       }
     };
-    window.addEventListener('message', onUpdate);
-    return () => window.removeEventListener('message', onUpdate);
-  }, [toast]);
+    window.addEventListener('message', onHostMessage);
+    return () => {
+      window.removeEventListener('tnexus-open-diff', onDiff);
+      window.removeEventListener('message', onHostMessage);
+    };
+  }, [workspace?.primary, workspace?.workspace_file, toast]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -180,48 +175,7 @@ export function useWorkbench() {
     return () => window.clearTimeout(timer);
   }, [workspace?.primary, pendingSession]);
 
-  const prevPendingRef = useRef(0);
-  const prevBusyRef = useRef(false);
-
-  useEffect(() => {
-    const tabs = snapshot?.tabs ?? [];
-    const pendingCount = tabs.reduce(
-      (sum, t) =>
-        sum +
-        t.messages.reduce(
-          (acc, m) => acc + (m.approvals?.filter((a) => !a.decision).length ?? 0),
-          0
-        ),
-      0
-    );
-    const anyBusy = tabs.some((t) => t.busy);
-    if (pendingCount > 0) {
-      document.title = `(${pendingCount} 待审核) T-Nexus AI`;
-    } else if (anyBusy) {
-      document.title = '● 运行中 · T-Nexus AI';
-    } else {
-      document.title = 'T-Nexus AI';
-    }
-    if (
-      document.hidden &&
-      typeof Notification !== 'undefined' &&
-      Notification.permission === 'granted'
-    ) {
-      if (pendingCount > prevPendingRef.current) {
-        const n = new Notification('T-Nexus AI · 需要审核', {
-          body: `有 ${pendingCount} 项操作等待你的确认`,
-        });
-        n.onclick = () => window.focus();
-      } else if (prevBusyRef.current && !anyBusy) {
-        const n = new Notification('T-Nexus AI · 任务已完成', {
-          body: '后台会话已回复完毕，点击查看结果',
-        });
-        n.onclick = () => window.focus();
-      }
-    }
-    prevPendingRef.current = pendingCount;
-    prevBusyRef.current = anyBusy;
-  }, [snapshot?.tabs]);
+  useWorkbenchNotifications(snapshot?.tabs ?? []);
 
   const openNewSession = useCallback((preset?: WorkspaceTarget) => {
     setModalIntent('new');
@@ -312,9 +266,16 @@ export function useWorkbench() {
       if (currentPath === target.path) {
         return;
       }
-      void openWorkspace(target.path).then((nextState) => setWorkspace(nextState));
+      void openWorkspace(target.path)
+        .then((nextState) => {
+          setWorkspace(nextState);
+          postToHost('index/status');
+        })
+        .catch((err: unknown) =>
+          toast.push(err instanceof Error ? err.message : String(err), 'error')
+        );
     },
-    [workspace?.primary, workspace?.workspace_file]
+    [workspace?.primary, workspace?.workspace_file, toast]
   );
 
   const selectUnifiedSession = useCallback((item: UnifiedSession) => {

@@ -86,40 +86,54 @@ export const QueuedStrip: React.FC<{
   onRemove: (idx: number) => void;
   onEdit: (idx: number, text: string) => void;
   onMove: (from: number, to: number) => void;
-}> = ({ items, onRemove, onEdit, onMove }) => (
-  <div className="tnexus-queue-strip">
-    {items.map((q, idx) => (
-      <div
-        key={`${idx}-${q.text.slice(0, 12)}`}
-        className="tnexus-queue-item"
-        draggable
-        onDragStart={(e) => e.dataTransfer.setData('text/plain', String(idx))}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          const from = Number(e.dataTransfer.getData('text/plain'));
-          if (!Number.isNaN(from)) {
-            onMove(from, idx);
-          }
-        }}
-      >
-        <input
-          className="tnexus-queue-text"
-          value={q.text}
-          onChange={(e) => onEdit(idx, e.target.value)}
-        />
-        <button
-          type="button"
-          className="tnexus-chip-rm"
-          aria-label="Remove queued message"
-          onClick={() => onRemove(idx)}
+  onSteer?: (idx: number) => void;
+}> = ({ items, onRemove, onEdit, onMove, onSteer }) => {
+  const t = useT();
+  return (
+    <div className="tnexus-queue-strip">
+      {items.map((q, idx) => (
+        <div
+          key={`${idx}-${q.text.slice(0, 12)}`}
+          className="tnexus-queue-item"
+          draggable
+          onDragStart={(e) => e.dataTransfer.setData('text/plain', String(idx))}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const from = Number(e.dataTransfer.getData('text/plain'));
+            if (!Number.isNaN(from)) {
+              onMove(from, idx);
+            }
+          }}
         >
-          ×
-        </button>
-      </div>
-    ))}
-  </div>
-);
+          <input
+            className="tnexus-queue-text"
+            value={q.text}
+            onChange={(e) => onEdit(idx, e.target.value)}
+          />
+          {onSteer && q.text.trim() && (
+            <button
+              type="button"
+              className="tnexus-queue-steer"
+              onClick={() => onSteer(idx)}
+              title={t('steerNow')}
+            >
+              {t('steerNow')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="tnexus-chip-rm"
+            aria-label="Remove queued message"
+            onClick={() => onRemove(idx)}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 interface ContextChipsProps {
   attachments: ContextAttachment[];

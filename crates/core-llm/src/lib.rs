@@ -6,6 +6,7 @@ mod openai_http;
 mod openai_payload;
 mod redact;
 mod retry;
+mod stream_guard;
 mod stream_tools;
 
 use std::time::Duration;
@@ -100,6 +101,9 @@ impl LlmClient {
                 crate::anthropic_run::stream_chat(self, config, messages, &cancel, &mut on_delta)
                     .await
             {
+                if cancel.is_cancelled() {
+                    return Err(err);
+                }
                 if let Some(fb) = fallback_config(config) {
                     warn!(
                         "Primary model `{}` failed ({err:#}); falling back to `{}`",
@@ -120,6 +124,9 @@ impl LlmClient {
         {
             Ok(r) => r,
             Err(err) => {
+                if cancel.is_cancelled() {
+                    return Err(err);
+                }
                 if let Some(fb) = fallback_config(config) {
                     warn!(
                         "Primary model `{}` failed ({err:#}); falling back to `{}`",
@@ -181,6 +188,9 @@ impl LlmClient {
         {
             Ok(r) => r,
             Err(err) => {
+                if cancel.is_cancelled() {
+                    return Err(err);
+                }
                 if let Some(fb) = fallback_config(config) {
                     warn!(
                         "Primary model `{}` failed ({err:#}); falling back to `{}`",
@@ -262,6 +272,9 @@ impl LlmClient {
             Ok(Some(r)) => r,
             Ok(None) => anyhow::bail!("Cancelled"),
             Err(err) => {
+                if cancel.is_cancelled() {
+                    return Err(err);
+                }
                 if let Some(fb) = fallback_config(config) {
                     warn!(
                         "Primary model `{}` failed ({err:#}); falling back to `{}`",

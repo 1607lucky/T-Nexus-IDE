@@ -71,7 +71,7 @@ pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Va
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            let active = state.active.snapshot().contains(&request_id);
+            let active = crate::reconcile::is_request_active(state, &request_id).await;
             Ok(vec![json!({
                 "type": "session/isActiveResult",
                 "payload": { "requestId": request_id, "active": active }
@@ -90,9 +90,10 @@ pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Va
             json!({ "type": "tabs/restored", "payload": sessions::load_tabs(&state.active.snapshot()) }),
         ]),
         "tabs/save" => host_sessions::save_tabs(payload).await,
-        "config/getModels" => Ok(vec![context::models_message()]),
+        "config/getModels" => Ok(vec![crate::model_meta::get_models_message(&state.events)]),
         "config/setModel" => context::set_model(&payload),
         "config/setPermissionMode" => context::set_permission_mode(&payload),
+        "config/setContextWindow" => context::set_context_window(&payload),
         "config/allowCommand" => {
             if let Some(cmd) = payload.get("command").and_then(|v| v.as_str()) {
                 add_allow_command(cmd)?;
@@ -123,7 +124,7 @@ pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Va
         "editor/readImage" => context::read_workspace_image(state, &payload).await,
         "editor/openExternal" => Ok(vec![json!({
             "type": "ui/openExternal",
-            "payload": { "url": payload.get("url") }
+            "payload": { "url": payload.get("url").or_else(|| payload.get("filePath")) }
         })]),
         "editor/applyCode" | "terminal/runCode" => Ok(vec![]),
         "settings/openTnexus" => Ok(vec![json!({ "type": "ui/openSettings", "payload": {} })]),
@@ -241,7 +242,7 @@ fn agent_params(
             "max_tokens": cfg.max_tokens,
             "max_mode": cfg.max_mode,
             "reasoning_effort": cfg.reasoning_effort,
-            "context_window_tokens": settings.context_window_tokens
+            "context_window_tokens": cfg.context_window_tokens
         },
         "plan_only": payload.get("planOnly").and_then(|v| v.as_bool()).unwrap_or(false),
         "debug_mode": payload.get("debugMode").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -254,7 +255,7 @@ fn agent_params(
         "custom_prompt": payload.get("customPrompt"),
         "pinned_skill": payload.get("pinnedSkill"),
         "privacy_mode": !settings.allow_network,
-        "context_window_tokens": settings.context_window_tokens,
+        "context_window_tokens": cfg.context_window_tokens,
     })
 }
 
@@ -291,18 +292,27 @@ async fn send_chat(state: &HostState, payload: Value) -> Result<Vec<Value>> {
 
 async fn restore_checkpoint(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
     let workspace = context::resolve_payload_workspace(state, payload).await;
-    let Some(root) = workspace.primary else {
+    let roots = context::candidate_roots(&workspace);
+    if roots.is_empty() {
         return Ok(vec![]);
-    };
-    daemon_passthrough(
-        state,
-        "checkpoint/restore",
-        json!({
-            "workspace_root": root,
-            "checkpoint_id": payload.get("checkpointId")
-        }),
-    )
-    .await
+    }
+    let cp_id = payload.get("checkpointId");
+    let mut last_err = None;
+    for root in roots {
+        let params = json!({ "workspace_root": root, "checkpoint_id": cp_id });
+        match daemon_passthrough(state, "checkpoint/restore", params).await {
+            Ok(_) => {
+                let ev =
+                    json!({ "type": "checkpoint/restored", "payload": { "checkpointId": cp_id } });
+                return Ok(vec![ev]);
+            }
+            Err(err) => last_err = Some(err),
+        }
+    }
+    if let Some(err) = last_err {
+        return Err(err);
+    }
+    Ok(vec![])
 }
 
 async fn open_editor_file(state: &HostState, payload: &Value) -> Result<Vec<Value>> {

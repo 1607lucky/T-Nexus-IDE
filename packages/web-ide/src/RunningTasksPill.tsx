@@ -26,14 +26,18 @@ export const RunningTasksPill: React.FC<{
       .catch(() => undefined);
   }, []);
 
+  const runningJobs = useMemo(() => jobs.filter((j) => j.running), [jobs]);
+  const totalRunning = runningJobs.length + runningSessions.length;
+  const pollMs = open || totalRunning > 0 ? 2500 : 10000;
+
   useEffect(() => {
     fetchJobs();
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
       fetchJobs();
-    }, 2500);
+    }, pollMs);
     return () => window.clearInterval(timer);
-  }, [fetchJobs]);
+  }, [fetchJobs, pollMs]);
 
   useEffect(() => {
     if (!open) {
@@ -57,9 +61,6 @@ export const RunningTasksPill: React.FC<{
       window.removeEventListener('keydown', onKey);
     };
   }, [open, fetchJobs]);
-
-  const runningJobs = useMemo(() => jobs.filter((j) => j.running), [jobs]);
-  const totalRunning = runningJobs.length + runningSessions.length;
 
   if (jobs.length === 0 && runningSessions.length === 0) {
     return null;

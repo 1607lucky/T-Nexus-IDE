@@ -7,6 +7,8 @@ export function connectHostBridge(): () => void {
   let socket: WebSocket | null = null;
   let closed = false;
   let reconnectTimer: number | null = null;
+  let hasConnected = false;
+  let consecutiveFailures = 0;
 
   const flush = () => {
     while (queue.length > 0 && socket && socket.readyState === WebSocket.OPEN) {
@@ -19,6 +21,9 @@ export function connectHostBridge(): () => void {
       socket.send(JSON.stringify(msg));
       return;
     }
+    if (queue.length >= 200) {
+      queue.shift();
+    }
     queue.push(msg);
   });
 
@@ -29,7 +34,19 @@ export function connectHostBridge(): () => void {
     const ws = new WebSocket(url);
     socket = ws;
 
-    ws.addEventListener('open', flush);
+    ws.addEventListener('open', () => {
+      const reconnected = hasConnected;
+      hasConnected = true;
+      consecutiveFailures = 0;
+      flush();
+      if (reconnected) {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { type: 'ui/resyncRequired', payload: { reconnected: true } },
+          })
+        );
+      }
+    });
     ws.addEventListener('message', (event) => {
       try {
         const data = JSON.parse(String(event.data)) as { type?: string };
@@ -40,7 +57,7 @@ export function connectHostBridge(): () => void {
           window.dispatchEvent(new CustomEvent('tnexus-open-settings'));
         } else if (data.type === 'ui/openExternal') {
           const url = String((data as { payload?: { url?: string } }).payload?.url || '');
-          if (/^https?:\/\//.test(url)) {
+          if (/^(https?:\/\/|mailto:)/i.test(url)) {
             window.open(url, '_blank', 'noopener,noreferrer');
           }
         } else if (data.type === 'checkpoint/diffResult') {
@@ -58,9 +75,14 @@ export function connectHostBridge(): () => void {
       if (closed) {
         return;
       }
-      window.dispatchEvent(
-        new MessageEvent('message', { data: { type: 'ui/daemonRestarted', payload: {} } })
-      );
+      consecutiveFailures += 1;
+      // Only mark in-flight sessions interrupted after sustained disconnect;
+      // transient blips (sleep/network switch) resync cleanly on reconnect.
+      if (consecutiveFailures >= 3) {
+        window.dispatchEvent(
+          new MessageEvent('message', { data: { type: 'ui/daemonRestarted', payload: {} } })
+        );
+      }
       reconnectTimer = window.setTimeout(openSocket, 1500);
     });
   };

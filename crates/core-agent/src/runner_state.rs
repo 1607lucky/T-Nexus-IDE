@@ -8,7 +8,10 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use tnexus_llm::LlmClient;
-use tnexus_protocol::{AgentEventKind, AgentRunParams, ChatMessage, ChatRole};
+use tnexus_protocol::{
+    is_context_overflow_error, parse_context_limit_from_error, resolve_context_window,
+    AgentEventKind, AgentRunParams, ChatMessage, ChatRole, LlmConfig,
+};
 
 use crate::context_budget::prepare_budgeted_history_with_usage;
 use crate::history::{build_initial_history, inject_steers};
@@ -21,14 +24,21 @@ pub struct RunLoopState {
     pub history: Vec<ChatMessage>,
     pub loop_guard: ToolLoopGuard,
     pub last_prompt_tokens: Option<u64>,
+    pub effective_window_tokens: Option<u64>,
 }
 
 impl RunLoopState {
     pub fn new(workspace_roots: &[PathBuf], params: &AgentRunParams) -> Self {
+        let initial_window = params
+            .config
+            .context_window_tokens
+            .or(params.context_window_tokens)
+            .or_else(|| Some(resolve_context_window(&params.config.model, None, None).tokens));
         Self {
             history: build_initial_history(workspace_roots, params),
             loop_guard: ToolLoopGuard::new(),
             last_prompt_tokens: None,
+            effective_window_tokens: initial_window,
         }
     }
 
@@ -53,24 +63,11 @@ impl RunLoopState {
             &params.request_id,
             &mut self.history,
         );
-        let budgeted = budget_history(
-            runner.llm(),
-            &params.config,
-            &mut self.history,
-            self.last_prompt_tokens,
-            cancel,
-            emit,
-        )
-        .await;
-        let response = match runner
-            .stream_step(&params.config, &budgeted, tools, cancel, emit)
+        let Some(response) = self
+            .call_llm_with_overflow_retry(runner, &params.config, tools, cancel, emit)
             .await
-        {
-            Ok(resp) => resp,
-            Err(err) => {
-                emit_llm_failure(cancel, emit, err);
-                return false;
-            }
+        else {
+            return false;
         };
         if response.prompt_tokens > 0 {
             self.last_prompt_tokens = Some(response.prompt_tokens as u64);
@@ -80,6 +77,12 @@ impl RunLoopState {
             completion_tokens: response.completion_tokens,
         });
         if response.tool_calls.is_empty() || tools.is_empty() {
+            if !tools.is_empty()
+                && !cancel.is_cancelled()
+                && self.absorb_pending_steers(runner, &params.request_id, &response)
+            {
+                return true;
+            }
             finish_text_turn(
                 runner,
                 params,
@@ -96,15 +99,7 @@ impl RunLoopState {
             emit(AgentEventKind::Done);
             return false;
         }
-        self.history.push(ChatMessage {
-            role: ChatRole::Assistant,
-            content: response.content,
-            tool_call_id: None,
-            tool_calls: Some(response.tool_calls.clone()),
-            images: None,
-            reasoning_content: Some(response.reasoning_content.clone())
-                .filter(|text| !text.is_empty()),
-        });
+        self.push_assistant_tool_calls(&response);
         let outcome = run_tool_calls(
             ctx,
             response.tool_calls,
@@ -121,6 +116,135 @@ impl RunLoopState {
             tools.clear();
         }
         true
+    }
+
+    fn push_assistant_tool_calls(&mut self, response: &tnexus_llm::LlmToolResponse) {
+        self.history.push(ChatMessage {
+            role: ChatRole::Assistant,
+            content: response.content.clone(),
+            tool_call_id: None,
+            tool_calls: Some(response.tool_calls.clone()),
+            images: None,
+            reasoning_content: Some(response.reasoning_content.clone())
+                .filter(|text| !text.is_empty()),
+        });
+    }
+
+    fn absorb_pending_steers(
+        &mut self,
+        runner: &AgentRunner,
+        request_id: &str,
+        response: &tnexus_llm::LlmToolResponse,
+    ) -> bool {
+        let pending = runner.steers().drain(request_id);
+        if pending.is_empty() {
+            return false;
+        }
+        self.history.push(ChatMessage {
+            role: ChatRole::Assistant,
+            content: response.content.clone(),
+            tool_call_id: None,
+            tool_calls: None,
+            images: None,
+            reasoning_content: Some(response.reasoning_content.clone())
+                .filter(|text| !text.is_empty()),
+        });
+        for msg in pending {
+            self.history.push(ChatMessage {
+                role: ChatRole::User,
+                content: format!("[Follow-up while running]\n{msg}"),
+                tool_call_id: None,
+                tool_calls: None,
+                images: None,
+                reasoning_content: None,
+            });
+        }
+        true
+    }
+
+    async fn call_llm_with_overflow_retry<F>(
+        &mut self,
+        runner: &AgentRunner,
+        base_config: &LlmConfig,
+        tools: &[Value],
+        cancel: &CancellationToken,
+        emit: &mut F,
+    ) -> Option<tnexus_llm::LlmToolResponse>
+    where
+        F: FnMut(AgentEventKind) + Send,
+    {
+        let mut step_config = self.config_for_step(base_config);
+        let budgeted = budget_history(
+            runner.llm(),
+            &step_config,
+            &mut self.history,
+            self.last_prompt_tokens,
+            cancel,
+            emit,
+        )
+        .await;
+        match runner
+            .stream_step(&step_config, &budgeted, tools, cancel, emit)
+            .await
+        {
+            Ok(resp) => Some(resp),
+            Err(err) => {
+                let Some(learned) = self.next_overflow_window(&err, cancel) else {
+                    emit_llm_failure(cancel, emit, err);
+                    return None;
+                };
+                self.effective_window_tokens = Some(learned);
+                step_config.context_window_tokens = Some(learned);
+                emit(AgentEventKind::Status {
+                    phase: format!(
+                        "检测到上下文超限，已按 {}k 窗口自动压缩并重试…",
+                        learned / 1000
+                    ),
+                });
+                let compacted = budget_history(
+                    runner.llm(),
+                    &step_config,
+                    &mut self.history,
+                    Some(learned),
+                    cancel,
+                    emit,
+                )
+                .await;
+                match runner
+                    .stream_step(&step_config, &compacted, tools, cancel, emit)
+                    .await
+                {
+                    Ok(resp) => Some(resp),
+                    Err(retry_err) => {
+                        emit_llm_failure(cancel, emit, retry_err);
+                        None
+                    }
+                }
+            }
+        }
+    }
+
+    fn config_for_step(&self, base: &LlmConfig) -> LlmConfig {
+        let mut cfg = base.clone();
+        if self.effective_window_tokens.is_some() {
+            cfg.context_window_tokens = self.effective_window_tokens;
+        }
+        cfg
+    }
+
+    fn next_overflow_window(&self, err: &anyhow::Error, cancel: &CancellationToken) -> Option<u64> {
+        if cancel.is_cancelled() {
+            return None;
+        }
+        let msg = format!("{err:#}");
+        if !is_context_overflow_error(&msg) {
+            return None;
+        }
+        let current = self.effective_window_tokens.unwrap_or(128_000);
+        let target = parse_context_limit_from_error(&msg)
+            .filter(|&limit| limit < current)
+            .unwrap_or_else(|| (current / 2).max(8_000));
+        (target < current).then_some(target)
     }
 }
 

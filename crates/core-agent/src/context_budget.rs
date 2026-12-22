@@ -36,11 +36,15 @@ where
 {
     let budget = HistoryBudget::from_window(config.context_window_tokens)
         .with_last_prompt_usage(last_prompt_tokens);
-    if history_chars(history) > budget.auto_compact_chars && history.len() > 2 {
+    let will_compact = history_chars(history) > budget.auto_compact_chars && history.len() > 2;
+    if will_compact {
         // Tell the UI (and the watchdog) that we are doing silent summary work.
         on_phase("compacting");
     }
     auto_compact_history(llm, config, history, cancel, budget).await;
+    if will_compact {
+        on_phase("");
+    }
     prune_history_for_budget(history, budget)
 }
 
@@ -333,7 +337,7 @@ mod tests {
             tool_call_assistant("c1"),
             tool_msg("c1", big.clone()),
         ];
-        let pruned = prune_history_for_budget(&history, HistoryBudget::from_window(None));
+        let pruned = prune_history_for_budget(&history, HistoryBudget::from_window(Some(32_000)));
         assert_eq!(pruned[3].content, big);
     }
 
@@ -350,7 +354,7 @@ mod tests {
         history.extend(tool_turn("small-2", "two".to_string()));
         history.extend(tool_turn("small-3", "three".to_string()));
 
-        let pruned = prune_history_for_budget(&history, HistoryBudget::from_window(None));
+        let pruned = prune_history_for_budget(&history, HistoryBudget::from_window(Some(32_000)));
         assert!(pruned[3]
             .content
             .contains("chars compacted by local context manager"));

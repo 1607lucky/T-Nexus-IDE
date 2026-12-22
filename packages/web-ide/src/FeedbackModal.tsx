@@ -241,12 +241,22 @@ function serializeTimeline(tab: OpenChatTab | undefined): unknown[] {
   return tab.messages.map((m) => ({
     id: m.id,
     role: m.role,
+    streaming: m.streaming || undefined,
+    phase: m.phase,
     startedAt: m.startedAt,
+    lastActivityAt: m.lastActivityAt,
     finishedAt: m.finishedAt,
     error: m.error,
     stepLimit: m.stepLimit,
     usage: m.usage,
     content: m.content.slice(0, 2000),
+    reasoningChars: m.reasoning ? m.reasoning.length : undefined,
+    reasoningTail: m.reasoning ? m.reasoning.slice(-400) : undefined,
+    approvals: m.approvals?.map((a) => ({
+      command: a.command.slice(0, 200),
+      decision: a.decision,
+      dangerous: a.dangerous,
+    })),
     tools: (m.tools ?? []).map((t) => ({
       name: t.toolName,
       arguments: t.arguments?.slice(0, 800),

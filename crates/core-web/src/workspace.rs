@@ -1,10 +1,29 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::paths::{canonicalize_existing, reject_dotdot};
+
+fn next_tmp_seq() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+pub fn save_workspace_in(dir: &Path, state: &WorkspaceState) -> Result<()> {
+    fs::create_dir_all(dir).context("create workspace state dir")?;
+    let dest = dir.join("web-workspace.json");
+    let tmp = dir.join(format!(
+        ".web-workspace.{}.{}.tmp",
+        std::process::id(),
+        next_tmp_seq()
+    ));
+    let body = format!("{}\n", serde_json::to_string_pretty(state)?);
+    fs::write(&tmp, body).context("write web-workspace.json tmp")?;
+    fs::rename(&tmp, &dest).context("replace web-workspace.json")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct WorkspaceState {
@@ -180,7 +199,8 @@ pub fn add_folder(state: &WorkspaceState, path: &Path) -> Result<WorkspaceState>
         bail!("该文件夹已在工作区中: {}", canon.display());
     }
     for root in &state.roots {
-        if root_str.starts_with(root.as_str()) || root.starts_with(&root_str) {
+        let existing = Path::new(root);
+        if canon.starts_with(existing) || existing.starts_with(&canon) {
             bail!("文件夹与现有根目录重叠: {}", canon.display());
         }
     }
@@ -276,15 +296,20 @@ mod tests {
     #[test]
     fn add_folder_without_workspace_persists_roots_only() {
         let dir = tempdir().expect("tempdir");
-        let a = dir.path().join("a");
-        let b = dir.path().join("b");
-        fs::create_dir_all(&a).expect("mkdir a");
-        fs::create_dir_all(&b).expect("mkdir b");
+        let a = dir.path().join("app");
+        let b = dir.path().join("app-web");
+        let nested = a.join("sub");
+        fs::create_dir_all(&nested).expect("mkdir app/sub");
+        fs::create_dir_all(&b).expect("mkdir app-web");
         let state = open_workspace(&a).expect("open");
-        let next = add_folder(&state, &b).expect("add");
+        let next = add_folder(&state, &b).expect("sibling with shared prefix should succeed");
         assert_eq!(next.roots.len(), 2);
         assert!(next.workspace_file.is_none());
         assert!(add_folder(&state, &a).is_err(), "duplicate rejected");
+        assert!(
+            add_folder(&state, &nested).is_err(),
+            "nested folder rejected"
+        );
     }
 
     #[test]
@@ -310,5 +335,32 @@ mod tests {
         let single = workspace_roots(&p1).expect("single dir");
         assert_eq!(single.len(), 1);
         assert_eq!(single[0].0, "backend");
+    }
+
+    #[test]
+    fn save_workspace_in_handles_concurrent_writes_without_enoent() {
+        let dir = tempdir().expect("tempdir");
+        let handles: Vec<_> = (0..8)
+            .map(|i| {
+                let path = dir.path().to_path_buf();
+                std::thread::spawn(move || {
+                    for j in 0..20 {
+                        let state = WorkspaceState {
+                            roots: vec![format!("/tmp/w-{i}-{j}")],
+                            primary: Some(format!("/tmp/w-{i}-{j}")),
+                            workspace_file: None,
+                            open_file: None,
+                        };
+                        save_workspace_in(&path, &state).expect("concurrent save");
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().expect("thread join");
+        }
+        let raw = fs::read_to_string(dir.path().join("web-workspace.json")).expect("read");
+        let parsed: WorkspaceState = serde_json::from_str(&raw).expect("valid json");
+        assert!(parsed.primary.is_some());
     }
 }

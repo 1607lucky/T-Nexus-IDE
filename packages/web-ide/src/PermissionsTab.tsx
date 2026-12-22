@@ -39,7 +39,11 @@ export const PermissionsTab: React.FC<{
   return (
     <div className="tn-settings-pane">
       <SettingsSection title="权限审批">
-        <SettingsRow title="审批档位" description="控制命令与文件写入需要确认的程度" stacked>
+        <SettingsRow
+          title="审批档位"
+          description="控制命令与文件写入的确认程度（只读模式 Ask/Plan/Chat 无需审批）"
+          stacked
+        >
           <div className="tn-segment-cards">
             {MODES.map((mode) => (
               <button

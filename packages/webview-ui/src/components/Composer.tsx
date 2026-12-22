@@ -117,7 +117,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
   };
 
   const handlePickSlash = (cmd: SlashCommandItem, pin = false) => {
-    if (pin && cmd.description.startsWith('Skill')) {
+    if (pin && (cmd.description.startsWith('Skill') || cmd.description.startsWith('[Skill]'))) {
       props.onPinnedSkillChange(cmd.name);
       props.onModeChange('custom');
       setInput('');
@@ -234,6 +234,14 @@ export const Composer: React.FC<ComposerProps> = (props) => {
           onRemove={props.onRemoveQueued}
           onEdit={props.onEditQueued}
           onMove={props.onMoveQueued}
+          onSteer={(idx) => {
+            const item = props.queuedPrompts[idx];
+            if (!item?.text.trim()) {
+              return;
+            }
+            props.onRemoveQueued(idx);
+            props.onSend(item.text, { steer: true });
+          }}
         />
       )}
       {slashOpen && props.slashCommands.length > 0 && (
@@ -296,6 +304,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
             composerPlaceholderKey({
               mode: props.mode,
               hasHistory: props.hasHistory,
+              busy: props.busy,
               pendingReview: props.pendingReview,
             })
           )}

@@ -1,4 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import {
+  buildContextWindowChoices,
+  formatContextWindowSource,
+  getContextWindowMeta,
+} from '../services/contextWindowMeta';
 import { postToHost } from '../services/host';
 import type { ContextReport } from '../types';
 
@@ -83,9 +88,17 @@ export const ContextReportPopover: React.FC<ContextReportPopoverProps> = ({
     { label: 'Conversation', tokens: conversationTokens },
   ];
   const used = rows.reduce((sum, c) => sum + c.tokens, 0);
-  const max =
-    contextWindow ?? report?.max_tokens ?? (report?.max_tokens ? report.max_tokens : 128000);
+  const max = Math.max(
+    1,
+    (contextWindow && contextWindow > 0 ? contextWindow : null) ??
+      (report?.max_tokens && report.max_tokens > 0 ? report.max_tokens : null) ??
+      128000
+  );
   const pct = Math.min(100, Math.round((used / max) * 100));
+  const meta = getContextWindowMeta();
+  const sourceLabel = formatContextWindowSource(meta.source);
+  const choices = buildContextWindowChoices(meta.modelMaxTokens);
+  const isManual = meta.source === 'manual';
 
   return (
     <div className="tnexus-context-popover" role="dialog" aria-label="上下文用量报表">
@@ -101,7 +114,28 @@ export const ContextReportPopover: React.FC<ContextReportPopoverProps> = ({
           style={{ width: `${pct}%` }}
         />
       </div>
-      <div className="tnexus-context-popover-pct">{pct}% 已使用</div>
+      <div className="tnexus-context-popover-pct">
+        {pct}% 已使用 · {sourceLabel}
+      </div>
+      {choices.length > 1 && (
+        <div className="tnexus-context-tiers" role="radiogroup" aria-label="上下文窗口上限">
+          {choices.map((choice) => {
+            const active = choice.isMax ? !isManual : isManual && max === choice.tokens;
+            return (
+              <button
+                key={choice.label}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={`tnexus-context-tier${active ? ' active' : ''}`}
+                onClick={() => postToHost('config/setContextWindow', { tokens: choice.value })}
+              >
+                {choice.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {error && <div className="tnexus-context-popover-err">{error}</div>}
       <ul className="tnexus-context-breakdown">
         {rows.map((cat) => (

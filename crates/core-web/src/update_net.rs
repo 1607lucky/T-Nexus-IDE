@@ -176,7 +176,12 @@ fn synthesize_assets(repo: &str, web_base: &str, tag: &str) -> Vec<UpdateAsset> 
 fn extract_tag_from_url(url: &str) -> Option<String> {
     let marker = "/releases/tag/";
     let idx = url.find(marker)?;
-    let tag = url[idx + marker.len()..].trim_end_matches('/');
+    let raw = &url[idx + marker.len()..];
+    let tag = raw
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('/');
     if tag.is_empty() {
         None
     } else {
@@ -228,6 +233,8 @@ mod tests {
     fn extracts_tag_from_release_redirect_url() {
         let tag = extract_tag_from_url("https://github.com/o/r/releases/tag/v0.2.0");
         assert_eq!(tag.as_deref(), Some("v0.2.0"));
+        let with_query = extract_tag_from_url("https://github.com/o/r/releases/tag/v0.2.1?ref=x#a");
+        assert_eq!(with_query.as_deref(), Some("v0.2.1"));
         assert!(extract_tag_from_url("https://github.com/o/r/releases/latest").is_none());
     }
 

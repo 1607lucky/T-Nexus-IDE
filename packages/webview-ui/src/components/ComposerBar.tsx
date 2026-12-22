@@ -3,7 +3,16 @@ import { isDictationSupported } from '../composerKeys';
 import { useT } from '../i18n';
 import { SessionMode } from '../types';
 import { MoreMenu, PillSelect } from './ComposerPills';
-import { AtIcon, AttachIcon, ContextRing, QueueIcon, SendIcon, StopIcon, VoiceIcon } from './Icons';
+import {
+  AttachIcon,
+  ContextRing,
+  LockIcon,
+  QueueIcon,
+  SendIcon,
+  StopIcon,
+  ThinkIcon,
+  VoiceIcon,
+} from './Icons';
 
 export const MODES: SessionMode[] = ['agent', 'ask', 'plan', 'debug'];
 export const EXTRA_MODES: SessionMode[] = ['manual', 'chat', 'custom'];
@@ -164,14 +173,6 @@ export const ComposerBar: React.FC<ComposerBarProps> = (p) => {
         askLike={askLike}
       />
       <div className="tnexus-composer-right">
-        <button
-          type="button"
-          className="tnexus-icon-btn"
-          title="引用文件或上下文 (@)"
-          onClick={p.onMention}
-        >
-          <AtIcon size={14} />
-        </button>
         <button type="button" className="tnexus-icon-btn" title={t('attach')} onClick={p.onAttach}>
           <AttachIcon size={14} />
         </button>
@@ -216,10 +217,21 @@ export const ComposerBar: React.FC<ComposerBarProps> = (p) => {
   );
 };
 
-const PERMISSION_OPTIONS: Array<{ value: 'ask' | 'auto' | 'always'; label: string }> = [
-  { value: 'ask', label: '权限: 询问' },
-  { value: 'auto', label: '权限: 自动' },
-  { value: 'always', label: '权限: 全放行' },
+const PERMISSION_OPTIONS: Array<{
+  value: 'ask' | 'auto' | 'always';
+  label: string;
+  desc: string;
+}> = [
+  { value: 'ask', label: '询问', desc: '只读自动放行，写入与命令需确认' },
+  { value: 'auto', label: '自动', desc: '常规操作自动放行，高危命令需确认' },
+  { value: 'always', label: '全放行', desc: '全部自动放行，仅拦截拒绝清单' },
+];
+
+const REASONING_OPTIONS: Array<{ value: string; label: string; desc: string }> = [
+  { value: '', label: '默认', desc: '跟随模型默认推理策略' },
+  { value: 'low', label: '低', desc: '轻量思考，响应更快' },
+  { value: 'medium', label: '中', desc: '平衡思考深度与响应速度' },
+  { value: 'high', label: '高', desc: '深度推理，适合复杂排查与架构设计' },
 ];
 
 const ComposerLeft: React.FC<{
@@ -233,8 +245,9 @@ const ComposerLeft: React.FC<{
   askLike: boolean;
 }> = ({ p, t, modeLabel, modelOptions, modelValue, modelLabel, agentLike, askLike }) => {
   const perm = p.permissionMode ?? (p.autoRun ? 'auto' : 'ask');
-  const permLabel = PERMISSION_OPTIONS.find((o) => o.value === perm)?.label ?? '权限: 询问';
-  const hasExtrasActive = p.maxMode || Boolean(p.reasoning);
+  const permLabel = PERMISSION_OPTIONS.find((o) => o.value === perm)?.label ?? '询问';
+  const reasoningOpt = REASONING_OPTIONS.find((o) => o.value === p.reasoning);
+  const reasoningLabel = p.reasoning ? (reasoningOpt?.label ?? p.reasoning) : '';
   return (
     <div className="tnexus-mode-group">
       <PillSelect
@@ -256,11 +269,25 @@ const ComposerLeft: React.FC<{
         options={modelOptions}
         onChange={p.onModelChange}
       />
+      <PillSelect
+        value={p.reasoning}
+        label={reasoningLabel}
+        icon={<ThinkIcon size={14} />}
+        hideCaret
+        title={`思考深度：${reasoningOpt?.label ?? '默认'}`}
+        options={REASONING_OPTIONS}
+        onChange={p.onReasoningChange}
+      />
       {agentLike && (
         <PillSelect
           value={perm}
           label={permLabel}
+          icon={<LockIcon size={14} />}
+          hideCaret
+          title={`权限：${permLabel}`}
           options={PERMISSION_OPTIONS}
+          disabled={p.busy}
+          disabledTitle="对话进行中，完成后可调整权限"
           onChange={(next) => {
             p.onPermissionModeChange?.(next);
             if (!p.onPermissionModeChange) {
@@ -269,66 +296,18 @@ const ComposerLeft: React.FC<{
           }}
         />
       )}
-      {p.maxMode && <span className="tnexus-active-flag">Max</span>}
-      {p.reasoning && <span className="tnexus-active-flag">思考:{p.reasoning}</span>}
-      <MoreMenu title={t('moreOptions')} activeDot={hasExtrasActive}>
-        <ComposerExtras
-          maxMode={p.maxMode}
-          reasoning={p.reasoning}
-          useCodebase={p.useCodebase}
-          askLike={askLike}
-          onMaxModeChange={p.onMaxModeChange}
-          onReasoningChange={p.onReasoningChange}
-          onUseCodebaseChange={p.onUseCodebaseChange}
-        />
-      </MoreMenu>
-    </div>
-  );
-};
-
-const ComposerExtras: React.FC<{
-  maxMode: boolean;
-  reasoning: string;
-  useCodebase: boolean;
-  askLike: boolean;
-  onMaxModeChange: (val: boolean) => void;
-  onReasoningChange: (val: string) => void;
-  onUseCodebaseChange: (val: boolean) => void;
-}> = (p) => {
-  const t = useT();
-  return (
-    <>
-      <label className="tnexus-toggle">
-        <input
-          type="checkbox"
-          checked={p.maxMode}
-          onChange={(e) => p.onMaxModeChange(e.target.checked)}
-        />
-        <span>Max</span>
-      </label>
-      <label className="tnexus-more-field">
-        <span>思考深度</span>
-        <select
-          className="tnexus-select"
-          value={p.reasoning}
-          onChange={(e) => p.onReasoningChange(e.target.value)}
-        >
-          <option value="">{t('thinkOff')}</option>
-          <option value="low">low</option>
-          <option value="medium">medium</option>
-          <option value="high">high</option>
-        </select>
-      </label>
-      {p.askLike && (
-        <label className="tnexus-toggle">
-          <input
-            type="checkbox"
-            checked={p.useCodebase}
-            onChange={(e) => p.onUseCodebaseChange(e.target.checked)}
-          />
-          <span>{t('codebase')}</span>
-        </label>
+      {askLike && (
+        <MoreMenu title={t('moreOptions')} activeDot={p.useCodebase}>
+          <label className="tnexus-toggle">
+            <input
+              type="checkbox"
+              checked={p.useCodebase}
+              onChange={(e) => p.onUseCodebaseChange(e.target.checked)}
+            />
+            <span>{t('codebase')}</span>
+          </label>
+        </MoreMenu>
       )}
-    </>
+    </div>
   );
 };

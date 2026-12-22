@@ -26,7 +26,11 @@ pub async fn search_codebase_semantic(
         .and_then(|v| v.as_str())
         .context("Missing `query` argument")?
         .to_string();
-    let top_k = args.get("top_k").and_then(|v| v.as_u64()).unwrap_or(6) as usize;
+    let top_k = args
+        .get("top_k")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(6)
+        .clamp(1, 30) as usize;
     let use_api_embed = config
         .and_then(|c| c.embedding_model.as_deref())
         .map(|m| !m.trim().is_empty())

@@ -1,48 +1,109 @@
 import React, { useEffect, useState } from 'react';
-import { useT } from '../i18n';
+import { useLang, useT } from '../i18n';
 import { PendingQuestion, TodoView } from '../types';
 import { MarkdownBody } from './MarkdownBody';
 
 export const QuestionCards: React.FC<{
   questions: PendingQuestion[];
   onAnswer: (id: string, answer: string) => void;
-}> = ({ questions, onAnswer }) => (
-  <div className="tnexus-approvals">
-    {questions.map((q) => (
-      <QuestionCard key={q.questionId} question={q} onAnswer={onAnswer} />
-    ))}
-  </div>
-);
+}> = ({ questions, onAnswer }) => {
+  const activeIdx = questions.findIndex((q) => !q.answer);
+  return (
+    <div className="tnexus-approvals">
+      {questions.map((q, idx) => (
+        <QuestionCard
+          key={q.questionId}
+          question={q}
+          shortcutsActive={idx === activeIdx}
+          onAnswer={onAnswer}
+        />
+      ))}
+    </div>
+  );
+};
 
 const QuestionCard: React.FC<{
   question: PendingQuestion;
+  shortcutsActive: boolean;
   onAnswer: (id: string, answer: string) => void;
-}> = ({ question, onAnswer }) => {
+}> = ({ question, shortcutsActive, onAnswer }) => {
   const t = useT();
+  const lang = useLang();
+  const en = lang === 'en';
   const [draft, setDraft] = useState('');
+
+  useEffect(() => {
+    if (!shortcutsActive || question.answer || question.options.length === 0) {
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        return;
+      }
+      const num = Number(e.key);
+      if (Number.isInteger(num) && num >= 1 && num <= question.options.length) {
+        e.preventDefault();
+        onAnswer(question.questionId, question.options[num - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [shortcutsActive, question, onAnswer]);
+
   if (question.answer) {
     return (
-      <div className="tnexus-question-card">
-        <div className="tnexus-question-prompt">{question.prompt}</div>
-        <div className="tnexus-tool-state">{question.answer}</div>
+      <div className="tnexus-question-card answered">
+        <div className="tnexus-question-head">
+          <span className="tnexus-question-status done">✓ {en ? 'Selected' : '已选择'}</span>
+        </div>
+        <div className="tnexus-question-prompt">
+          <MarkdownBody content={question.prompt} />
+        </div>
+        <div className="tnexus-question-answer">{question.answer}</div>
       </div>
     );
   }
   return (
-    <div className="tnexus-question-card">
-      <div className="tnexus-question-prompt">{question.prompt}</div>
-      <div className="tnexus-question-options">
-        {question.options.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            className="tnexus-question-opt"
-            onClick={() => onAnswer(question.questionId, opt)}
-          >
-            {opt}
-          </button>
-        ))}
+    <div
+      className="tnexus-question-card pending"
+      role="region"
+      aria-label={en ? 'Question' : '待选择'}
+    >
+      <div className="tnexus-question-head">
+        <span className="tnexus-question-status live">
+          <span className="tnexus-dock-dot" aria-hidden="true" />
+          {en ? 'Needs your input' : '需要你的选择'}
+        </span>
+        {question.options.length > 0 && (
+          <span className="tnexus-question-hint">
+            {en ? `Press 1-${question.options.length}` : `按 1-${question.options.length} 快速选择`}
+          </span>
+        )}
       </div>
+      <div className="tnexus-question-prompt">
+        <MarkdownBody content={question.prompt} />
+      </div>
+      {question.options.length > 0 && (
+        <div className="tnexus-question-options">
+          {question.options.map((opt, idx) => (
+            <button
+              key={opt}
+              type="button"
+              className="tnexus-question-opt"
+              onClick={() => onAnswer(question.questionId, opt)}
+            >
+              <span className="tnexus-question-num" aria-hidden="true">
+                {idx + 1}
+              </span>
+              <span className="tnexus-question-opt-text">{opt}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="tnexus-question-other">
         <input
           className="tnexus-history-search"
@@ -60,11 +121,11 @@ const QuestionCard: React.FC<{
         />
         <button
           type="button"
-          className="tnexus-ghost-btn"
+          className="tnexus-question-submit"
           disabled={!draft.trim()}
           onClick={() => onAnswer(question.questionId, draft.trim())}
         >
-          提交
+          {t('sendTitle')}
         </button>
       </div>
     </div>

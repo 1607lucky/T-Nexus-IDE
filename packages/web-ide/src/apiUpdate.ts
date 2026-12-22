@@ -1,3 +1,5 @@
+import { apiRequest as req } from './api';
+
 export interface UpdateAsset {
   name: string;
   url: string;
@@ -56,15 +58,6 @@ export interface UpdateApplyResult {
   restarting: boolean;
   installDir: string;
   message: string;
-}
-
-async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  const body = (await res.json()) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(body.error || `请求失败 (${res.status})`);
-  }
-  return body;
 }
 
 const jsonInit = (payload: unknown): RequestInit => ({

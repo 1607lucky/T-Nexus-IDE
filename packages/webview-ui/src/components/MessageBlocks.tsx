@@ -7,6 +7,7 @@ import { FileChangeCards } from './FileChangeCards';
 import { PlanCard, QuestionCards, TodoList } from './MessageCards';
 import { ThinkingBlock } from './ThinkingBlock';
 import { ToolCards } from './ToolCards';
+import { groupTimelineBlocks, ToolBatchGroup } from './ToolGroup';
 
 const MessageBlocksInner: React.FC<{
   message: ChatMessage;
@@ -36,9 +37,14 @@ const MessageBlocksInner: React.FC<{
   const pendingCheckpoints = (message.checkpoints || []).filter(
     (cp) => !blocks.some((b) => b.kind === 'checkpoint' && b.checkpointId === cp.checkpointId)
   );
+  const grouped = groupTimelineBlocks(blocks, message.tools);
   return (
     <>
-      {blocks.map((block, idx) => {
+      {grouped.map((entry) => {
+        if (entry.kind === 'toolGroup') {
+          return <ToolBatchGroup key={entry.key} tools={entry.tools} />;
+        }
+        const { block, index: idx } = entry;
         if (block.kind === 'thinking') {
           return (
             <ThinkingBlock

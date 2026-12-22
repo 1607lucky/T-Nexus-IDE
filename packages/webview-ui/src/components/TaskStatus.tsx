@@ -3,11 +3,16 @@ import { formatDuration } from '../formatDuration';
 import { useT } from '../i18n';
 import { ChatMessage } from '../types';
 
-type TaskPhase = 'approval' | 'question' | 'tool' | 'thinking' | 'generating' | 'waiting';
+type TaskPhase =
+  'compacting' | 'approval' | 'question' | 'tool' | 'thinking' | 'generating' | 'waiting';
 
 const STALE_AFTER_MS = 30_000;
 
-export const TaskStatus: React.FC<{ message: ChatMessage }> = ({ message }) => {
+export const TaskStatus: React.FC<{
+  message: ChatMessage;
+  onStop?: () => void;
+  onStopAndRetry?: () => void;
+}> = ({ message, onStop, onStopAndRetry }) => {
   const t = useT();
   const streaming = Boolean(message.streaming);
   const now = useTick(streaming);
@@ -30,14 +35,11 @@ export const TaskStatus: React.FC<{ message: ChatMessage }> = ({ message }) => {
   }
 
   const phase = resolvePhase(message);
-  const phaseLabel =
-    phase === 'waiting' && message.phase === 'compacting' ? '压缩上下文中' : t(PHASE_KEYS[phase]);
+  const phaseLabel = t(PHASE_KEYS[phase]);
   const elapsed = formatDuration(startedAt ? Math.max(0, now - startedAt) : undefined);
-  const stale =
-    phase !== 'approval' &&
-    phase !== 'question' &&
-    Boolean(message.lastActivityAt) &&
-    now - (message.lastActivityAt ?? now) >= STALE_AFTER_MS;
+  const idleMs = message.lastActivityAt ? Math.max(0, now - message.lastActivityAt) : 0;
+  const stale = phase !== 'approval' && phase !== 'question' && idleMs >= STALE_AFTER_MS;
+  const idleText = formatDuration(idleMs) || `${Math.round(idleMs / 1000)}s`;
   return (
     <div className="tnexus-live-wait tnexus-task-status live" role="status" aria-live="polite">
       <span className="tnexus-wave-dots" aria-hidden="true">
@@ -47,7 +49,21 @@ export const TaskStatus: React.FC<{ message: ChatMessage }> = ({ message }) => {
       </span>
       <span className="tnexus-thinking-shimmer">{phaseLabel}</span>
       {elapsed && <span className="tnexus-wait-secs">{elapsed}</span>}
-      {stale && <span className="tnexus-task-stalled">{t('taskStalled')}</span>}
+      {stale && (
+        <span className="tnexus-task-stalled">
+          {t('taskStalled').replace('{d}', idleText)}
+          {onStop && (
+            <button type="button" className="tnexus-inline-action" onClick={onStop}>
+              {t('stopTitle')}
+            </button>
+          )}
+          {onStopAndRetry && (
+            <button type="button" className="tnexus-inline-action" onClick={onStopAndRetry}>
+              {t('stopAndRetry')}
+            </button>
+          )}
+        </span>
+      )}
     </div>
   );
 };
@@ -67,8 +83,15 @@ function useTick(active: boolean): number {
 
 const PHASE_KEYS: Record<
   TaskPhase,
-  'taskWaiting' | 'taskThinking' | 'taskGenerating' | 'taskTool' | 'taskApproval' | 'taskQuestion'
+  | 'taskWaiting'
+  | 'taskCompacting'
+  | 'taskThinking'
+  | 'taskGenerating'
+  | 'taskTool'
+  | 'taskApproval'
+  | 'taskQuestion'
 > = {
+  compacting: 'taskCompacting',
   approval: 'taskApproval',
   question: 'taskQuestion',
   tool: 'taskTool',
@@ -78,6 +101,9 @@ const PHASE_KEYS: Record<
 };
 
 function resolvePhase(message: ChatMessage): TaskPhase {
+  if (message.phase === 'compacting') {
+    return 'compacting';
+  }
   if ((message.approvals || []).some((a) => !a.decision)) {
     return 'approval';
   }
@@ -95,7 +121,7 @@ function resolvePhase(message: ChatMessage): TaskPhase {
   ) {
     return 'thinking';
   }
-  if (message.content || message.reasoning || blocks.length > 0) {
+  if (last?.kind === 'text' || (blocks.length === 0 && Boolean(message.content))) {
     return 'generating';
   }
   return 'waiting';

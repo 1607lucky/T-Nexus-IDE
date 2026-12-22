@@ -3,21 +3,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::files;
-use crate::host::{handle_host_message, HostState};
+use crate::host::HostState;
 use crate::http_extra;
 use crate::http_git;
 use crate::paths::web_port;
@@ -38,7 +35,7 @@ pub async fn serve() -> Result<()> {
         host: Arc::clone(&host),
     };
     write_pid_file();
-    spawn_daemon_forwarder(Arc::clone(&host));
+    reconcile::spawn_forwarder(Arc::clone(&host));
     spawn_update_auto_check(app.clone());
     let dist = web_dist();
     let index = dist.join("index.html");
@@ -100,13 +97,13 @@ pub async fn serve() -> Result<()> {
         .route("/api/fs/list", get(list_files))
         .route("/api/fs/read", get(read_file))
         .route("/api/fs/write", put(write_file))
-        .route("/api/host", get(host_ws))
+        .route("/api/host", get(crate::ws::host_ws))
         .route_service("/s/*path", ServeFile::new(index.clone()))
         .route_service("/settings", ServeFile::new(index.clone()))
         .route_service("/settings/", ServeFile::new(index.clone()))
         .route_service("/settings/*path", ServeFile::new(index.clone()))
         .fallback_service(ServeDir::new(&dist).not_found_service(ServeFile::new(index)))
-        .layer(CorsLayer::permissive())
+        .layer(crate::ws::localhost_cors())
         .with_state(app);
     let addr = SocketAddr::from(([127, 0, 0, 1], web_port()));
     info!("T-Nexus web IDE http://{addr}");
@@ -271,60 +268,6 @@ async fn write_file(
     Ok(Json(json!({ "ok": true })))
 }
 
-async fn host_ws(ws: WebSocketUpgrade, State(app): State<App>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, app))
-}
-
-async fn handle_socket(socket: WebSocket, app: App) {
-    let (mut sender, mut receiver) = socket.split();
-    let mut events = app.host.events.subscribe();
-    loop {
-        tokio::select! {
-            incoming = receiver.next() => {
-                let Some(Ok(Message::Text(text))) = incoming else { break; };
-                let parsed: Value = match serde_json::from_str(&text) {
-                    Ok(v) => v,
-                    Err(_) => continue,
-                };
-                match handle_host_message(&app.host, parsed).await {
-                    Ok(replies) => {
-                        for reply in replies {
-                            if sender.send(Message::Text(reply.to_string())).await.is_err() {
-                                return;
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        let payload = json!({ "type": "index/status", "payload": { "error": err.to_string() } });
-                        let _ = sender.send(Message::Text(payload.to_string())).await;
-                    }
-                }
-            }
-            event = events.recv() => {
-                match event {
-                    Ok(event) => {
-                        if sender.send(Message::Text(event.to_string())).await.is_err() {
-                            return;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(dropped)) => {
-                        warn!("websocket event stream lagged, dropped {dropped} events");
-                        let resync = json!({ "type": "ui/daemonRestarted", "payload": {} });
-                        if sender.send(Message::Text(resync.to_string())).await.is_err() {
-                            return;
-                        }
-                    }
-                    Err(_) => return,
-                }
-            }
-        }
-    }
-}
-
-fn spawn_daemon_forwarder(host: Arc<HostState>) {
-    reconcile::spawn_forwarder(host);
-}
-
 async fn persist_workspace(
     app: &App,
     state: WorkspaceState,
@@ -335,13 +278,9 @@ async fn persist_workspace(
 
 async fn persist_workspace_state(app: &App, state: WorkspaceState) -> Result<(), AppError> {
     let _ = targets::record_workspace_state(&state);
-    *app.host.workspace.lock().await = state.clone();
-    let dir = crate::paths::tnexus_home();
-    std::fs::create_dir_all(&dir)?;
-    std::fs::write(
-        dir.join("web-workspace.json"),
-        format!("{}\n", serde_json::to_string_pretty(&state)?),
-    )?;
+    let mut guard = app.host.workspace.lock().await;
+    *guard = state.clone();
+    workspace::save_workspace_in(&crate::paths::tnexus_home(), &state)?;
     Ok(())
 }
 

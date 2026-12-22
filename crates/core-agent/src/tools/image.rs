@@ -1,10 +1,11 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use tnexus_checkpoint::CheckpointManager;
 use tnexus_protocol::{AgentEventKind, LlmConfig};
+use tokio_util::sync::CancellationToken;
 
 use super::fs::generate_image_placeholder;
 use crate::sandbox::resolve_multi_root;
@@ -14,17 +15,20 @@ pub async fn generate_image<F>(
     session_id: &str,
     args: &Value,
     config: &LlmConfig,
+    cancel: &CancellationToken,
     emit: &mut F,
 ) -> Result<String>
 where
     F: FnMut(AgentEventKind),
 {
-    let prompt = args
-        .get("prompt")
-        .and_then(Value::as_str)
-        .unwrap_or("image");
-    if let Some(saved) = try_provider_image(roots, session_id, args, config, prompt, emit).await {
+    if cancel.is_cancelled() {
+        bail!("Cancelled");
+    }
+    if let Some(saved) = try_provider_image(roots, session_id, args, config, cancel, emit).await {
         return Ok(saved);
+    }
+    if cancel.is_cancelled() {
+        bail!("Cancelled");
     }
     generate_image_placeholder(roots, session_id, args, emit)
 }
@@ -34,7 +38,7 @@ async fn try_provider_image<F>(
     session_id: &str,
     args: &Value,
     config: &LlmConfig,
-    prompt: &str,
+    cancel: &CancellationToken,
     emit: &mut F,
 ) -> Option<String>
 where
@@ -43,6 +47,10 @@ where
     if config.base_url.trim().is_empty() || config.api_key.trim().is_empty() {
         return None;
     }
+    let prompt = args
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or("image");
     let url = format!(
         "{}/images/generations",
         config.base_url.trim_end_matches('/')
@@ -51,22 +59,23 @@ where
         .timeout(std::time::Duration::from_secs(60))
         .build()
         .ok()?;
-    let resp = client
-        .post(url)
-        .bearer_auth(&config.api_key)
-        .json(&json!({
-            "prompt": prompt,
-            "n": 1,
-            "size": "1024x1024",
-            "response_format": "b64_json"
-        }))
-        .send()
-        .await
-        .ok()?;
+    let req = client.post(url).bearer_auth(&config.api_key).json(&json!({
+        "prompt": prompt,
+        "n": 1,
+        "size": "1024x1024",
+        "response_format": "b64_json"
+    }));
+    let resp = tokio::select! {
+        _ = cancel.cancelled() => return None,
+        res = req.send() => res.ok()?,
+    };
     if !resp.status().is_success() {
         return None;
     }
-    let body: Value = resp.json().await.ok()?;
+    let body: Value = tokio::select! {
+        _ = cancel.cancelled() => return None,
+        res = resp.json() => res.ok()?,
+    };
     let b64 = body.pointer("/data/0/b64_json").and_then(Value::as_str)?;
     let bytes = decode_base64(b64)?;
     let path = args
@@ -99,6 +108,10 @@ where
         &format!("Write {rel}"),
         &[inner],
     )?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&target, bytes)?;
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
@@ -107,10 +120,6 @@ where
         insertions: None,
         deletions: None,
     });
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&target, bytes)?;
     Ok(format!("Wrote image {rel} ({} bytes)", bytes.len()))
 }
 

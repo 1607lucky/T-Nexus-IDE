@@ -13,6 +13,9 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::Mutex as AsyncMutex;
 
 const MAX_JOB_OUTPUT: usize = 32_000;
+const MAX_STORED_JOBS: usize = 30;
+const DEFAULT_AWAIT_SECS: u64 = 3;
+const MAX_AWAIT_SECS: u64 = 30;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct JobSummary {
@@ -94,20 +97,24 @@ pub async fn start_job(workspace_root: &Path, args: &Value) -> Result<String> {
     if let Some(stderr) = child.stderr.take() {
         spawn_capture(stderr, Arc::clone(&output));
     }
-    store().jobs.lock().await.insert(
-        id.clone(),
-        Job {
-            id: id.clone(),
-            command,
-            cwd: workspace_root.display().to_string(),
-            started_at_ms: now_ms(),
-            pid,
-            child,
-            stdin,
-            output,
-            exit_code: None,
-        },
-    );
+    {
+        let mut jobs = store().jobs.lock().await;
+        prune_finished_jobs(&mut jobs);
+        jobs.insert(
+            id.clone(),
+            Job {
+                id: id.clone(),
+                command,
+                cwd: workspace_root.display().to_string(),
+                started_at_ms: now_ms(),
+                pid,
+                child,
+                stdin,
+                output,
+                exit_code: None,
+            },
+        );
+    }
     Ok(format!("Started background job {id}"))
 }
 
@@ -116,15 +123,50 @@ pub async fn await_job(args: &Value) -> Result<String> {
         .get("job_id")
         .and_then(Value::as_str)
         .context("Missing `job_id`")?;
-    let mut jobs = store().jobs.lock().await;
-    let Some(job) = jobs.get_mut(id) else {
-        bail!("Unknown job {id}");
-    };
-    refresh_status(job);
-    let out = job.output.lock().map(|s| s.clone()).unwrap_or_default();
-    match job.exit_code {
-        Some(code) => Ok(format!("Job {id} exited {code}\n{out}")),
-        None => Ok(format!("Job {id} still running\n{out}")),
+    let wait_secs = args
+        .get("wait_secs")
+        .or_else(|| args.get("timeout_secs"))
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_AWAIT_SECS)
+        .min(MAX_AWAIT_SECS);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(wait_secs);
+    let mut initial_len: Option<usize> = None;
+    loop {
+        let (exit_code, out) = {
+            let mut jobs = store().jobs.lock().await;
+            let Some(job) = jobs.get_mut(id) else {
+                bail!("Unknown job {id}");
+            };
+            refresh_status(job);
+            let out = job.output.lock().map(|s| s.clone()).unwrap_or_default();
+            (job.exit_code, out)
+        };
+        if let Some(code) = exit_code {
+            return Ok(format!("Job {id} exited {code}\n{out}"));
+        }
+        let start_len = *initial_len.get_or_insert(out.len());
+        if out.len() > start_len || tokio::time::Instant::now() >= deadline {
+            return Ok(format!("Job {id} still running\n{out}"));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+}
+
+fn prune_finished_jobs(jobs: &mut HashMap<String, Job>) {
+    if jobs.len() < MAX_STORED_JOBS {
+        return;
+    }
+    let mut finished: Vec<(String, u64)> = jobs
+        .values_mut()
+        .filter_map(|job| {
+            refresh_status(job);
+            job.exit_code.map(|_| (job.id.clone(), job.started_at_ms))
+        })
+        .collect();
+    finished.sort_by_key(|(_, started)| *started);
+    let to_remove = jobs.len().saturating_sub(MAX_STORED_JOBS - 1);
+    for (id, _) in finished.into_iter().take(to_remove) {
+        jobs.remove(&id);
     }
 }
 

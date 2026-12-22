@@ -47,14 +47,21 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = (p) => {
     if (!p.open) {
       return;
     }
-    if (p.checkpoints.length > 0) {
+    if (p.checkpoints.length > 0 || p.todos.length > 0) {
       setTab('changes');
     } else if (isWorkspace) {
       setTab('roots');
     } else {
       setTab('git');
     }
-  }, [p.open, fullPath, isWorkspace, p.checkpoints.length]);
+    // Only pick default tab when opening the drawer or switching workspace;
+    // do not yank the user away from Git/Terminal when new edits arrive.
+  }, [p.open, fullPath, isWorkspace]);
+
+  const uniqueChangeFiles = useMemo(
+    () => new Set(p.checkpoints.map((cp) => cp.filePath || cp.checkpointId)).size,
+    [p.checkpoints]
+  );
 
   if (!p.open) {
     return null;
@@ -78,11 +85,11 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = (p) => {
   const tabs: { id: InspectorTab; label: string; count?: number }[] = isWorkspace
     ? [
         { id: 'roots', label: '项目', count: roots.length },
-        { id: 'changes', label: '变更', count: p.checkpoints.length },
+        { id: 'changes', label: '变更', count: uniqueChangeFiles || p.todos.length },
         { id: 'git', label: 'Git 与终端' },
       ]
     : [
-        { id: 'changes', label: '变更', count: p.checkpoints.length },
+        { id: 'changes', label: '变更', count: uniqueChangeFiles || p.todos.length },
         { id: 'git', label: 'Git' },
         { id: 'terminal', label: '终端' },
       ];

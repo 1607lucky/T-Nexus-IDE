@@ -67,12 +67,18 @@ fn parse_ddg_results(html: &str) -> Vec<String> {
         if results.len() >= MAX_RESULTS {
             break;
         }
+        let tag_start = cursor[..pos].rfind('<').unwrap_or(pos);
         let after = &cursor[pos + marker.len()..];
-        let href = extract_attr(after, "href=\"").unwrap_or_default();
+        let tag_end = after.find('>').map(|i| pos + marker.len() + i + 1);
+        let open_tag = tag_end.map(|end| &cursor[tag_start..end]).unwrap_or("");
+        let block_end = after.find(marker).unwrap_or(after.len());
+        let block = &after[..block_end];
+
+        let href = extract_attr(open_tag, "href=\"").unwrap_or_default();
         let title = extract_tag_text(after).unwrap_or_default();
-        let snippet = after
+        let snippet = block
             .find("class=\"result__snippet\"")
-            .and_then(|s_pos| extract_tag_text(&after[s_pos..]))
+            .and_then(|s_pos| extract_tag_text(&block[s_pos..]))
             .unwrap_or_default();
 
         if !title.is_empty() {
@@ -142,5 +148,20 @@ mod tests {
         assert!(items[0].contains("The Rust Language"));
         assert!(items[0].contains("https://rust-lang.org"));
         assert!(items[0].contains("Systems programming & safety."));
+    }
+
+    #[test]
+    fn handles_href_before_class_and_missing_snippet_without_bleed() {
+        let sample = r#"
+            <a href="https://first.example" class="result__a">First</a>
+            <a href="https://second.example" class="result__a">Second</a>
+            <a class="result__snippet">Second snippet only.</a>
+        "#;
+        let items = parse_ddg_results(sample);
+        assert_eq!(items.len(), 2);
+        assert!(items[0].contains("https://first.example"));
+        assert!(!items[0].contains("Second snippet only."));
+        assert!(items[1].contains("https://second.example"));
+        assert!(items[1].contains("Second snippet only."));
     }
 }

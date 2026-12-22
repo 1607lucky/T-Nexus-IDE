@@ -3,10 +3,10 @@
 //! so the user's Git working tree is never polluted.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use tnexus_protocol::CheckpointSummary;
 use uuid::Uuid;
@@ -56,7 +56,7 @@ impl CheckpointManager {
 
         let mut saved_files = Vec::new();
         for (idx, rel) in rel_paths.iter().enumerate() {
-            let full_path = workspace_root.join(rel);
+            let full_path = resolve_rel_path(workspace_root, rel)?;
             if full_path.exists() && full_path.is_file() {
                 let blob_name = format!("file_{idx}.bak");
                 fs::copy(&full_path, blobs_dir.join(&blob_name))?;
@@ -130,6 +130,7 @@ impl CheckpointManager {
 
     /// Restores every file recorded in `checkpoint_id` back to its pre-edit state.
     pub fn restore(workspace_root: &Path, checkpoint_id: &str) -> Result<Vec<String>> {
+        validate_checkpoint_id(checkpoint_id)?;
         let cp_dir = Self::base_dir(workspace_root).join(checkpoint_id);
         let raw = fs::read_to_string(cp_dir.join("meta.json"))
             .with_context(|| format!("Checkpoint not found: {checkpoint_id}"))?;
@@ -137,7 +138,7 @@ impl CheckpointManager {
 
         let mut restored = Vec::new();
         for file in record.files {
-            let target = workspace_root.join(&file.rel_path);
+            let target = resolve_rel_path(workspace_root, &file.rel_path)?;
             if file.existed {
                 if let Some(blob) = file.backup_blob {
                     if let Some(parent) = target.parent() {
@@ -147,7 +148,8 @@ impl CheckpointManager {
                     restored.push(file.rel_path);
                 }
             } else if target.exists() {
-                let _ = fs::remove_file(&target);
+                fs::remove_file(&target)
+                    .with_context(|| format!("Failed to remove created file: {}", file.rel_path))?;
                 restored.push(format!("{} (removed)", file.rel_path));
             }
         }
@@ -161,15 +163,17 @@ impl CheckpointManager {
         checkpoint_id: &str,
         file_path: &str,
     ) -> Result<(bool, String)> {
+        validate_checkpoint_id(checkpoint_id)?;
         let cp_dir = Self::base_dir(workspace_root).join(checkpoint_id);
         let raw = fs::read_to_string(cp_dir.join("meta.json"))
             .with_context(|| format!("Checkpoint not found: {checkpoint_id}"))?;
         let record: CheckpointRecord = serde_json::from_str(&raw)?;
+        let norm = file_path.trim_start_matches("./");
         let entry = record
             .files
             .iter()
-            .find(|f| f.rel_path == file_path)
-            .or_else(|| record.files.first())
+            .find(|f| f.rel_path == file_path || f.rel_path.trim_start_matches("./") == norm)
+            .or_else(|| (record.files.len() == 1).then(|| &record.files[0]))
             .with_context(|| format!("File `{file_path}` not found in checkpoint"))?;
         if !entry.existed {
             return Ok((false, String::new()));
@@ -182,6 +186,35 @@ impl CheckpointManager {
             .context("Failed to read checkpoint backup blob")?;
         Ok((true, content))
     }
+}
+
+fn validate_checkpoint_id(checkpoint_id: &str) -> Result<()> {
+    let mut comps = Path::new(checkpoint_id).components();
+    match (comps.next(), comps.next()) {
+        (Some(Component::Normal(_)), None)
+            if !checkpoint_id.contains('/') && !checkpoint_id.contains('\\') =>
+        {
+            Ok(())
+        }
+        _ => bail!("Invalid checkpoint id: {checkpoint_id}"),
+    }
+}
+
+fn resolve_rel_path(workspace_root: &Path, rel_path: &str) -> Result<PathBuf> {
+    let mut clean = PathBuf::new();
+    for comp in Path::new(rel_path).components() {
+        match comp {
+            Component::Normal(part) => clean.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                bail!("Invalid checkpoint file path: {rel_path}");
+            }
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        bail!("Empty checkpoint file path");
+    }
+    Ok(workspace_root.join(clean))
 }
 
 fn global_tnexus_dir() -> PathBuf {
@@ -235,6 +268,22 @@ mod tests {
         assert!(!dir.join(".t-nexus").exists());
 
         let _ = fs::remove_dir_all(&data_dir);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_traversal_in_checkpoint_id_and_paths() {
+        let dir = std::env::temp_dir().join(format!("tnexus-cp-trav-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        assert!(CheckpointManager::restore(&dir, "../escape").is_err());
+        assert!(CheckpointManager::read_original(&dir, "a/b", "hello.txt").is_err());
+        assert!(CheckpointManager::create_snapshot(
+            &dir,
+            "s1",
+            "bad",
+            &["../outside.txt".to_string()],
+        )
+        .is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -40,9 +40,13 @@ impl DaemonClient {
         });
         let reader_client = Arc::clone(&client);
         tokio::spawn(async move {
-            if let Err(err) = read_loop(reader, reader_client).await {
+            if let Err(err) = read_loop(reader, Arc::clone(&reader_client)).await {
                 warn!("daemon read loop ended: {err:#}");
             }
+            // Always wake and fail all in-flight RPC callers when the TCP
+            // stream ends (even on IO error) so no request hangs forever.
+            reader_client.pending.lock().await.clear();
+            reader_client.closed_notify.notify_waiters();
         });
         Ok(client)
     }
@@ -62,17 +66,40 @@ impl DaemonClient {
         self.pending.lock().await.insert(id, tx);
         let frame = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let mut writer = self.writer.lock().await;
-        writer
-            .write_all(format!("{frame}\n").as_bytes())
-            .await
-            .context("write daemon frame")?;
-        writer.flush().await?;
+        if let Err(err) = writer.write_all(format!("{frame}\n").as_bytes()).await {
+            self.pending.lock().await.remove(&id);
+            return Err(err).context("write daemon frame");
+        }
+        if let Err(err) = writer.flush().await {
+            self.pending.lock().await.remove(&id);
+            return Err(err.into());
+        }
         drop(writer);
-        let reply = rx.await.context("daemon reply dropped")?;
+        let timeout = rpc_timeout(method);
+        let reply = match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => bail!("daemon reply dropped"),
+            Err(_) => {
+                self.pending.lock().await.remove(&id);
+                bail!(
+                    "daemon RPC `{method}` timed out after {}s",
+                    timeout.as_secs()
+                );
+            }
+        };
         if let Some(err) = reply.get("error") {
             bail!("daemon error: {err}");
         }
         Ok(reply.get("result").cloned().unwrap_or(Value::Null))
+    }
+}
+
+fn rpc_timeout(method: &str) -> std::time::Duration {
+    match method {
+        "index/build" | "chat/compact" | "memory/extract" | "llm/probe" => {
+            std::time::Duration::from_secs(120)
+        }
+        _ => std::time::Duration::from_secs(30),
     }
 }
 
@@ -99,9 +126,6 @@ async fn read_loop(
             let _ = client.events.send(value);
         }
     }
-    // Reader loop exited: the TCP connection to the daemon is gone. Wake any
-    // task waiting in `closed()` so the host can reconcile dropped runs.
-    client.closed_notify.notify_waiters();
     Ok(())
 }
 

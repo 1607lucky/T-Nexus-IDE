@@ -54,14 +54,16 @@ export function useComposerInput(
   const stopDictationRef = useRef<(() => void) | null>(null);
   const historyIdxRef = useRef(-1);
   const savedDraftRef = useRef('');
+  const syncedSessionRef = useRef(sessionId);
 
   useEffect(() => {
-    setInput(loadSessionDraft(sessionId));
-    historyIdxRef.current = -1;
-    savedDraftRef.current = '';
-  }, [sessionId]);
-
-  useEffect(() => {
+    if (syncedSessionRef.current !== sessionId) {
+      syncedSessionRef.current = sessionId;
+      setInput(loadSessionDraft(sessionId));
+      historyIdxRef.current = -1;
+      savedDraftRef.current = '';
+      return;
+    }
     saveSessionDraft(sessionId, input);
   }, [sessionId, input]);
 

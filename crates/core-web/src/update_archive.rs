@@ -136,6 +136,8 @@ pub async fn verify_sha256(asset: &UpdateAsset, archive: &Path) -> Result<bool> 
 }
 
 pub fn stage_archive(version: &str, asset_name: &str, archive: &Path) -> Result<PathBuf> {
+    validate_asset_name(version)?;
+    validate_asset_name(asset_name)?;
     let staged_root = tnexus_home().join("updates").join("staged");
     fs::create_dir_all(&staged_root)?;
     let staged_dir = staged_root.join(version);

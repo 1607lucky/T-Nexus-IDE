@@ -160,6 +160,12 @@ pub async fn handle_run(
 
     agent_runner
         .run_cancellable(params, guard.token(), move |kind| {
+            let waiting_user = matches!(
+                kind,
+                tnexus_protocol::AgentEventKind::CommandApprovalRequired { .. }
+                    | tnexus_protocol::AgentEventKind::QuestionRequired { .. }
+            );
+            crate::watchdog::set_paused(&clock, waiting_user);
             crate::watchdog::touch(&clock);
             if matches!(kind, tnexus_protocol::AgentEventKind::Done) {
                 crate::transport::persist_agent_done(&session_id, &request_id);

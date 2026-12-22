@@ -1,5 +1,6 @@
 import React from 'react';
 import { ConnectionTestResult, ThemeMode, WebSettings } from './api';
+import { ContextSettingsSection } from './ContextSettingsSection';
 import { SettingsRow } from './SettingsRow';
 import { SettingsSection } from './SettingsSection';
 
@@ -111,64 +112,6 @@ const ModelSection: React.FC<{
   </SettingsSection>
 );
 
-const ContextSection: React.FC<{
-  form: WebSettings;
-  onPatch: (patch: Partial<WebSettings>) => void;
-}> = ({ form, onPatch }) => {
-  const windowValue =
-    form.context_window_tokens === undefined || form.context_window_tokens === null
-      ? ''
-      : String(form.context_window_tokens);
-  const outputValue =
-    form.max_output_tokens === undefined || form.max_output_tokens === null
-      ? ''
-      : String(form.max_output_tokens);
-  const parsePositiveInt = (raw: string): number | null => {
-    const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  };
-  return (
-    <SettingsSection title="上下文">
-      <SettingsRow
-        title="上下文窗口大小"
-        description="模型上下文 token 上限，影响用量报表与自动压缩时机"
-        stacked
-      >
-        <input
-          className="tn-input"
-          type="number"
-          min={1000}
-          step={1000}
-          value={windowValue}
-          placeholder="默认 128000"
-          onChange={(e) => {
-            const raw = e.target.value;
-            onPatch({ context_window_tokens: raw === '' ? null : parsePositiveInt(raw) });
-          }}
-        />
-      </SettingsRow>
-      <SettingsRow
-        title="单轮最大输出"
-        description="每次回复的 token 上限，留空使用服务商默认值"
-        stacked
-      >
-        <input
-          className="tn-input"
-          type="number"
-          min={256}
-          step={256}
-          value={outputValue}
-          placeholder="默认 16384（Max 模式）"
-          onChange={(e) => {
-            const raw = e.target.value;
-            onPatch({ max_output_tokens: raw === '' ? null : parsePositiveInt(raw) });
-          }}
-        />
-      </SettingsRow>
-    </SettingsSection>
-  );
-};
-
 export const ModelsTab: React.FC<{
   form: WebSettings;
   modelsText: string;
@@ -201,7 +144,7 @@ export const ModelsTab: React.FC<{
       onModelsTextChange={onModelsTextChange}
       onTest={onTest}
     />
-    <ContextSection form={form} onPatch={onPatch} />
+    <ContextSettingsSection form={form} onPatch={onPatch} />
   </div>
 );
 

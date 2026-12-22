@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLang } from '../i18n';
 import { MarkdownBody } from './MarkdownBody';
 
@@ -13,7 +13,9 @@ export const ThinkingBlock: React.FC<{
   const active = Boolean(live ?? (streaming && reasoning && !endedAt));
   const [open, setOpen] = useState(Boolean(live ?? (streaming && reasoning && !endedAt)));
   const [held, setHeld] = useState(false);
+  const [expandedLive, setExpandedLive] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (active) {
@@ -21,10 +23,17 @@ export const ThinkingBlock: React.FC<{
       setOpen(true);
       return;
     }
+    setExpandedLive(false);
     if (!held) {
       setOpen(false);
     }
   }, [active, held]);
+
+  useEffect(() => {
+    if (active && open && !expandedLive && bodyRef.current) {
+      bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+    }
+  }, [active, open, expandedLive, reasoning]);
 
   useEffect(() => {
     if (!active) {
@@ -45,7 +54,11 @@ export const ThinkingBlock: React.FC<{
         className="tnexus-thinking-toggle"
         onClick={() => {
           setHeld(true);
-          setOpen((prev) => !prev);
+          if (active && open && !expandedLive) {
+            setExpandedLive(true);
+          } else {
+            setOpen((prev) => !prev);
+          }
         }}
         aria-expanded={open}
       >
@@ -55,7 +68,10 @@ export const ThinkingBlock: React.FC<{
         <span className={active ? 'tnexus-thinking-shimmer' : undefined}>{title}</span>
       </button>
       {open && reasoning && (
-        <div className="tnexus-thinking-body">
+        <div
+          ref={bodyRef}
+          className={`tnexus-thinking-body${active && !expandedLive ? ' live-compact' : ''}`}
+        >
           <MarkdownBody content={reasoning} />
         </div>
       )}

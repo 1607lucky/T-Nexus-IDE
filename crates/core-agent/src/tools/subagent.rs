@@ -259,6 +259,10 @@ where
         "glob_file_search" => crate::tools::glob::glob_file_search(ctx.roots, parsed),
         "web_search" => crate::tools::web::web_search(parsed, ctx.cancel.clone()).await,
         "run_command" if ctx.kind == "shell" => {
+            let cmd = parsed.get("command").and_then(Value::as_str).unwrap_or("");
+            if crate::approval::is_dangerous_command(cmd) {
+                bail!("Dangerous command is blocked inside subagent; return this blocker to the main agent so it can request user approval.");
+            }
             crate::tools::system::run_command(&ctx.roots[0], "", parsed, ctx.cancel.clone(), emit)
                 .await
         }

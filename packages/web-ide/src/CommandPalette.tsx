@@ -30,11 +30,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (p) => {
   const [activeIdx, setActiveIdx] = useState(0);
 
   useEffect(() => {
-    if (p.open) {
-      setQuery('');
-      setActiveIdx(0);
+    if (!p.open) {
+      return;
     }
-  }, [p.open]);
+    setQuery('');
+    setActiveIdx(0);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        p.onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [p.open, p.onClose]);
 
   const entries = useMemo<PaletteEntry[]>(() => {
     const actions: PaletteEntry[] = [
@@ -106,7 +114,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (p) => {
                 p.onClose();
               } else if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setActiveIdx((i) => Math.min(entries.length - 1, i + 1));
+                setActiveIdx((i) => (entries.length > 0 ? Math.min(entries.length - 1, i + 1) : 0));
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 setActiveIdx((i) => Math.max(0, i - 1));

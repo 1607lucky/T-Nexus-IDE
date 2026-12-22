@@ -1,12 +1,14 @@
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
-use std::time::Instant;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use serde::Serialize;
 
 const MAX_DIFF_BYTES: usize = 12_000;
 const MAX_EXEC_BYTES: usize = 16_384;
+const QUICK_CMD_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct GitFileChange {
@@ -50,7 +52,13 @@ pub fn git_status(root: &Path) -> GitStatusInfo {
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned)
         .collect();
-    let files = parse_porcelain(&run_git(root, &["status", "--porcelain"]).unwrap_or_default());
+    let files = parse_porcelain(
+        &run_git(
+            root,
+            &["-c", "core.quotepath=false", "status", "--porcelain"],
+        )
+        .unwrap_or_default(),
+    );
     let is_worktree = root.join(".git").is_file();
     GitStatusInfo {
         is_repo: true,
@@ -162,26 +170,96 @@ pub fn run_quick_command(root: &Path, command: &str) -> Result<QuickExecResult> 
         return Err(anyhow!("命令不能为空"));
     }
     let started = Instant::now();
-    #[cfg(target_os = "windows")]
-    let output = Command::new("cmd")
-        .args(["/C", cmd])
+    let mut builder = if cfg!(target_os = "windows") {
+        let mut c = Command::new("cmd");
+        c.args(["/C", cmd]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", cmd]);
+        c
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        builder.process_group(0);
+    }
+    let mut child = builder
         .current_dir(root)
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .context("执行命令失败")?;
-    #[cfg(not(target_os = "windows"))]
-    let output = Command::new("sh")
-        .args(["-c", cmd])
-        .current_dir(root)
-        .output()
-        .context("执行命令失败")?;
-    let stdout = truncate_bytes(&String::from_utf8_lossy(&output.stdout), MAX_EXEC_BYTES);
-    let stderr = truncate_bytes(&String::from_utf8_lossy(&output.stderr), MAX_EXEC_BYTES);
+    let out_handle = child.stdout.take().map(spawn_bounded_read);
+    let err_handle = child.stderr.take().map(spawn_bounded_read);
+
+    let mut exit_code = -1;
+    let mut timed_out = false;
+    loop {
+        if let Some(status) = child.try_wait().context("等待命令状态失败")? {
+            exit_code = status.code().unwrap_or(-1);
+            break;
+        }
+        if started.elapsed() >= QUICK_CMD_TIMEOUT {
+            timed_out = true;
+            kill_quick_child(&mut child);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let stdout_raw = out_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+    let mut stderr_raw = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+    if timed_out {
+        if !stderr_raw.is_empty() {
+            stderr_raw.push('\n');
+        }
+        stderr_raw.push_str(&format!(
+            "命令执行超时（超过 {}s 已自动终止）",
+            QUICK_CMD_TIMEOUT.as_secs()
+        ));
+    }
     Ok(QuickExecResult {
-        exit_code: output.status.code().unwrap_or(-1),
-        stdout,
-        stderr,
+        exit_code,
+        stdout: truncate_bytes(&stdout_raw, MAX_EXEC_BYTES),
+        stderr: truncate_bytes(&stderr_raw, MAX_EXEC_BYTES),
         duration_ms: started.elapsed().as_millis() as u64,
     })
+}
+
+fn spawn_bounded_read<R: Read + Send + 'static>(mut reader: R) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 2048];
+        let limit = MAX_EXEC_BYTES * 2;
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            if out.len() < limit {
+                let room = limit - out.len();
+                out.extend_from_slice(&buf[..n.min(room)]);
+            }
+        }
+        String::from_utf8_lossy(&out).to_string()
+    })
+}
+
+fn kill_quick_child(child: &mut std::process::Child) {
+    let pid = child.id();
+    #[cfg(unix)]
+    {
+        let pgid = format!("-{pid}");
+        let _ = Command::new("kill").args(["-KILL", &pgid]).status();
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn empty_status() -> GitStatusInfo {

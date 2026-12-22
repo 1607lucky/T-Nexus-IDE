@@ -139,7 +139,11 @@ fn build_response(body: ExportDiagnosticsBody, ws: &WorkspaceState) -> Value {
     };
 
     let logs = if body.include_logs {
-        tail_log_lines(&tnexus_home().join("web.log"), MAX_LOG_LINES)
+        let mut raw_logs = tail_log_lines(&tnexus_home().join("web.log"), MAX_LOG_LINES);
+        if raw_logs.is_empty() {
+            raw_logs = crate::log_buffer::recent_lines(MAX_LOG_LINES);
+        }
+        raw_logs
             .into_iter()
             .map(|l| Value::String(redactor.redact_str(&l)))
             .collect::<Vec<_>>()

@@ -290,7 +290,9 @@ export const QuickRunnerSection: React.FC<{ rootPath: string }> = ({ rootPath })
       </div>
       {error && <div className="tn-alert-error">{error}</div>}
       {result && (
-        <pre className="tn-runner-out">{(result.stdout || result.stderr || '(无输出)').trim()}</pre>
+        <pre className="tn-runner-out">
+          {[result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n') || '(无输出)'}
+        </pre>
       )}
     </section>
   );

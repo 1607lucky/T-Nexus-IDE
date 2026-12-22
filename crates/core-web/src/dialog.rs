@@ -130,7 +130,10 @@ fn pick_windows(
     prompt: Option<&str>,
     _default_dir: Option<&str>,
 ) -> Result<DialogResult> {
-    let title = prompt.unwrap_or(default_prompt(mode)).replace('\'', "''");
+    let title = prompt
+        .unwrap_or(default_prompt(mode))
+        .replace(['\r', '\n'], " ")
+        .replace('\'', "''");
     let script = match mode {
         DialogMode::Folder => format!(
             "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{title}'; if ($d.ShowDialog() -eq 'OK') {{ $d.SelectedPath }}"
@@ -168,7 +171,10 @@ fn default_prompt(mode: DialogMode) -> &'static str {
 
 #[cfg(target_os = "macos")]
 fn escape_applescript(input: &str) -> String {
-    input.replace('\\', "\\\\").replace('"', "\\\"")
+    input
+        .replace(['\r', '\n'], " ")
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
 }
 
 #[cfg(target_os = "macos")]

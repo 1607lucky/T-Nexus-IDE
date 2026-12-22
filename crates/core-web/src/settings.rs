@@ -1,10 +1,22 @@
 use std::fs;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tnexus_protocol::LlmConfig;
 
 use crate::paths::tnexus_home;
+
+fn settings_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn next_settings_seq() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    SEQ.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WebSettings {
@@ -260,6 +272,12 @@ pub fn save_permission_mode(mode: &str) -> Result<WebSettings> {
     Ok(settings)
 }
 
+pub fn save_context_window(tokens: Option<u64>) -> Result<()> {
+    let mut settings = load_settings();
+    settings.context_window_tokens = tokens.filter(|&v| v >= 1_000);
+    write_settings(&settings)
+}
+
 pub fn llm_config(settings: &WebSettings) -> LlmConfig {
     LlmConfig {
         base_url: settings.base_url.clone(),
@@ -273,7 +291,7 @@ pub fn llm_config(settings: &WebSettings) -> LlmConfig {
         max_tokens: settings.max_output_tokens,
         max_mode: None,
         reasoning_effort: None,
-        context_window_tokens: settings.context_window_tokens,
+        context_window_tokens: Some(crate::model_meta::effective_context_window(settings).tokens),
     }
 }
 
@@ -287,12 +305,18 @@ fn non_empty(value: &str) -> Option<String> {
 }
 
 fn write_settings(settings: &WebSettings) -> Result<()> {
+    let _guard = settings_lock().lock();
     let dir = tnexus_home();
     fs::create_dir_all(&dir)?;
-    let path = dir.join("web-settings.json");
+    let tmp = dir.join(format!(
+        ".web-settings.json.{}.{}.tmp",
+        std::process::id(),
+        next_settings_seq()
+    ));
     fs::write(
-        path,
+        &tmp,
         format!("{}\n", serde_json::to_string_pretty(settings)?),
     )
-    .context("write web-settings.json")
+    .context("write web-settings.json")?;
+    fs::rename(&tmp, dir.join("web-settings.json")).context("replace web-settings.json")
 }

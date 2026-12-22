@@ -21,14 +21,29 @@ export interface DirEntry {
   is_dir: boolean;
 }
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
-  const body = (await response.json()) as T & { error?: string };
-  if (!response.ok) {
-    throw new Error(body.error || `request failed: ${response.status}`);
+  const raw = await response.text();
+  let parsed: (T & { error?: string }) | undefined;
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw) as T & { error?: string };
+    } catch {
+      if (!response.ok) {
+        throw new Error(raw.trim().slice(0, 200) || `request failed: ${response.status}`);
+      }
+      throw new Error(`Invalid JSON response (${response.status})`);
+    }
   }
-  return body;
+  if (!response.ok) {
+    throw new Error(
+      parsed?.error || raw.trim().slice(0, 200) || `request failed: ${response.status}`
+    );
+  }
+  return (parsed ?? {}) as T;
 }
+
+const request = apiRequest;
 
 export function getWorkspace(): Promise<WorkspaceState> {
   return request<WorkspaceState>('/api/workspace');
@@ -156,12 +171,15 @@ export interface WebSettings {
   deny_commands: string[];
   context_window_tokens?: number | null;
   max_output_tokens?: number | null;
+  resolved_context_window?: number;
+  resolved_context_source?: 'manual' | 'probed' | 'builtin' | 'default';
 }
 
 export interface ConnectionTestResult {
   ok: boolean;
   latencyMs: number;
   message: string;
+  detectedContextWindow?: number | null;
 }
 
 export interface RuleItem {

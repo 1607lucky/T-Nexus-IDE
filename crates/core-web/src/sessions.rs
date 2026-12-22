@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -10,6 +12,16 @@ use crate::paths::tnexus_home;
 use crate::session_sanitize::{hydrate_tabs_messages, sanitize_messages_value, sanitize_tabs_data};
 
 const MAX_SESSIONS: usize = 200;
+
+fn io_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn next_tmp_seq() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    SEQ.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionTarget {
@@ -48,6 +60,11 @@ pub struct SessionSummary {
 }
 
 pub fn list_summaries() -> Vec<SessionSummary> {
+    let _guard = io_lock().lock();
+    list_summaries_unlocked()
+}
+
+fn list_summaries_unlocked() -> Vec<SessionSummary> {
     let mut sessions = read_sessions();
     sessions.sort_by(|a, b| {
         b.pinned
@@ -57,9 +74,22 @@ pub fn list_summaries() -> Vec<SessionSummary> {
     sessions.into_iter().map(summary_of).collect()
 }
 
-pub fn save_session(mut session: SavedSession) -> Result<Vec<SessionSummary>> {
-    let mut sessions = read_sessions();
+pub fn save_session(session: SavedSession) -> Result<Vec<SessionSummary>> {
+    let _guard = io_lock().lock();
+    save_session_in(&tnexus_home(), session)?;
+    Ok(list_summaries_unlocked())
+}
+
+fn save_session_in(dir: &Path, mut session: SavedSession) -> Result<()> {
+    let mut sessions: Vec<SavedSession> =
+        read_json_in(dir, "web-sessions.json").unwrap_or_default();
     if let Some(existing) = sessions.iter().find(|item| item.id == session.id) {
+        // Auto-save payloads do not carry user-pinned state or custom titles;
+        // preserve them so sending a new message never silently unpins/renames.
+        session.pinned = existing.pinned;
+        if !existing.title.trim().is_empty() && existing.title != "Untitled chat" {
+            session.title = existing.title.clone();
+        }
         if existing.messages == session.messages && existing.title == session.title {
             session.updated_at = existing.updated_at;
         }
@@ -67,11 +97,33 @@ pub fn save_session(mut session: SavedSession) -> Result<Vec<SessionSummary>> {
     sessions.retain(|item| item.id != session.id);
     sessions.insert(0, session);
     sessions.truncate(MAX_SESSIONS);
+    write_json_in(dir, "web-sessions.json", &sessions)
+}
+
+pub fn rename_session(id: &str, title: String) -> Result<Option<Vec<SessionSummary>>> {
+    let _guard = io_lock().lock();
+    let mut sessions = read_sessions();
+    let Some(item) = sessions.iter_mut().find(|s| s.id == id) else {
+        return Ok(None);
+    };
+    item.title = title;
     write_json("web-sessions.json", &sessions)?;
-    Ok(list_summaries())
+    Ok(Some(list_summaries_unlocked()))
+}
+
+pub fn toggle_pin_session(id: &str) -> Result<Option<Vec<SessionSummary>>> {
+    let _guard = io_lock().lock();
+    let mut sessions = read_sessions();
+    let Some(item) = sessions.iter_mut().find(|s| s.id == id) else {
+        return Ok(None);
+    };
+    item.pinned = !item.pinned;
+    write_json("web-sessions.json", &sessions)?;
+    Ok(Some(list_summaries_unlocked()))
 }
 
 pub fn load_session(id: &str, active_ids: &HashSet<String>) -> Option<SavedSession> {
+    let _guard = io_lock().lock();
     read_sessions()
         .into_iter()
         .find(|item| item.id == id)
@@ -82,13 +134,15 @@ pub fn load_session(id: &str, active_ids: &HashSet<String>) -> Option<SavedSessi
 }
 
 pub fn delete_session(id: &str) -> Result<Vec<SessionSummary>> {
+    let _guard = io_lock().lock();
     let mut sessions = read_sessions();
     sessions.retain(|item| item.id != id);
     write_json("web-sessions.json", &sessions)?;
-    Ok(list_summaries())
+    Ok(list_summaries_unlocked())
 }
 
 pub fn save_tabs(tabs: Value, active_id: Option<String>) -> Result<()> {
+    let _guard = io_lock().lock();
     write_json(
         "web-tabs.json",
         &serde_json::json!({ "tabs": tabs, "activeId": active_id }),
@@ -96,6 +150,7 @@ pub fn save_tabs(tabs: Value, active_id: Option<String>) -> Result<()> {
 }
 
 pub fn load_tabs(active_ids: &HashSet<String>) -> Value {
+    let _guard = io_lock().lock();
     let mut data = read_json("web-tabs.json")
         .unwrap_or_else(|| serde_json::json!({ "tabs": [], "activeId": null }));
     let sessions = read_sessions();
@@ -185,7 +240,11 @@ fn write_json<T: Serialize>(name: &str, value: &T) -> Result<()> {
 
 fn write_json_in<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<()> {
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{name}.tmp"));
+    let tmp = dir.join(format!(
+        ".{name}.{}.{}.tmp",
+        std::process::id(),
+        next_tmp_seq()
+    ));
     fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(value)?))
         .with_context(|| format!("write {name}"))?;
     fs::rename(&tmp, dir.join(name)).with_context(|| format!("replace {name}"))
@@ -228,5 +287,42 @@ mod tests {
         let sessions: Value = read_json_in(dir.path(), "web-sessions.json").expect("sessions");
         assert_eq!(sessions[0]["messages"][0]["streaming"], Value::Bool(false));
         assert!(sessions[0]["messages"][0]["error"].is_string());
+    }
+
+    #[test]
+    fn save_session_preserves_pinned_and_custom_title() {
+        let dir = tempdir().expect("tempdir");
+        write_json_in(
+            dir.path(),
+            "web-sessions.json",
+            &vec![SavedSession {
+                id: "s1".into(),
+                title: "My Custom Title".into(),
+                mode: "agent".into(),
+                updated_at: 1,
+                messages: json!([]),
+                pinned: true,
+                target: None,
+            }],
+        )
+        .expect("seed");
+
+        save_session_in(
+            dir.path(),
+            SavedSession {
+                id: "s1".into(),
+                title: "auto-derived".into(),
+                mode: "agent".into(),
+                updated_at: 2,
+                messages: json!([{ "id": "m1", "role": "user", "content": "hi" }]),
+                pinned: false,
+                target: None,
+            },
+        )
+        .expect("save");
+
+        let saved: Vec<SavedSession> = read_json_in(dir.path(), "web-sessions.json").expect("read");
+        assert!(saved[0].pinned);
+        assert_eq!(saved[0].title, "My Custom Title");
     }
 }

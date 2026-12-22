@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use crate::mcp::client::McpToolInfo;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_MCP_OUTPUT_CHARS: usize = 16_000;
 
 /// Streamable HTTP / SSE remote MCP client supporting custom headers / OAuth tokens,
 /// `tools/list`, `tools/call`, `resources/list`, `resources/read`, and `prompts/list`.
@@ -91,7 +92,15 @@ impl HttpMcpClient {
                 cancel,
             )
             .await?;
-        Ok(extract_text_content(&result))
+        let text = extract_text_content(&result);
+        if result
+            .get("isError")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            bail!("MCP tool `{name}` returned error: {text}");
+        }
+        Ok(text)
     }
 
     pub async fn read_resource(&mut self, uri: &str, cancel: &CancellationToken) -> Result<String> {
@@ -165,7 +174,10 @@ impl HttpMcpClient {
         if !resp.status().is_success() {
             bail!("HTTP MCP returned {}", resp.status());
         }
-        let body = resp.text().await.context("Failed to read HTTP MCP body")?;
+        let body = tokio::select! {
+            _ = cancel.cancelled() => bail!("Cancelled"),
+            text = resp.text() => text.context("Failed to read HTTP MCP body")?,
+        };
         parse_mcp_http_body(&body)
     }
 }
@@ -193,16 +205,28 @@ fn unwrap_rpc_result(val: Value) -> Result<Value> {
 }
 
 fn extract_text_content(result: &Value) -> String {
-    if let Some(arr) = result.get("content").and_then(Value::as_array) {
+    let mut combined = if let Some(arr) = result.get("content").and_then(Value::as_array) {
         let parts: Vec<String> = arr
             .iter()
             .filter_map(|item| item.get("text").and_then(Value::as_str).map(String::from))
             .collect();
         if !parts.is_empty() {
-            return parts.join("\n");
+            parts.join("\n")
+        } else {
+            result.to_string()
         }
+    } else {
+        result.to_string()
+    };
+    if combined.len() > MAX_MCP_OUTPUT_CHARS {
+        let mut end = MAX_MCP_OUTPUT_CHARS;
+        while !combined.is_char_boundary(end) {
+            end -= 1;
+        }
+        combined.truncate(end);
+        combined.push_str("\n... [output truncated]");
     }
-    result.to_string()
+    combined
 }
 
 #[cfg(test)]

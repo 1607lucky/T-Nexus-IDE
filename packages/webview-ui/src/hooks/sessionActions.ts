@@ -2,9 +2,12 @@ import React from 'react';
 import { createAttachmentId, createMessageId, createRequestId, createSessionId } from '../ids';
 import { postToHost } from '../services/host';
 import { finalizeInterruptedMessage } from './finalizeMessage';
-import { ChatMessage, ContextAttachment, SessionMode, ToolTrace } from '../types';
+import { serializeHistory } from './serializeHistory';
+import { ChatMessage, ContextAttachment, SessionMode } from '../types';
 import { extractTypedMentions, mentionKind } from '../mentions';
 import { formatSessionMarkdown, markApprovalDecision } from './sessionFormatters';
+
+export { serializeHistory };
 
 export interface ActionDeps {
   indexing: boolean;
@@ -26,6 +29,7 @@ export interface ActionDeps {
   setBusy: React.Dispatch<React.SetStateAction<boolean>>;
   setAttachments: React.Dispatch<React.SetStateAction<ContextAttachment[]>>;
   setSessionId: React.Dispatch<React.SetStateAction<string>>;
+  setMode: React.Dispatch<React.SetStateAction<SessionMode>>;
   setHistoryOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
@@ -125,13 +129,15 @@ export function createSessionActions(d: ActionDeps) {
       );
     },
     buildPlan: (markdown: string) => {
+      d.setMode('agent');
       postToHost('ui/setMode', { mode: 'agent' });
-      sendUserPrompt(d, `Build this approved plan:\n\n${markdown}`);
+      sendUserPrompt({ ...d, mode: 'agent' }, `Build this approved plan:\n\n${markdown}`);
     },
     editMessage: (messageId: string, nextContent: string) =>
       editAndResendMessage(d, messageId, nextContent),
     recallMessage: (messageId: string) => recallUserMessage(d, messageId),
     retryMessage: (messageId: string) => retryAssistantMessage(d, messageId),
+    continueMessage: (messageId: string) => continueAssistantMessage(d, messageId),
     forkMessage: (messageId: string) => forkFromMessage(d, messageId),
     exportMarkdown: async (): Promise<boolean> => {
       const md = formatSessionMarkdown(d.messages);
@@ -225,19 +231,28 @@ function editAndResendMessage(d: ActionDeps, messageId: string, nextContent: str
 }
 
 function retryAssistantMessage(d: ActionDeps, messageId: string): void {
-  if (d.busy) {
-    return;
-  }
+  if (d.busy) return;
   const idx = d.messages.findIndex((m) => m.id === messageId && m.role === 'assistant');
-  if (idx <= 0) {
-    return;
-  }
+  if (idx <= 0) return;
   const prefix = d.messages.slice(0, idx);
   const lastUser = [...prefix].reverse().find((m) => m.role === 'user');
-  if (!lastUser) {
-    return;
-  }
+  if (!lastUser) return;
   runHistoryTurn(d, prefix, lastUser.attachments ?? []);
+}
+
+function continueAssistantMessage(d: ActionDeps, messageId: string): void {
+  if (d.busy) return;
+  const idx = d.messages.findIndex((m) => m.id === messageId && m.role === 'assistant');
+  if (idx < 0) return;
+  const prefix = d.messages
+    .slice(0, idx + 1)
+    .map((m, i) => (i === idx ? { ...m, error: undefined } : m));
+  const followUp: ChatMessage = {
+    id: createMessageId(),
+    role: 'user',
+    content: '请基于上面已完成的结果继续完成剩余任务。',
+  };
+  runHistoryTurn(d, [...prefix, followUp], []);
 }
 
 function forkFromMessage(d: ActionDeps, messageId: string): void {
@@ -328,45 +343,6 @@ function dispatchPrompt(
   });
 }
 
-export function serializeHistory(history: ChatMessage[]): Array<Record<string, unknown>> {
-  const out: Array<Record<string, unknown>> = [];
-  for (const m of history) {
-    if (m.role === 'assistant' && !m.content.trim() && m.error) {
-      continue;
-    }
-    if (m.role === 'assistant' && m.tools && m.tools.length > 0) {
-      const completed = m.tools.filter((t) => t.output !== undefined && t.success !== undefined);
-      const traces =
-        completed.length > 0 ? completed : m.tools.filter((t) => t.output !== undefined);
-      if (traces.length === 0) {
-        out.push({ role: 'assistant', content: m.content });
-        continue;
-      }
-      out.push({
-        role: 'assistant',
-        content: m.content,
-        ...(m.reasoning ? { reasoning_content: m.reasoning } : {}),
-        tool_calls: traces.map((t, idx) => toolCallFromTrace(t, idx)),
-      });
-      for (const [idx, tool] of traces.entries()) {
-        out.push({
-          role: 'tool',
-          content: tool.output ?? '',
-          tool_call_id: tool.toolCallId || `call-${idx}`,
-        });
-      }
-      continue;
-    }
-    out.push({
-      role: m.role,
-      content: m.content,
-      ...(m.role === 'assistant' && m.reasoning ? { reasoning_content: m.reasoning } : {}),
-      ...(m.images ? { images: m.images } : {}),
-    });
-  }
-  return out;
-}
-
 function recallUserMessage(d: ActionDeps, messageId: string): void {
   const idx = d.messages.findIndex((m) => m.id === messageId && m.role === 'user');
   if (idx < 0) return;
@@ -376,23 +352,19 @@ function recallUserMessage(d: ActionDeps, messageId: string): void {
     d.setBusy(false);
   }
   const target = d.messages[idx];
-  const imgs = (target.images ?? []).map((dataUrl, i) => ({
-    id: createAttachmentId(),
-    kind: 'image' as const,
-    filePath: `image-${i + 1}.png`,
-    dataUrl,
-  }));
+  const baseAttachments = target.attachments ?? [];
+  const existingDataUrls = new Set(baseAttachments.map((a) => a.dataUrl).filter(Boolean));
+  const imgs = (target.images ?? [])
+    .filter((dataUrl) => !existingDataUrls.has(dataUrl))
+    .map((dataUrl, i) => ({
+      id: createAttachmentId(),
+      kind: 'image' as const,
+      filePath: `image-${i + 1}.png`,
+      dataUrl,
+    }));
   d.setMessages(d.messages.slice(0, idx));
-  d.setAttachments([...(target.attachments ?? []), ...imgs]);
+  d.setAttachments([...baseAttachments, ...imgs]);
   window.dispatchEvent(
     new CustomEvent('tnexus-recall-draft', { detail: { text: target.content } })
   );
-}
-
-function toolCallFromTrace(tool: ToolTrace, idx: number): Record<string, unknown> {
-  return {
-    id: tool.toolCallId || `call-${idx}`,
-    type: 'function',
-    function: { name: tool.toolName, arguments: tool.arguments || '{}' },
-  };
 }

@@ -13,6 +13,8 @@ mod host_sessions;
 mod http;
 mod http_extra;
 mod http_git;
+pub mod log_buffer;
+mod model_meta;
 mod paths;
 mod reconcile;
 mod session_sanitize;
@@ -27,6 +29,7 @@ mod update_http;
 mod update_net;
 mod update_semver;
 mod workspace;
+mod ws;
 
 pub use http::serve;
 pub use workspace::{create_workspace, open_workspace, WorkspaceState};

@@ -3,7 +3,7 @@ use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, ToolCall};
 
 use crate::loop_guard::ToolLoopGuard;
 use crate::tool_loop::{is_read_only_tool, ToolContext};
-use crate::tool_support::parse_tool_args;
+use crate::tool_support::{parse_tool_args, truncate_streamed_output};
 use crate::tools::execute_tool;
 
 const PARALLEL_TOOLS: &[&str] = &[
@@ -82,11 +82,14 @@ where
             (tc, result)
         }));
     }
-    for handle in handles {
+    let mut iter = handles.into_iter();
+    while let Some(handle) = iter.next() {
         let Ok((tc, exec_result)) = handle.await else {
+            abort_all(iter);
             return false;
         };
         if ctx.cancel.is_cancelled() {
+            abort_all(iter);
             return false;
         }
         let (success, output) = finalize_parallel_output(loop_guard, &tc, exec_result);
@@ -94,7 +97,7 @@ where
             tool_call_id: tc.id.clone(),
             tool_name: tc.function.name,
             success,
-            output: output.clone(),
+            output: truncate_streamed_output(&output),
         });
         history.push(ChatMessage {
             role: ChatRole::Tool,
@@ -106,6 +109,12 @@ where
         });
     }
     true
+}
+
+fn abort_all<T>(handles: impl IntoIterator<Item = tokio::task::JoinHandle<T>>) {
+    for h in handles {
+        h.abort();
+    }
 }
 
 fn finalize_parallel_output(

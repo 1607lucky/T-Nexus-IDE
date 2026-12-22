@@ -35,16 +35,18 @@ export const EMPTY_SETTINGS: WebSettings = {
 type SaveState = 'idle' | 'saving' | 'saved';
 
 function useAutoSave(args: {
-  enabled: boolean;
+  dirtyRef: React.MutableRefObject<boolean>;
   form: WebSettings;
   modelsText: string;
   onSaved?: (s: WebSettings) => void;
+  setForm: React.Dispatch<React.SetStateAction<WebSettings>>;
   setSaveState: (s: SaveState) => void;
   setError: (msg: string) => void;
   timerRef: React.MutableRefObject<number | null>;
 }): void {
-  const { enabled, form, modelsText, onSaved, setSaveState, setError, timerRef } = args;
+  const { dirtyRef, form, modelsText, onSaved, setForm, setSaveState, setError, timerRef } = args;
   const persist = useCallback(async () => {
+    dirtyRef.current = false;
     setSaveState('saving');
     setError('');
     try {
@@ -53,74 +55,105 @@ function useAutoSave(args: {
         .map((s) => s.trim())
         .filter(Boolean);
       const saved = await saveSettings({ ...form, models });
+      setForm((prev) => ({
+        ...prev,
+        resolved_context_window: saved.resolved_context_window,
+        resolved_context_source: saved.resolved_context_source,
+      }));
       onSaved?.(saved);
       setSaveState('saved');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
       setSaveState('idle');
     }
-  }, [form, modelsText, onSaved, setSaveState, setError]);
+  }, [dirtyRef, form, modelsText, onSaved, setForm, setSaveState, setError]);
+
+  const persistRef = useRef(persist);
+  persistRef.current = persist;
 
   useEffect(() => {
-    if (!enabled) {
+    if (!dirtyRef.current) {
       return;
     }
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }
     setSaveState('saving');
-    timerRef.current = window.setTimeout(() => void persist(), 550);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      void persist();
+    }, 550);
     return () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
     };
-  }, [enabled, persist, setSaveState, timerRef]);
+  }, [dirtyRef, persist, setSaveState, timerRef]);
+
+  useEffect(
+    () => () => {
+      if (dirtyRef.current) {
+        void persistRef.current();
+      }
+    },
+    [dirtyRef]
+  );
 }
 
 export function useSettingsData(onSaved?: (s: WebSettings) => void) {
   const [form, setForm] = useState<WebSettings>(EMPTY_SETTINGS);
-  const [modelsText, setModelsText] = useState('');
+  const [modelsText, setModelsTextState] = useState('');
   const [rules, setRules] = useState<RuleItem[]>([]);
   const [servers, setServers] = useState<McpServerItem[]>([]);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [error, setError] = useState('');
-  const loadedRef = useRef(false);
+  const dirtyRef = useRef(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     void Promise.all([getSettings(), getRules(), getMcpServers()])
       .then(([data, ruleRes, mcpRes]) => {
+        dirtyRef.current = false;
         setForm(data);
-        setModelsText(data.models.join(', '));
+        setModelsTextState(data.models.join(', '));
         setRules(ruleRes.rules);
         setServers(mcpRes.servers);
-        loadedRef.current = true;
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
 
   useAutoSave({
-    enabled: loadedRef.current,
+    dirtyRef,
     form,
     modelsText,
     onSaved,
+    setForm,
     setSaveState,
     setError,
     timerRef,
   });
 
-  const patch = useCallback(
-    (next: Partial<WebSettings>) => setForm((prev) => ({ ...prev, ...next })),
-    []
-  );
+  const patch = useCallback((next: Partial<WebSettings>) => {
+    dirtyRef.current = true;
+    setForm((prev) => ({ ...prev, ...next }));
+  }, []);
+
+  const setModelsText = useCallback((next: string) => {
+    dirtyRef.current = true;
+    setModelsTextState(next);
+  }, []);
 
   const toggleRuleState = (name: string, enabled: boolean) => {
-    void toggleRule(name, enabled).then((r) => setRules(r.rules));
+    void toggleRule(name, enabled)
+      .then((r) => setRules(r.rules))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
   const toggleMcpState = (name: string, enabled: boolean) => {
-    void toggleMcpServer(name, enabled).then((r) => setServers(r.servers));
+    void toggleMcpServer(name, enabled)
+      .then((r) => setServers(r.servers))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
   return {

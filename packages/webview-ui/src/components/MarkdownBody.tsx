@@ -105,7 +105,7 @@ const MarkdownAnchor: React.FC<{ href?: string; children?: React.ReactNode }> = 
       </button>
     );
   }
-  if (!href || /^javascript:/i.test(href)) {
+  if (!href || href.startsWith('#') || /^javascript:/i.test(href)) {
     return <span>{children}</span>;
   }
   return (
@@ -113,8 +113,8 @@ const MarkdownAnchor: React.FC<{ href?: string; children?: React.ReactNode }> = 
       type="button"
       className="tnexus-md-link"
       onClick={() => {
-        if (/^https?:\/\//.test(href)) {
-          postToHost('editor/openExternal', { filePath: href });
+        if (/^(https?:\/\/|mailto:)/i.test(href)) {
+          postToHost('editor/openExternal', { url: href, filePath: href });
           return;
         }
         postToHost('editor/openFile', { filePath: href });

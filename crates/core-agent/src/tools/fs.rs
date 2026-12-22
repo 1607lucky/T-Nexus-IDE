@@ -46,6 +46,7 @@ fn number_lines(rel: &str, content: &str, args: &Value) -> String {
         .and_then(|v| v.as_u64())
         .map(|e| e as usize)
         .unwrap_or(lines.len())
+        .max(start)
         .min(lines.len());
 
     if start > lines.len() {
@@ -199,6 +200,7 @@ where
         &format!("Edit {rel}"),
         &[inner],
     )?;
+    fs::write(&target, &applied.content)?;
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
@@ -208,7 +210,6 @@ where
         deletions: Some(applied.deletions),
     });
 
-    fs::write(&target, &applied.content)?;
     Ok(format!(
         "Edited {rel} (strategy: {}, checkpoint: {})\n{}",
         applied.match_strategy, cp.id, applied.diff_summary
@@ -257,6 +258,7 @@ where
         &format!("Multi-edit {rel}"),
         &[inner],
     )?;
+    fs::write(&target, &applied.content)?;
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
@@ -265,7 +267,6 @@ where
         insertions: Some(applied.insertions),
         deletions: Some(applied.deletions),
     });
-    fs::write(&target, &applied.content)?;
     Ok(format!(
         "Applied {} edits to {rel} (strategy: {}, checkpoint: {})\n{}",
         blocks.len(),
@@ -307,6 +308,10 @@ where
         &[inner],
     )?;
     let (insertions, deletions) = tnexus_edit::line_change_counts(&original, content);
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&target, content)?;
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
@@ -315,14 +320,31 @@ where
         insertions: Some(insertions),
         deletions: Some(deletions),
     });
-
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&target, content)?;
     Ok(format!(
         "Wrote {rel} ({} bytes, checkpoint: {})",
         content.len(),
         cp.id
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn number_lines_clamps_inverted_or_zero_end_line() {
+        let out = number_lines(
+            "a.txt",
+            "l1\nl2\nl3\n",
+            &json!({ "start_line": 2, "end_line": 1 }),
+        );
+        assert_eq!(out, "2: l2");
+        let out_zero = number_lines(
+            "a.txt",
+            "l1\nl2\n",
+            &json!({ "start_line": 2, "end_line": 0 }),
+        );
+        assert_eq!(out_zero, "2: l2");
+    }
 }

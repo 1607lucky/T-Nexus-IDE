@@ -60,14 +60,24 @@ pub fn save_mcp_server(body: SaveMcpBody) -> Result<Vec<McpServerItem>> {
         .and_then(|o| o.get_mut("mcpServers"))
         .and_then(Value::as_object_mut)
         .context("mcp.json 格式无效")?;
-    let entry = if !body.url.trim().is_empty() {
-        json!({ "url": body.url.trim(), "disabled": false })
+    let mut obj = map
+        .get(name)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if !body.url.trim().is_empty() {
+        obj.insert("url".into(), json!(body.url.trim()));
+        obj.remove("command");
+        obj.remove("args");
     } else if !body.command.trim().is_empty() {
-        json!({ "command": body.command.trim(), "args": body.args, "disabled": false })
+        obj.insert("command".into(), json!(body.command.trim()));
+        obj.insert("args".into(), json!(body.args));
+        obj.remove("url");
     } else {
         bail!("请填写启动命令（command）或 HTTP 地址（url）");
-    };
-    map.insert(name.to_string(), entry);
+    }
+    obj.entry("disabled").or_insert(Value::Bool(false));
+    map.insert(name.to_string(), Value::Object(obj));
     write_mcp_json(&home, &parsed)?;
     Ok(list_mcp_servers())
 }
@@ -96,7 +106,7 @@ fn normalize_rule_name(raw: &str) -> Result<String> {
 
 fn validate_rule_name(name: &str) -> Result<()> {
     if name.is_empty()
-        || name == ".md"
+        || matches!(name, ".md" | ".mdc" | ".txt")
         || name.contains('/')
         || name.contains('\\')
         || name.contains("..")
@@ -116,9 +126,9 @@ fn read_mcp_json(home: &Path) -> Value {
 
 fn write_mcp_json(home: &Path, value: &Value) -> Result<()> {
     fs::create_dir_all(home)?;
-    fs::write(
-        home.join("mcp.json"),
-        format!("{}\n", serde_json::to_string_pretty(value)?),
-    )
-    .context("写入 mcp.json 失败")
+    let dest = home.join("mcp.json");
+    let tmp = home.join(format!(".mcp.{}.tmp", std::process::id()));
+    fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(value)?))
+        .context("写入 mcp.json 临时文件失败")?;
+    fs::rename(&tmp, &dest).context("替换 mcp.json 失败")
 }

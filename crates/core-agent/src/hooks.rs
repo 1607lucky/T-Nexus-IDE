@@ -3,7 +3,6 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::Deserialize;
-use serde_json::json;
 use tracing::warn;
 
 use tnexus_pty::run_workspace_command_cancellable;
@@ -92,5 +91,22 @@ fn load_hooks(workspace_root: &Path) -> Option<HooksMap> {
 
 fn shell_escape(raw: &str) -> String {
     let clipped: String = raw.chars().take(400).collect();
-    json!(clipped).to_string()
+    if cfg!(target_os = "windows") {
+        format!("\"{}\"", clipped.replace('"', "\"\""))
+    } else {
+        format!("'{}'", clipped.replace('\'', "'\\''"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_escape_neutralizes_command_substitution() {
+        let escaped = shell_escape("$(rm -rf /) `whoami` 'quoted'");
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(escaped, "'$(rm -rf /) `whoami` '\\''quoted'\\'''");
+        assert!(!escaped.is_empty());
+    }
 }

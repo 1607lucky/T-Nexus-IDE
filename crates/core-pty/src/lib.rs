@@ -15,6 +15,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 const MAX_OUTPUT_CHARS: usize = 16_000;
+const MAX_CAPTURE_BYTES: usize = MAX_OUTPUT_CHARS * 4;
+const PIPE_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommandResult {
@@ -193,6 +195,8 @@ fn build_shell_command(workspace_root: &Path, command: &str, with_stdin: bool) -
         c
     };
 
+    #[cfg(unix)]
+    cmd.process_group(0);
     cmd.current_dir(workspace_root)
         .stdin(if with_stdin {
             Stdio::piped()
@@ -219,7 +223,10 @@ where
             match reader.read(&mut chunk).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    all.extend_from_slice(&chunk[..n]);
+                    if all.len() < MAX_CAPTURE_BYTES {
+                        let room = MAX_CAPTURE_BYTES - all.len();
+                        all.extend_from_slice(&chunk[..n.min(room)]);
+                    }
                     let text = ansi::strip_ansi_codes(&String::from_utf8_lossy(&chunk[..n]));
                     if !text.is_empty() {
                         let _ = tx.send(text);
@@ -232,9 +239,16 @@ where
 }
 
 async fn collect_pipe(task: Option<JoinHandle<Vec<u8>>>) -> Vec<u8> {
-    match task {
-        Some(handle) => handle.await.unwrap_or_default(),
-        None => Vec::new(),
+    let Some(mut handle) = task else {
+        return Vec::new();
+    };
+    match tokio::time::timeout(PIPE_DRAIN_TIMEOUT, &mut handle).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => Vec::new(),
+        Err(_) => {
+            handle.abort();
+            Vec::new()
+        }
     }
 }
 
@@ -243,6 +257,22 @@ async fn terminate_child(
     stdout_task: Option<JoinHandle<Vec<u8>>>,
     stderr_task: Option<JoinHandle<Vec<u8>>>,
 ) {
+    if let Some(pid) = child.id() {
+        #[cfg(unix)]
+        {
+            let pgid = format!("-{pid}");
+            let _ = Command::new("kill").args(["-TERM", &pgid]).status().await;
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let _ = Command::new("kill").args(["-KILL", &pgid]).status().await;
+        }
+        #[cfg(windows)]
+        {
+            let _ = Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .status()
+                .await;
+        }
+    }
     let _ = child.kill().await;
     let _ = child.wait().await;
     if let Some(handle) = stdout_task {

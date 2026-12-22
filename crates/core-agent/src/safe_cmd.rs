@@ -53,7 +53,6 @@ const SAFE_SIMPLE_BINS: &[&str] = &[
     "date",
     "uptime",
     "ps",
-    "env",
     "printenv",
     "cd",
 ];
@@ -109,7 +108,7 @@ fn split_shell_segments(input: &str) -> Vec<String> {
         } else if ch == '"' && !in_single {
             in_double = !in_double;
             cur.push(ch);
-        } else if !in_single && !in_double && matches!(ch, ';' | '|' | '&') {
+        } else if !in_single && !in_double && matches!(ch, ';' | '|' | '&' | '\n' | '\r') {
             if !cur.trim().is_empty() {
                 out.push(cur.trim().to_string());
             }
@@ -149,6 +148,7 @@ fn is_safe_segment(segment: &str) -> bool {
         "find" => is_safe_find(args),
         "sed" => is_safe_sed(args),
         "git" => is_safe_git(args),
+        "env" => args.is_empty(),
         "command" => args.first().copied() == Some("-v"),
         _ => SAFE_SIMPLE_BINS.contains(&bin),
     }
@@ -162,21 +162,36 @@ fn is_safe_find(args: &[&str]) -> bool {
     !args.iter().any(|a| {
         matches!(
             *a,
-            "-delete" | "-exec" | "-execdir" | "-ok" | "-okdir" | "-fprint" | "-fls"
+            "-delete"
+                | "-exec"
+                | "-execdir"
+                | "-ok"
+                | "-okdir"
+                | "-fprint"
+                | "-fprint0"
+                | "-fprintf"
+                | "-fls"
         )
     })
 }
 
 fn is_safe_sed(args: &[&str]) -> bool {
-    !args
-        .iter()
-        .any(|a| *a == "-i" || a.starts_with("-i.") || *a == "--in-place")
+    !args.iter().any(|a| {
+        *a == "-i"
+            || a.starts_with("-i")
+            || *a == "--in-place"
+            || a.starts_with("--in-place=")
+            || (a.starts_with('-') && !a.starts_with("--") && a[1..].contains('i'))
+    })
 }
 
 fn is_safe_git(args: &[&str]) -> bool {
     let mut i = 0;
     while i < args.len() {
-        if matches!(args[i], "-C" | "-c" | "--git-dir" | "--work-tree") {
+        if args[i] == "-c" || args[i].starts_with("--config-env") {
+            return false;
+        }
+        if matches!(args[i], "-C" | "--git-dir" | "--work-tree") {
             i += 2;
             continue;
         }
@@ -191,10 +206,8 @@ fn is_safe_git(args: &[&str]) -> bool {
     };
     let rest = &args[i + 1..];
     match sub {
-        "branch" => !rest
-            .iter()
-            .any(|a| matches!(*a, "-d" | "-D" | "-m" | "-M" | "--delete" | "--move")),
-        "tag" => !rest.iter().any(|a| matches!(*a, "-d" | "--delete")),
+        "branch" => is_safe_git_branch(rest),
+        "tag" => is_safe_git_tag(rest),
         "stash" => matches!(rest.first().copied(), Some("list" | "show")),
         "remote" => rest.is_empty() || matches!(rest.first().copied(), Some("-v" | "show")),
         "config" => rest
@@ -202,6 +215,43 @@ fn is_safe_git(args: &[&str]) -> bool {
             .any(|a| matches!(*a, "--get" | "--get-all" | "--list" | "-l")),
         _ => SAFE_GIT_SUBCOMMANDS.contains(&sub),
     }
+}
+
+fn is_safe_git_branch(rest: &[&str]) -> bool {
+    let mutating = rest.iter().any(|a| {
+        matches!(
+            *a,
+            "-d" | "-D"
+                | "-m"
+                | "-M"
+                | "-c"
+                | "-C"
+                | "-f"
+                | "--delete"
+                | "--move"
+                | "--copy"
+                | "--unset-upstream"
+        ) || a.starts_with("--set-upstream")
+    });
+    if mutating {
+        return false;
+    }
+    let has_list = rest.iter().any(|a| matches!(*a, "-l" | "--list"));
+    has_list || rest.iter().all(|a| a.starts_with('-'))
+}
+
+fn is_safe_git_tag(rest: &[&str]) -> bool {
+    let mutating = rest.iter().any(|a| {
+        matches!(
+            *a,
+            "-d" | "--delete" | "-a" | "-s" | "-u" | "-f" | "-m" | "-F" | "--annotate" | "--sign"
+        )
+    });
+    if mutating {
+        return false;
+    }
+    let has_list = rest.iter().any(|a| matches!(*a, "-l" | "--list"));
+    has_list || rest.iter().all(|a| a.starts_with('-'))
 }
 
 #[cfg(test)]
@@ -230,5 +280,17 @@ mod tests {
         assert!(!is_readonly_shell_command("git branch -D feature"));
         assert!(!is_readonly_shell_command("git commit -m 'msg'"));
         assert!(!is_readonly_shell_command("echo $(whoami)"));
+        assert!(!is_readonly_shell_command("ls -la\ngit push origin main"));
+        assert!(!is_readonly_shell_command("env rm foo.txt"));
+        assert!(is_readonly_shell_command("env"));
+        assert!(!is_readonly_shell_command("git -c core.pager=sh status"));
+        assert!(!is_readonly_shell_command("git branch new-feature"));
+        assert!(is_readonly_shell_command("git branch -a"));
+        assert!(!is_readonly_shell_command("git tag v1.0.0"));
+        assert!(is_readonly_shell_command("git tag -l 'v*'"));
+        assert!(!is_readonly_shell_command("sed -ni 's/a/b/g' file.txt"));
+        assert!(!is_readonly_shell_command(
+            "find . -fprintf out.txt '%p\\n'"
+        ));
     }
 }

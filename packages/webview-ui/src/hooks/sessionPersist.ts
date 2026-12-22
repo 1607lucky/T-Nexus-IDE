@@ -158,15 +158,24 @@ export function usePersistTabs(tabs: OpenChatTab[], activeId: string): void {
 }
 
 export function useAutoCompact(busy: boolean, messages: ChatMessage[], compact: () => void): void {
+  const compactRef = useRef(compact);
+  compactRef.current = compact;
+  const lastSigRef = useRef('');
+
   useEffect(() => {
     if (busy || messages.length < 6) {
       return;
     }
     const chars = messages.reduce((sum, m) => sum + m.content.length, 0);
     if (chars / 4 > 100_000) {
-      compact();
+      const sig = `${messages.length}:${chars}`;
+      if (lastSigRef.current === sig) {
+        return;
+      }
+      lastSigRef.current = sig;
+      compactRef.current();
     }
-  }, [busy, messages, compact]);
+  }, [busy, messages]);
 }
 
 const STREAM_STALL_LIMIT_MS = 120_000;
@@ -175,24 +184,41 @@ const STREAM_STALL_CHECK_MS = 5_000;
 const ACTIVE_RECONCILE_MS = 15_000;
 
 /**
- * While a request is streaming, periodically ask the host whether the daemon
- * still considers it active. If the daemon has moved on (finished, crashed, or
- * the terminal event was lost), finalize locally so the UI never hangs.
+ * While any request (active or background tab) is streaming, periodically ask
+ * the host whether the daemon still considers it active. If the daemon has
+ * moved on, finalize locally so neither active nor background tabs hang.
  */
 export function useActiveReconcile(
   busy: boolean,
   requestId: string | null,
+  tabs: OpenChatTab[],
   check: (requestId: string) => void
 ): void {
+  const checkRef = useRef(check);
+  checkRef.current = check;
+  const idsRef = useRef<string[]>([]);
+  const ids = new Set<string>();
+  if (busy && requestId) {
+    ids.add(requestId);
+  }
+  for (const tab of tabs) {
+    if (tab.busy && tab.activeRequestId) {
+      ids.add(tab.activeRequestId);
+    }
+  }
+  idsRef.current = Array.from(ids);
+  const hasAny = idsRef.current.length > 0;
   useEffect(() => {
-    if (!busy || !requestId) {
+    if (!hasAny) {
       return;
     }
-    // Do not check immediately: the daemon marks a request active slightly
-    // after the client starts it, so an instant check could false-positive.
-    const id = window.setInterval(() => check(requestId), ACTIVE_RECONCILE_MS);
+    const id = window.setInterval(() => {
+      for (const reqId of idsRef.current) {
+        checkRef.current(reqId);
+      }
+    }, ACTIVE_RECONCILE_MS);
     return () => window.clearInterval(id);
-  }, [busy, requestId, check]);
+  }, [hasAny]);
 }
 
 /**
@@ -206,21 +232,31 @@ export function useStreamWatchdog(
   messages: ChatMessage[],
   cancel: () => void
 ): void {
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+
   useEffect(() => {
     if (!busy) {
       return;
     }
     const id = window.setInterval(() => {
-      const streaming = messages.filter((m) => m.streaming);
+      const streaming = messagesRef.current.filter(
+        (m) =>
+          m.streaming &&
+          !(m.approvals || []).some((a) => !a.decision) &&
+          !(m.questions || []).some((q) => !q.answer)
+      );
       if (streaming.length === 0) {
         return;
       }
       const now = Date.now();
       const last = Math.max(...streaming.map((m) => m.lastActivityAt ?? m.startedAt ?? 0));
       if (last > 0 && now - last >= STREAM_STALL_LIMIT_MS) {
-        cancel();
+        cancelRef.current();
       }
     }, STREAM_STALL_CHECK_MS);
     return () => window.clearInterval(id);
-  }, [busy, messages, cancel]);
+  }, [busy]);
 }

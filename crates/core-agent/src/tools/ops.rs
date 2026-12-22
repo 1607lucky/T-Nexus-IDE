@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::Value;
 use tnexus_checkpoint::CheckpointManager;
 use tnexus_protocol::AgentEventKind;
@@ -22,6 +22,9 @@ where
         .and_then(Value::as_str)
         .context("Missing `path`")?;
     let (workspace_root, target, inner) = resolve_multi_root(roots, rel)?;
+    if target.is_dir() {
+        bail!("Refusing to delete directory `{rel}`: delete_file only supports files so checkpoints can roll back safely");
+    }
     let original = if target.is_file() {
         fs::read_to_string(&target).unwrap_or_default()
     } else {
@@ -34,6 +37,7 @@ where
         &format!("Delete {rel}"),
         &[inner],
     )?;
+    fs::remove_file(&target)?;
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
@@ -42,11 +46,6 @@ where
         insertions: Some(0),
         deletions: Some(deletions),
     });
-    if target.is_dir() {
-        fs::remove_dir_all(&target)?;
-    } else {
-        fs::remove_file(&target)?;
-    }
     Ok(format!("Deleted {rel} (checkpoint: {})", cp.id))
 }
 
@@ -68,13 +67,20 @@ where
         .and_then(Value::as_str)
         .context("Missing `to`")?;
     let (workspace_root, src, inner_from) = resolve_multi_root(roots, from)?;
-    let (_, dest, inner_to) = resolve_multi_root(roots, to)?;
+    let (dest_root, dest, inner_to) = resolve_multi_root(roots, to)?;
+    if workspace_root != dest_root {
+        bail!("Cannot rename across different workspace roots (`{from}` -> `{to}`)");
+    }
     let cp = CheckpointManager::create_snapshot(
         workspace_root,
         session_id,
         &format!("Rename {from} -> {to}"),
         &[inner_from, inner_to],
     )?;
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(&src, &dest)?;
     emit(AgentEventKind::CheckpointCreated {
         checkpoint_id: cp.id.clone(),
         summary: cp.summary,
@@ -83,9 +89,5 @@ where
         insertions: Some(0),
         deletions: Some(0),
     });
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::rename(&src, &dest)?;
     Ok(format!("Renamed {from} -> {to} (checkpoint: {})", cp.id))
 }

@@ -1,14 +1,25 @@
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
+const MAX_PDF_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_PDF_CHARS: usize = 12_000;
 
 pub(crate) fn read_pdf_text(rel: &str, target: &Path) -> Result<String> {
+    let meta = fs::metadata(target).with_context(|| format!("Failed to stat PDF {rel}"))?;
+    if meta.len() > MAX_PDF_BYTES {
+        bail!(
+            "PDF {rel} is too large ({} bytes, limit {} bytes)",
+            meta.len(),
+            MAX_PDF_BYTES
+        );
+    }
     let bytes = fs::read(target).with_context(|| format!("Failed to read PDF {rel}"))?;
-    let text = pdf_extract::extract_text_from_mem(&bytes)
-        .map_err(|err| anyhow::anyhow!("Failed to extract text from PDF {rel}: {err}"))?;
+    let extracted = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(&bytes))
+        .map_err(|_| anyhow::anyhow!("PDF parser panicked while reading {rel}"))?;
+    let text =
+        extracted.map_err(|err| anyhow::anyhow!("Failed to extract text from PDF {rel}: {err}"))?;
     if text.trim().is_empty() {
         return Ok(format!(
             "PDF {rel}: no extractable text ({} bytes).",
@@ -87,5 +98,14 @@ mod tests {
         let clipped = clip_pdf_text(&text, 12_000);
         assert!(clipped.ends_with("[pdf truncated]"));
         assert!(clipped.is_char_boundary(clipped.len()));
+    }
+
+    #[test]
+    fn rejects_malformed_pdf_without_panicking() {
+        let path = std::env::temp_dir().join(format!("tnexus-pdf-bad-{}.pdf", std::process::id()));
+        fs::write(&path, b"%PDF-1.4\ncorrupt garbage").expect("write bad pdf");
+        let res = read_pdf_text("bad.pdf", &path);
+        let _ = fs::remove_file(&path);
+        assert!(res.is_err());
     }
 }

@@ -67,6 +67,9 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
   const switchKind = (nextKind: TargetKind) => {
     s.setKind(nextKind);
     s.setUnbound(false);
+    if (nextKind !== 'project') {
+      s.setUseWorktree(false);
+    }
     s.setError('');
     const nextList = s.targets.filter((t) => t.kind === nextKind);
     s.setSelectedPath(nextList[0]?.path ?? '');
@@ -166,7 +169,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
         return;
       }
       let target = selected as WorkspaceTarget;
-      if (s.useWorktree) {
+      if (s.useWorktree && s.kind === 'project') {
         const wt = await createWorktree(target.path, s.title.trim() || target.name);
         target = wt.target;
         onNotify?.(`已创建独立 Git Worktree「${target.name}」`, 'success');
@@ -231,6 +234,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
             className={s.unbound ? 'active' : ''}
             onClick={() => {
               s.setUnbound(true);
+              s.setUseWorktree(false);
               s.setError('');
             }}
           >
@@ -296,7 +300,7 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
           )}
           {!isBind && <p className="tn-option-hint">{modeHint(s.mode)}</p>}
 
-          {!s.unbound && (
+          {!s.unbound && s.kind === 'project' && (
             <label className="tn-toggle-row">
               <span className="tn-toggle-meta">
                 <strong>在独立 Git Worktree 中运行</strong>

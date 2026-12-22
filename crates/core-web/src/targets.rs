@@ -82,12 +82,49 @@ pub fn remove_target(path: &str) -> Result<Vec<WorkspaceTarget>> {
     items.retain(|item| item.path != path);
     write_targets(&store_dir, &items)?;
     let wt_root = store_dir.join("worktrees");
-    if Path::new(path).starts_with(&wt_root) && Path::new(path).is_dir() {
-        let _ = std::process::Command::new("git")
-            .args(["-C", path, "worktree", "remove", "--force", path])
-            .output();
+    let wt_path = Path::new(path);
+    if wt_path.starts_with(&wt_root) && wt_path.is_dir() {
+        remove_worktree_dir(wt_path);
     }
     Ok(list_targets_in(&store_dir))
+}
+
+fn remove_worktree_dir(wt_path: &Path) {
+    let common = std::process::Command::new("git")
+        .args([
+            "-C",
+            &wt_path.to_string_lossy(),
+            "rev-parse",
+            "--git-common-dir",
+        ])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty());
+    if let Some(common_raw) = common {
+        let common_path = Path::new(&common_raw);
+        let common_abs = if common_path.is_absolute() {
+            common_path.to_path_buf()
+        } else {
+            wt_path.join(common_path)
+        };
+        if let Some(main_repo) = common_abs.parent() {
+            let _ = std::process::Command::new("git")
+                .args([
+                    "-C",
+                    &main_repo.to_string_lossy(),
+                    "worktree",
+                    "remove",
+                    "--force",
+                    &wt_path.to_string_lossy(),
+                ])
+                .output();
+        }
+    }
+    if wt_path.is_dir() {
+        let _ = fs::remove_dir_all(wt_path);
+    }
 }
 
 pub fn create_worktree_target(

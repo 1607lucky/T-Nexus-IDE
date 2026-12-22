@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { WebSettings } from './api';
 import {
   applyUpdate,
@@ -25,6 +25,17 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ form, onPatch, onNotify })
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState('');
+  const pollRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (pollRef.current !== null) {
+        window.clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+    },
+    []
+  );
 
   const refresh = useCallback(async () => {
     const next = await getUpdateStatus();
@@ -62,7 +73,10 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ form, onPatch, onNotify })
     setDownloading(true);
     setError('');
     // Poll /api/update/status for live progress while the download runs.
-    const poll = window.setInterval(() => {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+    }
+    pollRef.current = window.setInterval(() => {
       void getUpdateStatus()
         .then((s) => setProgress(s.downloadProgress ?? null))
         .catch(() => undefined);
@@ -75,7 +89,10 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ form, onPatch, onNotify })
     } catch (err: unknown) {
       setError(errText(err));
     } finally {
-      window.clearInterval(poll);
+      if (pollRef.current !== null) {
+        window.clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
       setProgress(null);
       setDownloading(false);
     }
@@ -93,6 +110,8 @@ export const UpdateTab: React.FC<UpdateTabProps> = ({ form, onPatch, onNotify })
       if (res.restarting) {
         setRestarting(true);
         void waitForRestart();
+      } else {
+        setApplying(false);
       }
     } catch (err: unknown) {
       setError(errText(err));

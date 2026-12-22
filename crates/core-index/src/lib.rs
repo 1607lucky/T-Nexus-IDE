@@ -9,7 +9,15 @@ pub use hybrid::rerank_with_embeddings;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
+
+const MAX_INDEX_FILE_BYTES: u64 = 512 * 1024;
+
+fn build_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
 
 use anyhow::{Context, Result};
 use ignore::WalkBuilder;
@@ -60,6 +68,7 @@ impl CodebaseIndex {
 
     /// Incrementally builds or updates the local Tantivy index for `workspace_root`.
     pub fn build_or_update(workspace_root: &Path) -> Result<IndexStats> {
+        let _guard = build_lock().lock();
         let started = Instant::now();
         let root = workspace_root
             .canonicalize()
@@ -200,6 +209,12 @@ fn scan_and_index(
         }
         let path = entry.path();
         if !is_indexable_path(path) {
+            continue;
+        }
+        if entry
+            .metadata()
+            .is_ok_and(|m| m.len() > MAX_INDEX_FILE_BYTES)
+        {
             continue;
         }
         let Ok(rel) = path.strip_prefix(root) else {

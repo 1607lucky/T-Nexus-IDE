@@ -73,12 +73,11 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
   );
 
   const scopedSessions = useMemo(() => {
-    if (!activePath) {
-      return unboundSessions;
-    }
-    const list = allSessions.filter(
-      (s) => s.targetPath === activePath && (!s.isEmptyDraft || s.id === p.activeSessionId)
-    );
+    const list = !activePath
+      ? unboundSessions
+      : allSessions.filter(
+          (s) => s.targetPath === activePath && (!s.isEmptyDraft || s.id === p.activeSessionId)
+        );
     return [...list].sort(
       (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.createdAt - a.createdAt
     );

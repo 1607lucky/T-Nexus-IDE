@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
@@ -6,13 +7,15 @@ use tokio_util::sync::CancellationToken;
 /// Tracks active cancellable requests by `request_id`.
 #[derive(Default)]
 pub struct CancellationRegistry {
-    tokens: Mutex<HashMap<String, CancellationToken>>,
+    tokens: Mutex<HashMap<String, (u64, CancellationToken)>>,
+    next_gen: AtomicU64,
 }
 
 /// RAII guard that unregisters `request_id` when the request finishes or unwinds.
 pub struct CancelGuard {
     registry: Arc<CancellationRegistry>,
     request_id: String,
+    generation: u64,
     token: CancellationToken,
 }
 
@@ -25,7 +28,12 @@ impl CancelGuard {
 impl Drop for CancelGuard {
     fn drop(&mut self) {
         if let Ok(mut map) = self.registry.tokens.lock() {
-            map.remove(&self.request_id);
+            let is_same = map
+                .get(&self.request_id)
+                .is_some_and(|(gen_id, _)| *gen_id == self.generation);
+            if is_same {
+                map.remove(&self.request_id);
+            }
         }
     }
 }
@@ -37,14 +45,16 @@ impl CancellationRegistry {
 
     pub fn register(self: &Arc<Self>, request_id: String) -> CancelGuard {
         let token = CancellationToken::new();
+        let generation = self.next_gen.fetch_add(1, Ordering::Relaxed) + 1;
         if let Ok(mut map) = self.tokens.lock() {
-            if let Some(prev) = map.insert(request_id.clone(), token.clone()) {
+            if let Some((_, prev)) = map.insert(request_id.clone(), (generation, token.clone())) {
                 prev.cancel();
             }
         }
         CancelGuard {
             registry: Arc::clone(self),
             request_id,
+            generation,
             token,
         }
     }
@@ -54,7 +64,7 @@ impl CancellationRegistry {
             .tokens
             .lock()
             .ok()
-            .and_then(|mut map| map.remove(request_id));
+            .and_then(|mut map| map.remove(request_id).map(|(_, tok)| tok));
         if let Some(tok) = token {
             tok.cancel();
             true
@@ -121,6 +131,8 @@ mod tests {
 
         assert!(t1.is_cancelled());
         assert!(!t2.is_cancelled());
+        drop(g1);
+        assert_eq!(reg.active_ids(), vec!["req-3".to_string()]);
         assert!(reg.cancel("req-3"));
         assert!(t2.is_cancelled());
     }

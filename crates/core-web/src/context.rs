@@ -26,16 +26,27 @@ pub async fn resolve_payload_workspace(
 
 pub fn models_message() -> Value {
     let settings = load_settings();
+    let resolved = crate::model_meta::effective_context_window(&settings);
+    let model_max = crate::model_meta::model_max_context_window(&settings);
+    let models = crate::model_meta::effective_models(&settings);
     json!({
         "type": "config/models",
         "payload": {
             "activeModel": settings.model,
-            "models": settings.models,
+            "models": models,
             "language": settings.language,
             "permissionMode": settings.permission_mode,
-            "contextWindowTokens": settings.context_window_tokens
+            "contextWindowTokens": resolved.tokens,
+            "contextWindowSource": resolved.source.as_str(),
+            "modelMaxContextWindow": model_max.tokens
         }
     })
+}
+
+pub fn set_context_window(payload: &Value) -> anyhow::Result<Vec<Value>> {
+    let tokens = payload.get("tokens").and_then(Value::as_u64);
+    crate::settings::save_context_window(tokens)?;
+    Ok(vec![models_message()])
 }
 
 pub fn set_model(payload: &Value) -> anyhow::Result<Vec<Value>> {
@@ -52,14 +63,28 @@ pub fn set_permission_mode(payload: &Value) -> anyhow::Result<Vec<Value>> {
     Ok(vec![models_message()])
 }
 
+pub fn candidate_roots(workspace: &WorkspaceState) -> Vec<String> {
+    let mut roots = Vec::new();
+    if let Some(primary) = &workspace.primary {
+        roots.push(primary.clone());
+    }
+    for root in &workspace.roots {
+        if !roots.contains(root) {
+            roots.push(root.clone());
+        }
+    }
+    roots
+}
+
 pub async fn diff_checkpoint(
     state: &crate::host::HostState,
     payload: &Value,
 ) -> anyhow::Result<Vec<Value>> {
     let workspace = resolve_payload_workspace(state, payload).await;
-    let Some(root) = workspace.primary.clone() else {
+    let roots = candidate_roots(&workspace);
+    if roots.is_empty() {
         return Ok(vec![]);
-    };
+    }
     let checkpoint_id = payload
         .get("checkpointId")
         .and_then(|v| v.as_str())
@@ -69,17 +94,23 @@ pub async fn diff_checkpoint(
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let daemon = state.daemon().await?;
-    let orig = daemon
-        .request(
-            "checkpoint/original",
-            json!({
-                "workspace_root": root,
-                "checkpoint_id": checkpoint_id,
-                "file_path": file_path
-            }),
-        )
-        .await
-        .unwrap_or_else(|_| json!({ "existed": false, "content": "" }));
+    let mut orig = json!({ "existed": false, "content": "" });
+    for root in &roots {
+        if let Ok(found) = daemon
+            .request(
+                "checkpoint/original",
+                json!({
+                    "workspace_root": root,
+                    "checkpoint_id": checkpoint_id,
+                    "file_path": file_path
+                }),
+            )
+            .await
+        {
+            orig = found;
+            break;
+        }
+    }
     let original = orig.get("content").and_then(|v| v.as_str()).unwrap_or("");
     let modified = files::read_workspace_file(&workspace, file_path).unwrap_or_default();
     Ok(vec![json!({

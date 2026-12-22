@@ -48,7 +48,14 @@ export const RecallConfirmModal: React.FC<RecallConfirmModalProps> = ({
 
   const confirm = (revertChanges: boolean) => {
     if (revertChanges) {
-      for (const cp of [...affectedCps].reverse()) {
+      const seenFiles = new Set<string>();
+      for (const cp of affectedCps) {
+        if (cp.filePath) {
+          if (seenFiles.has(cp.filePath)) {
+            continue;
+          }
+          seenFiles.add(cp.filePath);
+        }
         postToHost('checkpoint/restore', { checkpointId: cp.checkpointId });
       }
     }

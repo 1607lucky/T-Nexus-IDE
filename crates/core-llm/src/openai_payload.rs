@@ -106,7 +106,11 @@ pub fn fallback_config(config: &LlmConfig) -> Option<LlmConfig> {
 /// multimodal `content` arrays while leaving text-only messages as plain strings.
 pub fn serialize_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
     let mut out = Vec::with_capacity(messages.len());
+    let mut deferred_images: Vec<Value> = Vec::new();
     for msg in messages {
+        if !matches!(msg.role, tnexus_protocol::ChatRole::Tool) && !deferred_images.is_empty() {
+            out.append(&mut deferred_images);
+        }
         let image_tool = image_tool_payload(&msg.content);
         let mut obj = json!({ "role": msg.role });
         if let Some(imgs) = msg.images.as_ref().filter(|list| !list.is_empty()) {
@@ -134,7 +138,7 @@ pub fn serialize_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
         }
         out.push(obj);
         if let Some((header, data_url)) = image_tool {
-            out.push(json!({
+            deferred_images.push(json!({
                 "role": "user",
                 "content": [
                     { "type": "text", "text": format!("Image returned by tool ({header}); inspect it:") },
@@ -143,6 +147,7 @@ pub fn serialize_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
             }));
         }
     }
+    out.append(&mut deferred_images);
     out
 }
 

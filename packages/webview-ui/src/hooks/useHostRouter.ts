@@ -31,12 +31,34 @@ export function useHostSync(setters: RouterSetters): void {
     postToHost('tabs/load');
     let queue: HostFrame[] = [];
     let raf: number | null = null;
+    let timer: number | null = null;
+    const cancelPending = () => {
+      if (raf !== null) {
+        window.cancelAnimationFrame(raf);
+        raf = null;
+      }
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
     const flush = () => {
       raf = null;
+      timer = null;
       const pending = queue;
       queue = [];
       for (const frame of pending) {
         route(frame, settersRef.current);
+      }
+    };
+    const scheduleFlush = () => {
+      if (raf !== null || timer !== null) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        timer = window.setTimeout(flush, 100);
+      } else {
+        raf = window.requestAnimationFrame(flush);
       }
     };
     const onMessage = (event: MessageEvent) => {
@@ -51,13 +73,11 @@ export function useHostSync(setters: RouterSetters): void {
       }
       if (isStreamingFrame(data)) {
         queue.push(data);
-        if (raf === null) {
-          raf = window.requestAnimationFrame(flush);
-        }
+        scheduleFlush();
         return;
       }
-      if (raf !== null) {
-        window.cancelAnimationFrame(raf);
+      if (raf !== null || timer !== null) {
+        cancelPending();
         flush();
       }
       route(data, settersRef.current);
@@ -65,9 +85,7 @@ export function useHostSync(setters: RouterSetters): void {
     window.addEventListener('message', onMessage);
     return () => {
       window.removeEventListener('message', onMessage);
-      if (raf !== null) {
-        window.cancelAnimationFrame(raf);
-      }
+      cancelPending();
     };
   }, []);
 }

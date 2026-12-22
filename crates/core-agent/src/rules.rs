@@ -220,10 +220,10 @@ fn collect_nested_agents_at(dir: &Path, files: &mut Vec<PathBuf>, depth: usize) 
         return;
     };
     for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
+        let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
         if matches!(name.as_str(), ".git" | "node_modules" | "target" | "dist") {
             continue;
@@ -234,14 +234,27 @@ fn collect_nested_agents_at(dir: &Path, files: &mut Vec<PathBuf>, depth: usize) 
 }
 
 fn collect_dir_rules(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
+    collect_dir_rules_at(dir, exts, out, 0);
+}
+
+fn collect_dir_rules_at(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 4 {
+        return;
+    }
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     let mut matched = Vec::new();
     for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
         let path = entry.path();
-        if path.is_dir() {
-            collect_dir_rules(&path, exts, out);
+        if ft.is_dir() {
+            collect_dir_rules_at(&path, exts, out, depth + 1);
+            continue;
+        }
+        if !ft.is_file() {
             continue;
         }
         if path

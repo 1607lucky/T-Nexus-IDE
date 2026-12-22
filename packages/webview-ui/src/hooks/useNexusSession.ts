@@ -12,7 +12,7 @@ import {
   SessionTarget,
   SlashCommandItem,
 } from '../types';
-import { createSessionActions } from './sessionActions';
+import { createSessionActions, serializeHistory } from './sessionActions';
 import { finalizeInterruptedMessage } from './finalizeMessage';
 import { RouterSetters } from './sessionEvents';
 import { useBestOfN } from './useBestOfN';
@@ -35,7 +35,7 @@ function useSessionState() {
   const [autoRun, setAutoRun] = useState(false);
   const [permissionMode, setPermissionMode] = useState<'ask' | 'auto' | 'always'>('ask');
   const [maxMode, setMaxMode] = useState(false);
-  const [reasoning, setReasoning] = useState('');
+  const [reasoning, setReasoning] = useState('medium');
   const [customPrompt, setCustomPrompt] = useState('');
   const [pinnedSkill, setPinnedSkill] = useState('');
   const [indexing, setIndexing] = useState(false);
@@ -50,6 +50,7 @@ function useSessionState() {
   const [language, setLanguage] = useState<UiLanguage>('zh-CN');
   const [contextWindow, setContextWindow] = useState<number | null>(null);
   const [target, setTarget] = useState<SessionTarget | undefined>(undefined);
+  const [tabsReady, setTabsReady] = useState(false);
   const [tabs, setTabs] = useState<OpenChatTab[]>(() => [
     { id: sessionId, title: 'New Chat', mode: 'agent', messages: [], attachments: [] },
   ]);
@@ -79,6 +80,7 @@ function useSessionState() {
     setSlashCommands,
     setContextWindow,
     setTabs,
+    setTabsReady,
     setTarget,
     setAutoRun,
     setPermissionMode,
@@ -117,6 +119,7 @@ function useSessionState() {
       language,
       contextWindow,
       target,
+      tabsReady,
       tabs,
       lastSeqRef,
       resyncRef,
@@ -133,7 +136,7 @@ export function useNexusSession() {
   useAutoSaveSession(state.sessionId, state.mode, state.busy, state.messages, state.target);
   usePersistTabs(state.tabs, state.sessionId);
   useAutoCompact(state.busy, state.messages, () => {
-    postToHost('chat/compact', { messages: state.messages });
+    postToHost('chat/compact', { messages: serializeHistory(state.messages) });
   });
 
   const actions = createSessionActions({
@@ -152,34 +155,45 @@ export function useNexusSession() {
     pinnedSkill: state.pinnedSkill,
   });
   useStreamWatchdog(state.busy, state.messages, actions.cancelActiveRequest);
-  useActiveReconcile(state.busy, state.activeReqIdRef.current, (id) =>
+  useActiveReconcile(state.busy, state.activeReqIdRef.current, state.tabs, (id) =>
     postToHost('session/isActive', { requestId: id })
   );
-  const sessionIdRef = useRef(state.sessionId);
-  sessionIdRef.current = state.sessionId;
   state.resyncRef.current = () => {
     state.lastSeqRef.current = {};
     postToHost('tabs/load');
-    postToHost('sessions/load', { sessionId: sessionIdRef.current });
   };
   state.reconcileRef.current = (requestId: string, active: boolean) => {
     if (!requestId || active) {
       return;
     }
-    // Daemon says this request is no longer active but the UI still thinks it is
-    // streaming: finalize locally so the session never hangs.
-    if (state.activeReqIdRef.current === requestId || !active) {
-      const finishedAt = Date.now();
+    const finishedAt = Date.now();
+    if (state.activeReqIdRef.current === requestId) {
       setters.setBusy(false);
-      if (state.activeReqIdRef.current === requestId) {
-        state.activeReqIdRef.current = null;
-      }
+      state.activeReqIdRef.current = null;
       setters.setMessages((prev) =>
         prev.map((m) =>
           m.id === requestId && m.streaming ? finalizeInterruptedMessage(m, finishedAt) : m
         )
       );
     }
+    setters.setTabs((prev) =>
+      prev.map((tab) => {
+        const hit =
+          tab.activeRequestId === requestId ||
+          tab.messages.some((m) => m.id === requestId && m.streaming);
+        if (!hit) {
+          return tab;
+        }
+        return {
+          ...tab,
+          busy: false,
+          activeRequestId: null,
+          messages: tab.messages.map((m) =>
+            m.id === requestId && m.streaming ? finalizeInterruptedMessage(m, finishedAt) : m
+          ),
+        };
+      })
+    );
   };
   const sendRef = useRef(actions.sendPrompt);
   sendRef.current = actions.sendPrompt;

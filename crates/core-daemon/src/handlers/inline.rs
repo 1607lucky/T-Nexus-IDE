@@ -25,11 +25,12 @@ pub async fn handle_inline_edit(
     };
 
     let request_id = params.request_id.clone().unwrap_or_default();
-    let cancel = if request_id.is_empty() {
-        CancellationToken::new()
-    } else {
-        cancellations.register(request_id.clone()).token()
-    };
+    let _cancel_guard =
+        (!request_id.is_empty()).then(|| cancellations.register(request_id.clone()));
+    let cancel = _cancel_guard
+        .as_ref()
+        .map(crate::cancel::CancelGuard::token)
+        .unwrap_or_default();
 
     match run_inline_edit(params, llm_client, &tx, &request_id, cancel).await {
         Ok(res) => send_ok(&tx, req.id, &res),

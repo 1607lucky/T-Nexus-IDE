@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tnexus_agent::buffers::replace_buffers;
 use tnexus_agent::{QuestionRegistry, SteerRegistry};
@@ -14,6 +15,10 @@ use tnexus_protocol::{
 };
 
 use crate::rpc::{send_err, send_ok, Outbox};
+
+const COMPACT_MSG_MAX_CHARS: usize = 2_000;
+const COMPACT_TOTAL_MAX_CHARS: usize = 24_000;
+const AUX_LLM_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub fn handle_steer(req: RpcRequest, tx: Outbox, steers: &SteerRegistry) {
     let params: AgentSteerParams = match serde_json::from_value(req.params) {
@@ -88,12 +93,7 @@ async fn compact_with_model(llm: &LlmClient, params: ChatCompactParams) -> anyho
             .collect();
         return Ok(bullets.join("\n"));
     }
-    let transcript = params
-        .messages
-        .iter()
-        .map(|m| format!("{:?}: {}", m.role, m.content))
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let transcript = bounded_transcript(&params.messages, COMPACT_TOTAL_MAX_CHARS);
     let messages = vec![
         ChatMessage {
             role: ChatRole::System,
@@ -112,8 +112,34 @@ async fn compact_with_model(llm: &LlmClient, params: ChatCompactParams) -> anyho
             reasoning_content: None,
         },
     ];
-    let resp = llm.chat_with_tools(&params.config, &messages, &[]).await?;
+    let resp = tokio::time::timeout(
+        AUX_LLM_TIMEOUT,
+        llm.chat_with_tools(&params.config, &messages, &[]),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Compact request timed out after 60s"))??;
     Ok(resp.content)
+}
+
+fn bounded_transcript(messages: &[ChatMessage], total_limit: usize) -> String {
+    let mut parts = Vec::with_capacity(messages.len());
+    let mut used = 0usize;
+    for msg in messages {
+        let body: String = msg.content.chars().take(COMPACT_MSG_MAX_CHARS).collect();
+        let entry = format!("{:?}: {}", msg.role, body);
+        let len = entry.chars().count();
+        if used + len > total_limit {
+            let remain = total_limit.saturating_sub(used);
+            if remain > 32 {
+                parts.push(entry.chars().take(remain).collect::<String>());
+            }
+            parts.push("... [earlier/remaining transcript truncated for compaction]".to_string());
+            break;
+        }
+        used += len + 2;
+        parts.push(entry);
+    }
+    parts.join("\n\n")
 }
 
 pub async fn handle_memory_extract(req: RpcRequest, tx: Outbox, llm: Arc<LlmClient>) {
@@ -166,7 +192,12 @@ async fn extract_memories(
             reasoning_content: None,
         },
     ];
-    let resp = llm.chat_with_tools(&params.config, &messages, &[]).await?;
+    let resp = tokio::time::timeout(
+        AUX_LLM_TIMEOUT,
+        llm.chat_with_tools(&params.config, &messages, &[]),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Memory extraction timed out after 60s"))??;
     Ok(resp
         .content
         .lines()

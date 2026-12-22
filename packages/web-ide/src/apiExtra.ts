@@ -1,4 +1,4 @@
-import type { McpServerItem, RuleItem } from './api';
+import { apiRequest as req, type McpServerItem, type RuleItem } from './api';
 
 export interface GitFileChange {
   path: string;
@@ -42,15 +42,6 @@ export interface BackgroundJob {
   exit_code: number | null;
   pid?: number | null;
   output: string;
-}
-
-async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  const body = (await res.json()) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(body.error || `请求失败 (${res.status})`);
-  }
-  return body;
 }
 
 const jsonInit = (payload: unknown): RequestInit => ({

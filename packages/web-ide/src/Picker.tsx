@@ -32,6 +32,16 @@ export const Picker: React.FC<PickerProps> = ({ title, mode, confirmLabel, onCan
     load('');
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+
   return (
     <div className="web-modal">
       <div className="web-modal-card">
@@ -78,9 +88,17 @@ export const Picker: React.FC<PickerProps> = ({ title, mode, confirmLabel, onCan
 };
 
 function parentPath(path: string): string {
-  const trimmed = path.replace(/\/+$/, '');
-  const idx = trimmed.lastIndexOf('/');
-  return idx <= 0 ? '/' : trimmed.slice(0, idx);
+  const sep = path.includes('\\') && !path.includes('/') ? '\\' : '/';
+  const trimmed = path.replace(/[\\/]+$/, '');
+  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  if (idx < 0) {
+    return sep;
+  }
+  if (idx === 0) {
+    return '/';
+  }
+  const parent = trimmed.slice(0, idx);
+  return /^[a-zA-Z]:$/.test(parent) ? `${parent}\\` : parent;
 }
 
 function isWorkspaceFile(name: string): boolean {

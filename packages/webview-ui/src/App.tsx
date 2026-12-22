@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApprovalDock } from './components/ApprovalCards';
 import { Composer } from './components/Composer';
+import { FindBar } from './components/FindBar';
 import { Header } from './components/Header';
 import { MessageList } from './components/MessageItem';
 import { RecallConfirmModal } from './components/RecallConfirmModal';
@@ -8,11 +9,12 @@ import { ReviewBar } from './components/ReviewBar';
 import { SessionDrawer } from './components/SessionDrawer';
 import { useAutoScroll } from './hooks/useAutoScroll';
 import { useChatActionBridge } from './hooks/useChatActionBridge';
+import { useConversationFind } from './hooks/useConversationFind';
+import { useDocumentTitleStatus } from './hooks/useDocumentTitleStatus';
 import { estimateConversationTokens } from './hooks/estimateTokens';
 import { useNexusSession } from './hooks/useNexusSession';
 import { postToHost } from './services/host';
 import { I18nProvider } from './i18n';
-import { messageMatchesFind } from './messageFind';
 import { ChatMessage, ChatStateSnapshot, SessionTarget } from './types';
 
 export interface ChatAppProps {
@@ -62,6 +64,8 @@ export const App: React.FC<ChatAppProps> = ({
   const [pendingRecallId, setPendingRecallId] = useState<string | null>(null);
   const handleRecall = useCallback((id: string) => setPendingRecallId(id), []);
   const handleRetry = useCallback((id: string) => sessionRef.current.retryMessage(id), []);
+  const handleContinue = useCallback((id: string) => sessionRef.current.continueMessage(id), []);
+  const handleStop = useCallback(() => sessionRef.current.cancelActiveRequest(), []);
   const handleFork = useCallback((id: string) => sessionRef.current.forkMessage(id), []);
   const userPrompts = useMemo(
     () => session.messages.filter((m) => m.role === 'user').map((m) => m.content),
@@ -74,13 +78,22 @@ export const App: React.FC<ChatAppProps> = ({
       session.messages.flatMap((m) => m.checkpoints || []).filter((cp) => !cp.restored && !cp.kept),
     [session.messages]
   );
-  const [findOpen, setFindOpen] = useState(false);
-  const [findQuery, setFindQuery] = useState('');
-
   const pendingApprovals = useMemo(
     () => session.messages.flatMap((m) => m.approvals || []).filter((a) => !a.decision),
     [session.messages]
   );
+  const pendingQuestions = useMemo(
+    () => session.messages.flatMap((m) => m.questions || []).filter((q) => !q.answer),
+    [session.messages]
+  );
+
+  const anyBusy = session.busy || session.tabs.some((t) => t.busy);
+  useDocumentTitleStatus({
+    busy: anyBusy,
+    pendingApprovals: pendingApprovals.length,
+    pendingQuestions: pendingQuestions.length,
+    language: session.language,
+  });
 
   const lastMsg = session.messages[session.messages.length - 1];
   const lastMessageLen =
@@ -92,8 +105,9 @@ export const App: React.FC<ChatAppProps> = ({
     sessionId: session.sessionId,
     messageCount: session.messages.length,
     lastMessageLen,
-    pendingApprovalCount: pendingApprovals.length,
+    pendingApprovalCount: pendingApprovals.length + pendingQuestions.length,
   });
+  const find = useConversationFind(session.sessionId, session.messages, scroll.scrollRef);
 
   useEffect(() => {
     const onResume = (e: Event) => {
@@ -107,24 +121,11 @@ export const App: React.FC<ChatAppProps> = ({
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setFindOpen(true);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  useEffect(() => {
-    setFindOpen(false);
-    setFindQuery('');
-  }, [session.sessionId]);
-
-  useEffect(() => {
+    if (!session.tabsReady) {
+      return;
+    }
     onSessionTargetChange?.(session.target);
-  }, [onSessionTargetChange, session.target]);
+  }, [onSessionTargetChange, session.tabsReady, session.target]);
 
   const latestTodos = useMemo(() => {
     const rev = [...session.messages].reverse();
@@ -214,10 +215,6 @@ export const App: React.FC<ChatAppProps> = ({
     reviewItems: reviewItems,
   });
 
-  const visible = findQuery
-    ? session.messages.filter((m) => messageMatchesFind(m, findQuery))
-    : session.messages;
-
   const toggleHistory = () => session.setHistoryOpen((prev) => !prev);
   const closeHistory = () => session.setHistoryOpen(false);
 
@@ -241,22 +238,16 @@ export const App: React.FC<ChatAppProps> = ({
         {session.indexing && (
           <div className="tnexus-index-label">{session.indexLabel || 'Indexing workspace…'}</div>
         )}
-        {findOpen && (
-          <div className="tnexus-find-wrap">
-            <input
-              className="tnexus-history-search"
-              value={findQuery}
-              placeholder={session.language === 'en' ? 'Find in conversation' : '在对话中查找'}
-              onChange={(e) => setFindQuery(e.target.value)}
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  setFindOpen(false);
-                  setFindQuery('');
-                }
-              }}
-            />
-          </div>
+        {find.open && (
+          <FindBar
+            query={find.query}
+            matchCount={find.matchCount}
+            activeIndex={find.activeIndex}
+            language={session.language}
+            onChange={find.setQuery}
+            onStep={find.step}
+            onClose={find.close}
+          />
         )}
         <SessionDrawer
           open={session.historyOpen}
@@ -270,20 +261,24 @@ export const App: React.FC<ChatAppProps> = ({
         />
         <div className="tnexus-scroll-wrap">
           <div className="tnexus-scroll" ref={scroll.scrollRef} onScroll={scroll.onScroll}>
-            {visible.length === 0 && emptySlot ? (
+            {session.messages.length === 0 && emptySlot ? (
               emptySlot
             ) : (
               <MessageList
-                messages={visible}
+                messages={session.messages}
                 busy={session.busy}
                 debugMode={session.mode === 'debug'}
                 contentRef={scroll.contentRef}
+                findMatches={find.matchSet}
+                activeFindId={find.activeId}
                 onApprove={handleApprove}
                 onAnswer={handleAnswer}
                 onBuildPlan={handleBuildPlan}
                 onEdit={handleEdit}
                 onRecall={handleRecall}
                 onRetry={handleRetry}
+                onContinue={handleContinue}
+                onStop={handleStop}
                 onFork={handleFork}
               />
             )}

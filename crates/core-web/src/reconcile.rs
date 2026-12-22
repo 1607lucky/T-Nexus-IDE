@@ -42,6 +42,7 @@ pub fn spawn_forwarder(host: Arc<HostState>) {
                                 if let Some(method) = event.get("method").and_then(|v| v.as_str()) {
                                     let payload = event.get("params").cloned().unwrap_or(Value::Null);
                                     host.active.note_daemon_event(method, &payload);
+                                    learn_context_limit_from_event(&host, method, &payload);
                                     let _ = host
                                         .events
                                         .send(json!({ "type": method, "payload": payload }));
@@ -109,6 +110,25 @@ pub async fn reconcile_dropped_requests(host: &HostState, client: &DaemonClient,
     }
 }
 
+/// Checks whether `request_id` is still active on the daemon, reconciling local
+/// host tracking if the daemon has already finished or dropped it.
+pub async fn is_request_active(host: &HostState, request_id: &str) -> bool {
+    if request_id.is_empty() || !host.active.snapshot().contains(request_id) {
+        return false;
+    }
+    let Ok(client) = host.daemon().await else {
+        return true;
+    };
+    let Ok(daemon_ids) = query_active_requests(&client).await else {
+        return true;
+    };
+    if !daemon_ids.contains(request_id) {
+        host.active.mark_done(request_id);
+        return false;
+    }
+    true
+}
+
 async fn query_active_requests(client: &DaemonClient) -> Result<HashSet<String>, anyhow::Error> {
     let result = client.request("agent/activeRequests", json!({})).await?;
     Ok(result
@@ -147,6 +167,29 @@ fn emit_synthetic_terminal_events(host: &HostState, request_id: &str) {
             }
         }));
     }
+}
+
+fn learn_context_limit_from_event(host: &HostState, method: &str, payload: &Value) {
+    if method != "agent/event" {
+        return;
+    }
+    let Some(ev) = payload.get("event") else {
+        return;
+    };
+    let text = ev
+        .get("message")
+        .or_else(|| ev.get("phase"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let Some(limit) = tnexus_protocol::parse_context_limit_from_error(text) else {
+        return;
+    };
+    let settings = crate::settings::load_settings();
+    if settings.context_window_tokens.is_some() {
+        return;
+    }
+    crate::model_meta::record_single_limit(&settings.model, limit);
+    let _ = host.events.send(crate::context::models_message());
 }
 
 #[cfg(test)]

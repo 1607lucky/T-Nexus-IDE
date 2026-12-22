@@ -1,7 +1,10 @@
 import React from 'react';
-import type { AgentEvent, ChatChunkEvent } from '@t-nexus/shared-protocol';
+import type { AgentEvent } from '@t-nexus/shared-protocol';
 import { UiLanguage } from '../i18n';
 import { createSessionId } from '../ids';
+import { setContextWindowMeta } from '../services/contextWindowMeta';
+import { postToHost } from '../services/host';
+import { applyChatChunk } from './chatChunkReducer';
 import {
   ChatMessage,
   ContextReport,
@@ -41,6 +44,7 @@ export interface RouterSetters {
   /** Configured model context window (tokens), null = default 128k. */
   setContextWindow?: React.Dispatch<React.SetStateAction<number | null>>;
   setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>;
+  setTabsReady?: React.Dispatch<React.SetStateAction<boolean>>;
   setTarget: React.Dispatch<React.SetStateAction<SessionTarget | undefined>>;
   setAutoRun?: React.Dispatch<React.SetStateAction<boolean>>;
   setPermissionMode?: React.Dispatch<React.SetStateAction<'ask' | 'auto' | 'always'>>;
@@ -56,6 +60,10 @@ type MessageHandler = (payload: Record<string, unknown>, s: RouterSetters) => vo
 
 const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
   'index/status': (p, s) => {
+    if (p?.indexing) {
+      s.setIndexing(true);
+      return;
+    }
     s.setIndexing(false);
     // Transient query failures (daemon restarting, connection blip) must not
     // downgrade the pill to 未索引: keep the previous label until a fresh
@@ -133,19 +141,36 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     s.setSessions((p.sessions as SavedSessionSummary[]) || []);
   },
   'tabs/restored': (p, s) => {
+    s.setTabsReady?.(true);
     const tabs = (p.tabs as OpenChatTab[]) || [];
     if (tabs.length === 0) {
       return;
     }
-    s.setTabs(tabs);
     const active = tabs.find((t) => t.id === p.activeId) ?? tabs[0];
+    const restoredMsgs = (active.messages || []).map((m) =>
+      m.streaming && !active.busy ? { ...m, streaming: false } : m
+    );
+    const keepingLive = Boolean(
+      active.busy && active.activeRequestId && active.activeRequestId === s.activeReqIdRef.current
+    );
+    s.setTabs((prev) =>
+      tabs.map((tab) => {
+        const live = prev.find(
+          (t) =>
+            t.id === tab.id &&
+            tab.busy &&
+            tab.activeRequestId &&
+            t.activeRequestId === tab.activeRequestId
+        );
+        return live ? { ...tab, messages: live.messages } : tab;
+      })
+    );
+    if (keepingLive) {
+      return;
+    }
     s.setSessionId(active.id);
     s.setMode(active.mode);
-    s.setMessages(
-      (active.messages || []).map((m) =>
-        m.streaming && !active.busy ? { ...m, streaming: false } : m
-      )
-    );
+    s.setMessages(restoredMsgs);
     s.setAttachments(active.attachments);
     s.setTarget(active.target);
     s.setBusy(Boolean(active.busy));
@@ -154,11 +179,16 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
   'config/models': (p, s) => {
     s.setActiveModel(String(p.activeModel || 'mock'));
     s.setModels((p.models as string[]) || []);
-    s.setContextWindow?.(
+    const win =
       typeof p.contextWindowTokens === 'number' && p.contextWindowTokens > 0
         ? p.contextWindowTokens
-        : null
+        : null;
+    setContextWindowMeta(
+      win,
+      typeof p.contextWindowSource === 'string' ? p.contextWindowSource : undefined,
+      typeof p.modelMaxContextWindow === 'number' ? p.modelMaxContextWindow : null
     );
+    s.setContextWindow?.(win);
     applyLanguageAndPermission(p, s);
   },
   'config/language': (p, s) => {
@@ -183,6 +213,7 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     });
   },
   'ui/newChat': (p, s) => {
+    s.setTabsReady?.(true);
     const nextId = createSessionId();
     const target = p?.target as SessionTarget | undefined;
     const title = typeof p?.title === 'string' && p.title.trim() ? p.title.trim() : undefined;
@@ -209,20 +240,27 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     if (!tabId) {
       return;
     }
+    let selected: OpenChatTab | undefined;
     s.setTabs((prev) => {
       const target = prev.find((t) => t.id === tabId);
       if (!target) {
         return prev;
       }
-      s.activeReqIdRef.current = target.activeRequestId ?? null;
-      s.setBusy(Boolean(target.busy));
-      s.setSessionId(target.id);
-      s.setMode(target.mode);
-      s.setMessages(target.messages);
-      s.setAttachments(target.attachments);
-      s.setTarget(target.target);
-      s.setHistoryOpen(false);
+      selected = target;
       return prev.map((t) => (t.id === tabId ? { ...t, unread: false } : t));
+    });
+    queueMicrotask(() => {
+      if (!selected) {
+        return;
+      }
+      s.activeReqIdRef.current = selected.activeRequestId ?? null;
+      s.setBusy(Boolean(selected.busy));
+      s.setSessionId(selected.id);
+      s.setMode(selected.mode);
+      s.setMessages(selected.messages);
+      s.setAttachments(selected.attachments);
+      s.setTarget(selected.target);
+      s.setHistoryOpen(false);
     });
   },
   'ui/daemonRestarted': (_p, s) => {
@@ -241,13 +279,16 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     );
   },
   'sessions/loaded': (p, s) => {
+    s.setTabsReady?.(true);
     const loaded = p.session as SavedSession;
+    const activeMsg = (loaded.messages || []).find((m) => m.streaming);
     s.setSessionId(loaded.id);
     s.setMode(loaded.mode);
     s.setMessages(loaded.messages);
+    s.setAttachments([]);
     s.setTarget(loaded.target);
-    s.setBusy(false);
-    s.activeReqIdRef.current = null;
+    s.setBusy(Boolean(activeMsg));
+    s.activeReqIdRef.current = activeMsg?.id ?? null;
     s.setHistoryOpen(false);
   },
 };
@@ -290,7 +331,7 @@ function hasSeqGap(ev: AgentEvent, s: RouterSetters): boolean {
   }
   const prev = s.lastSeqRef.current[sessionId] ?? 0;
   const next = ev.seq ?? 0;
-  if (next > 0 && prev > 0 && next !== prev + 1) {
+  if (next > 0 && prev > 0 && next > prev + 1) {
     s.lastSeqRef.current[sessionId] = next;
     return true;
   }
@@ -318,72 +359,37 @@ export function applyAgentPayload(
     }
     return;
   }
+  let sessionToSave: Record<string, unknown> | null = null;
   setTabs((prev) =>
-    prev.map((tab) =>
-      tab.activeRequestId === payload.request_id
-        ? {
-            ...tab,
-            messages: tab.messages.map((m) =>
-              m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m
-            ),
-            busy: !isDone,
-            unread: isDone ? true : tab.unread,
-            activeRequestId: isDone ? null : tab.activeRequestId,
-          }
-        : tab
-    )
+    prev.map((tab) => {
+      if (tab.activeRequestId !== payload.request_id) {
+        return tab;
+      }
+      const nextMessages = tab.messages.map((m) =>
+        m.id === payload.request_id ? applyAgentEvent(m, payload.event) : m
+      );
+      if (isDone && nextMessages.length > 0) {
+        sessionToSave = {
+          id: tab.id,
+          title: tab.title,
+          mode: tab.mode,
+          updatedAt: Date.now(),
+          messages: nextMessages,
+          target: tab.target,
+        };
+      }
+      return {
+        ...tab,
+        messages: nextMessages,
+        busy: !isDone,
+        unread: isDone ? true : tab.unread,
+        activeRequestId: isDone ? null : tab.activeRequestId,
+      };
+    })
   );
-}
-
-function applyChatChunkToList(messages: ChatMessage[], payload: ChatChunkEvent): ChatMessage[] {
-  const now = Date.now();
-  return messages.map((m) => {
-    if (m.id !== payload.request_id) {
-      return m;
+  queueMicrotask(() => {
+    if (sessionToSave) {
+      postToHost('sessions/save', { session: sessionToSave });
     }
-    const startedAt = m.startedAt ?? now;
-    const finishedAt = payload.done ? (m.finishedAt ?? now) : m.finishedAt;
-    const durationMs =
-      m.durationMs ?? (finishedAt ? Math.max(0, finishedAt - startedAt) : undefined);
-    return {
-      ...m,
-      content: m.content + (payload.delta || ''),
-      streaming: !payload.done,
-      startedAt,
-      finishedAt,
-      durationMs,
-      lastActivityAt: now,
-      error: payload.error || m.error,
-      sources: payload.sources?.length ? payload.sources : m.sources,
-    };
   });
-}
-
-export function applyChatChunk(
-  payload: ChatChunkEvent,
-  activeReqIdRef: React.MutableRefObject<string | null>,
-  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>,
-  setBusy: React.Dispatch<React.SetStateAction<boolean>>,
-  setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>
-): void {
-  if (payload.request_id === activeReqIdRef.current) {
-    setMessages((prev) => applyChatChunkToList(prev, payload));
-    if (payload.done) {
-      setBusy(false);
-      activeReqIdRef.current = null;
-    }
-    return;
-  }
-  setTabs((prev) =>
-    prev.map((tab) =>
-      tab.activeRequestId === payload.request_id
-        ? {
-            ...tab,
-            messages: applyChatChunkToList(tab.messages, payload),
-            busy: !payload.done,
-            activeRequestId: payload.done ? null : tab.activeRequestId,
-          }
-        : tab
-    )
-  );
 }

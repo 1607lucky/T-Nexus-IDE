@@ -117,6 +117,20 @@ export const VoiceIcon: React.FC<IconProps> = ({ size }) => (
   </Svg>
 );
 
+export const ThinkIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <path d="M5.8 10.2c-.4-.7-1.6-1.5-1.6-3.5a3.8 3.8 0 117.6 0c0 2-1.2 2.8-1.6 3.5" />
+    <path d="M6.2 12.1h3.6M6.8 13.8h2.4" />
+  </Svg>
+);
+
+export const LockIcon: React.FC<IconProps> = ({ size }) => (
+  <Svg size={size}>
+    <rect x="3.5" y="7" width="9" height="6.6" rx="1.5" />
+    <path d="M5.5 7V5a2.5 2.5 0 015 0v2" />
+  </Svg>
+);
+
 export const CopyIcon: React.FC<IconProps> = ({ size }) => (
   <Svg size={size}>
     <rect x="5.5" y="5.5" width="7" height="7" rx="1.2" />
@@ -152,12 +166,12 @@ export const ChevronDownIcon: React.FC<IconProps> = ({ size }) => (
 
 export const ContextRing: React.FC<{ pct: number; title: string }> = ({ pct, title }) => {
   const clamped = Math.max(0, Math.min(100, pct));
-  const radius = 6;
+  const radius = 5.5;
   const circ = 2 * Math.PI * radius;
   const dash = (clamped / 100) * circ;
   return (
     <span className="tnexus-context-ring" title={title} aria-label={title}>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="8" cy="8" r={radius} fill="none" stroke="currentColor" strokeOpacity="0.22" />
         <circle
           cx="8"

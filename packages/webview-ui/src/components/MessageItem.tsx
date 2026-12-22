@@ -11,6 +11,8 @@ interface MessageItemProps {
   message: ChatMessage;
   busy: boolean;
   debugMode?: boolean;
+  findMatch?: boolean;
+  findActive?: boolean;
   onApprove: (
     approvalId: string,
     approved: boolean,
@@ -20,6 +22,8 @@ interface MessageItemProps {
   onEdit: (messageId: string, nextContent: string) => void;
   onRecall?: (messageId: string) => void;
   onRetry: (messageId: string) => void;
+  onContinue?: (messageId: string) => void;
+  onStop?: () => void;
   onFork: (messageId: string) => void;
   onAnswer: (questionId: string, answer: string) => void;
   onBuildPlan: (markdown: string) => void;
@@ -45,6 +49,9 @@ const InlineEditor: React.FC<{
           }
           if (e.key === 'Escape') {
             onCancel();
+          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && draft.trim()) {
+            e.preventDefault();
+            onSave(draft);
           }
         }}
       />
@@ -202,8 +209,18 @@ const MessageItemInner: React.FC<MessageItemProps> = (p) => {
   const [editing, setEditing] = useState(false);
   const { message } = p;
   const timeline = Boolean(message.blocks && message.blocks.length > 0);
+  const canContinue = Boolean(
+    p.onContinue &&
+    !p.busy &&
+    (message.content.trim() || (message.tools ?? []).some((tool) => tool.output !== undefined))
+  );
+  const findClass = p.findActive
+    ? ' tnexus-msg-find-active'
+    : p.findMatch
+      ? ' tnexus-msg-find-hit'
+      : '';
   return (
-    <div className={`tnexus-msg tnexus-msg-${message.role}`}>
+    <div className={`tnexus-msg tnexus-msg-${message.role}${findClass}`} data-msg-id={message.id}>
       <MessageAttachments message={message} />
       {message.role === 'assistant' && (
         <MessageBlocks
@@ -239,6 +256,15 @@ const MessageItemInner: React.FC<MessageItemProps> = (p) => {
       {message.error && (
         <div className="tnexus-msg-error">
           Error: {message.error}
+          {canContinue && (
+            <button
+              type="button"
+              className="tnexus-ghost-btn"
+              onClick={() => p.onContinue?.(message.id)}
+            >
+              {t('continueRun')}
+            </button>
+          )}
           <button type="button" className="tnexus-ghost-btn" onClick={() => p.onRetry(message.id)}>
             {t('retryTitle')}
           </button>
@@ -257,7 +283,20 @@ const MessageItemInner: React.FC<MessageItemProps> = (p) => {
           </button>
         </div>
       )}
-      {message.role === 'assistant' && <TaskStatus message={message} />}
+      {message.role === 'assistant' && (
+        <TaskStatus
+          message={message}
+          onStop={p.onStop}
+          onStopAndRetry={
+            p.onStop
+              ? () => {
+                  p.onStop?.();
+                  window.setTimeout(() => p.onRetry(message.id), 60);
+                }
+              : undefined
+          }
+        />
+      )}
       <MessageHeader
         message={message}
         busy={p.busy}
@@ -278,12 +317,16 @@ export const MessageList: React.FC<{
   busy: boolean;
   contentRef: React.RefObject<HTMLDivElement>;
   debugMode: boolean;
+  findMatches?: Set<string>;
+  activeFindId?: string | null;
   onApprove: (id: string, approved: boolean, reason?: string, managedRetry?: boolean) => void;
   onAnswer: (id: string, answer: string) => void;
   onBuildPlan: (markdown: string) => void;
   onEdit: (id: string, next: string) => void;
   onRecall: (id: string) => void;
   onRetry: (id: string) => void;
+  onContinue?: (id: string) => void;
+  onStop?: () => void;
   onFork: (id: string) => void;
 }> = (p) => (
   <main className="tnexus-messages" ref={p.contentRef}>
@@ -293,12 +336,16 @@ export const MessageList: React.FC<{
         message={m}
         busy={p.busy}
         debugMode={p.debugMode}
+        findMatch={Boolean(p.findMatches?.has(m.id))}
+        findActive={p.activeFindId === m.id}
         onApprove={p.onApprove}
         onAnswer={p.onAnswer}
         onBuildPlan={p.onBuildPlan}
         onEdit={p.onEdit}
         onRecall={p.onRecall}
         onRetry={p.onRetry}
+        onContinue={p.onContinue}
+        onStop={p.onStop}
         onFork={p.onFork}
       />
     ))}

@@ -113,22 +113,72 @@ fn encode_base64(input: &[u8]) -> String {
 pub fn resolve_in_workspace(state: &WorkspaceState, rel: &str) -> Result<PathBuf> {
     reject_dotdot(rel)?;
     let root = primary_root(state)?;
-    let joined = if rel.is_empty() {
+    let normalized = rel.replace('\\', "/");
+    let trimmed = normalized.trim_start_matches("./");
+
+    let joined = if trimmed.is_empty() {
         root.clone()
-    } else if Path::new(rel).is_absolute() {
-        PathBuf::from(rel)
+    } else if Path::new(trimmed).is_absolute() {
+        PathBuf::from(trimmed)
+    } else if let Some(routed) = route_multi_root(&state.roots, trimmed) {
+        routed
     } else {
-        root.join(rel)
+        root.join(trimmed)
     };
-    let canon = if joined.exists() {
-        canonicalize_existing(&joined)?
-    } else {
-        joined
-    };
-    if !state.roots.iter().any(|item| canon.starts_with(item)) {
+
+    let canon = canonicalize_nearest(&joined)?;
+    let allowed = state.roots.iter().any(|item| {
+        let root_path = Path::new(item);
+        let canon_root = root_path
+            .canonicalize()
+            .unwrap_or_else(|_| root_path.to_path_buf());
+        canon.starts_with(&canon_root) || canon.starts_with(root_path)
+    });
+    if !allowed {
         bail!("path is outside the open workspace");
     }
     Ok(canon)
+}
+
+fn route_multi_root(roots: &[String], trimmed: &str) -> Option<PathBuf> {
+    if roots.len() <= 1 {
+        return None;
+    }
+    for root in roots {
+        let root_path = Path::new(root);
+        let name = root_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())?;
+        if trimmed == name {
+            return Some(root_path.to_path_buf());
+        }
+        if let Some(inner) = trimmed.strip_prefix(&format!("{name}/")) {
+            return Some(root_path.join(inner));
+        }
+    }
+    None
+}
+
+fn canonicalize_nearest(path: &Path) -> Result<PathBuf> {
+    if path.exists() {
+        return canonicalize_existing(path);
+    }
+    let mut cur = path.to_path_buf();
+    let mut tail = Vec::new();
+    while !cur.exists() {
+        let Some(name) = cur.file_name() else {
+            return Ok(path.to_path_buf());
+        };
+        tail.push(name.to_os_string());
+        if !cur.pop() {
+            return Ok(path.to_path_buf());
+        }
+    }
+    let mut base = canonicalize_existing(&cur)?;
+    for part in tail.into_iter().rev() {
+        base.push(part);
+    }
+    Ok(base)
 }
 
 fn primary_root(state: &WorkspaceState) -> Result<PathBuf> {
@@ -162,4 +212,29 @@ fn list_dir(path: &Path, skip_hidden_build: bool) -> Result<Vec<DirEntry>> {
     }
     entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.cmp(&b.name)));
     Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn resolves_multi_root_prefixed_paths() {
+        let dir = tempdir().expect("tempdir");
+        let a = dir.path().join("proj-a");
+        let b = dir.path().join("proj-b");
+        fs::create_dir_all(a.join("src")).expect("mkdir a");
+        fs::create_dir_all(b.join("src")).expect("mkdir b");
+        fs::write(b.join("src/Foo.java"), "class Foo {}").expect("write");
+
+        let ws = WorkspaceState {
+            roots: vec![a.display().to_string(), b.display().to_string()],
+            primary: Some(a.display().to_string()),
+            workspace_file: None,
+            open_file: None,
+        };
+        let resolved = resolve_in_workspace(&ws, "proj-b/src/Foo.java").expect("resolve");
+        assert_eq!(resolved, b.join("src/Foo.java").canonicalize().unwrap());
+    }
 }

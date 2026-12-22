@@ -98,6 +98,9 @@ where
     {
         return Ok(output);
     }
+    if ctx.cancel.is_cancelled() {
+        anyhow::bail!("Cancelled");
+    }
     system::run_command(
         &ctx.workspace_roots[0],
         tool_call_id,
@@ -130,6 +133,9 @@ where
         .await
     {
         return Ok(output);
+    }
+    if ctx.cancel.is_cancelled() {
+        anyhow::bail!("Cancelled");
     }
     if tool_name == "browser_navigate" {
         return fetch::web_fetch(args, ctx.cancel.clone()).await;

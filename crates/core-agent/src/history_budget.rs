@@ -6,8 +6,8 @@
 //! system prompt, tool definitions) tightens the budget so compaction
 //! triggers before the actual request overflows.
 
-const MAX_HISTORY_CHARS: usize = 96_000;
-const AUTO_COMPACT_CHARS: usize = 80_000;
+const MAX_HISTORY_CHARS: usize = 384_000;
+const AUTO_COMPACT_CHARS: usize = 320_000;
 
 /// Extra headroom reserved for the next completion: the gap between the last
 /// real prompt usage and the window that must stay free for the model's reply.
@@ -47,12 +47,13 @@ impl HistoryBudget {
         let Some(used) = last_prompt_tokens else {
             return self;
         };
-        let allowed_tokens = self.window_tokens.saturating_sub(COMPLETION_RESERVE_TOKENS);
-        let overshoot_tokens = used.saturating_sub(allowed_tokens);
+        let target_tokens = (self.window_tokens * 3 / 4)
+            .min(self.window_tokens.saturating_sub(COMPLETION_RESERVE_TOKENS));
+        let overshoot_tokens = used.saturating_sub(target_tokens);
         if overshoot_tokens == 0 {
             return self;
         }
-        let extra = ((overshoot_tokens.saturating_mul(4) as usize) / 2).min(self.max_chars);
+        let extra = (overshoot_tokens.saturating_mul(4) as usize).min(self.max_chars);
         Self {
             max_chars: self.max_chars.saturating_sub(extra).max(1),
             auto_compact_chars: self.auto_compact_chars.saturating_sub(extra).max(1),
@@ -68,13 +69,13 @@ mod tests {
     #[test]
     fn history_budget_scales_with_window() {
         let default = HistoryBudget::from_window(None);
-        assert_eq!(default.max_chars, 96_000);
-        assert_eq!(default.auto_compact_chars, 80_000);
+        assert_eq!(default.max_chars, 384_000);
+        assert_eq!(default.auto_compact_chars, 320_000);
         assert_eq!(default.window_tokens, 128_000);
 
         let small = HistoryBudget::from_window(Some(32_000));
-        assert_eq!(small.max_chars, 24_000);
-        assert_eq!(small.auto_compact_chars, 20_000);
+        assert_eq!(small.max_chars, 96_000);
+        assert_eq!(small.auto_compact_chars, 80_000);
 
         let large = HistoryBudget::from_window(Some(1_000_000));
         assert!(large.max_chars > default.max_chars);

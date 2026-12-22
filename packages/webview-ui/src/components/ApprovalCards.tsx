@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import { postToHost } from '../services/host';
 import { PendingApproval } from '../types';
+import { parseCommandOutput } from './ToolCards';
 
 type ApproveHandler = (
   approvalId: string,
@@ -228,21 +229,57 @@ const ReviewCard: React.FC<{
   const kind = approvalKind(approval.command);
   const decided = Boolean(approval.decision);
   const ran = approval.decision === 'approved';
+  const parsed = parseCommandOutput(approval.output);
+  const [outOpen, setOutOpen] = useState(parsed.exitCode !== null && parsed.exitCode !== 0);
+  const [copied, setCopied] = useState(false);
+  const lineCount = parsed.body ? parsed.body.split('\n').length : 0;
   return (
     <div
       className={`tnexus-cmd-card${approval.dangerous ? ' dangerous' : ''}${decided ? ' decided' : ''}`}
     >
       <div className="tnexus-cmd-head">
-        <span className="tnexus-cmd-kicker">{cardTitle(kind, decided, ran, t)}</span>
+        <span className="tnexus-cmd-kicker">
+          <span className={`tnexus-tool-status status-${ran ? 'done' : 'failed'}`}>
+            {ran ? '✓' : '✕'}
+          </span>{' '}
+          {cardTitle(kind, decided, ran, t)}
+        </span>
+        {parsed.exitCode !== null && parsed.exitCode !== 0 && (
+          <span className="tnexus-exit-badge failed">exit {parsed.exitCode}</span>
+        )}
         {approval.dangerous && !decided && (
           <span className="tnexus-cmd-risk">{t('highRiskCmd')}</span>
         )}
+        <button
+          type="button"
+          className="tnexus-code-btn"
+          onClick={() => {
+            void navigator.clipboard.writeText(displayCommand(approval.command));
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1400);
+          }}
+        >
+          {copied ? '✓' : t('copy')}
+        </button>
       </div>
       <pre className="tnexus-cmd-pre">
         <span className="tnexus-cmd-prompt">{kind === 'command' ? '$' : '›'}</span>{' '}
         {displayCommand(approval.command)}
       </pre>
-      {approval.output && <pre className="tnexus-cmd-out">{approval.output}</pre>}
+      {parsed.body && (
+        <div className="tnexus-cmd-out-wrap">
+          <button
+            type="button"
+            className="tnexus-cmd-out-toggle"
+            aria-expanded={outOpen}
+            onClick={() => setOutOpen((v) => !v)}
+          >
+            <span>{outOpen ? '▾' : '▸'}</span>
+            <span>{outOpen ? `隐藏输出 (${lineCount} 行)` : `查看输出 (${lineCount} 行)`}</span>
+          </button>
+          {outOpen && <pre className="tnexus-cmd-out">{parsed.body}</pre>}
+        </div>
+      )}
       {!decided && (
         <div className="tnexus-cmd-actions">
           <button
@@ -303,10 +340,10 @@ function cardTitle(
   t: (key: 'cmdReview' | 'cmdRan' | 'cmdSkipped' | 'writeReview' | 'mcpReview') => string
 ): string {
   if (kind === 'write') {
-    return decided ? (ran ? t('cmdRan') : t('cmdSkipped')) : t('writeReview');
+    return decided ? (ran ? '已允许修改' : '已拒绝修改') : t('writeReview');
   }
   if (kind === 'mcp') {
-    return decided ? (ran ? t('cmdRan') : t('cmdSkipped')) : t('mcpReview');
+    return decided ? (ran ? '已运行 MCP' : '已拒绝 MCP') : t('mcpReview');
   }
   return decided ? (ran ? t('cmdRan') : t('cmdSkipped')) : t('cmdReview');
 }

@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use anyhow::{bail, Context, Result};
@@ -170,6 +171,7 @@ pub async fn download(
         bail!("发布版本与请求版本不一致: latest={}", result.latest_version);
     }
     let asset = pick_asset(&result, asset_name.as_deref())?;
+    validate_asset_name(&wanted)?;
     validate_asset_name(&asset.name)?;
     let dir = tnexus_home()
         .join("updates")
@@ -258,11 +260,13 @@ pub(crate) fn load_state() -> UpdateState {
 }
 
 pub(crate) fn save_state(state: &UpdateState) -> Result<()> {
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     let path = state_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
     fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(state)?))?;
     fs::rename(&tmp, &path).with_context(|| format!("replace {}", path.display()))?;
     Ok(())

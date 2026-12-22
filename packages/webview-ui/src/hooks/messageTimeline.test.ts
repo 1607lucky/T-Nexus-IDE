@@ -201,4 +201,31 @@ describe('applyAgentEvent tool result pairing', () => {
     expect(subagents[0].detail).toContain('step 1/20');
     expect(subagents[1].detail).toBe('started');
   });
+
+  it('caps runaway streamed tool output and preserves earlier block references', () => {
+    let msg = emptyMessage();
+    msg = applyAgentEvent(msg, {
+      kind: 'tool_call',
+      tool_call_id: 'tc-big',
+      tool_name: 'run_command',
+      arguments: '{"command":"yes"}',
+    } as AgentEventKind);
+    const firstBlock = msg.blocks?.[0];
+    const chunk = 'x'.repeat(20_000);
+    for (let i = 0; i < 6; i += 1) {
+      msg = applyAgentEvent(msg, {
+        kind: 'tool_output_delta',
+        tool_call_id: 'tc-big',
+        delta: chunk,
+      } as AgentEventKind);
+    }
+    expect(msg.tools?.[0].output?.length).toBeLessThanOrEqual(65_536);
+    expect(msg.tools?.[0].output?.startsWith('... [earlier output truncated]')).toBe(true);
+
+    for (let i = 0; i < 500; i += 1) {
+      msg = applyAgentEvent(msg, { kind: 'text_delta', delta: 'a' } as AgentEventKind);
+    }
+    expect(msg.blocks?.[0]).toBe(firstBlock);
+    expect(msg.content.length).toBe(500);
+  });
 });

@@ -42,6 +42,7 @@ interface TabSyncDeps {
 }
 
 function applyTabState(d: TabSyncDeps, target: OpenChatTab): void {
+  d.clearQueue();
   d.activeReqIdRef.current = target.activeRequestId ?? null;
   d.setBusy(Boolean(target.busy));
   d.setSessionId(target.id);

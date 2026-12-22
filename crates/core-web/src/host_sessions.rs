@@ -42,7 +42,7 @@ pub async fn delete_session(payload: &Value) -> Result<Vec<Value>> {
 pub async fn mutate_session(
     kind: &str,
     payload: &Value,
-    active_ids: &HashSet<String>,
+    _active_ids: &HashSet<String>,
 ) -> Result<Vec<Value>> {
     let id = payload
         .get("sessionId")
@@ -54,19 +54,15 @@ pub async fn mutate_session(
         .and_then(|v| v.as_str())
         .map(ToOwned::to_owned);
     let rename = kind == "sessions/rename";
-    let active_ids = active_ids.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<Option<Vec<SessionSummary>>> {
-        let Some(mut session) = sessions::load_session(&id, &active_ids) else {
-            return Ok(None);
-        };
         if rename {
-            if let Some(title) = title {
-                session.title = title;
+            match title {
+                Some(t) => sessions::rename_session(&id, t),
+                None => Ok(None),
             }
         } else {
-            session.pinned = !session.pinned;
+            sessions::toggle_pin_session(&id)
         }
-        Ok(Some(sessions::save_session(session)?))
     })
     .await
     .map_err(|err| anyhow::anyhow!("mutate session task failed: {err}"))??;

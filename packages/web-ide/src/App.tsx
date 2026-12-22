@@ -78,10 +78,13 @@ export const WebIdeApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const onOpen = () => openSettings();
+    const onOpen = () => {
+      setRoute({ kind: 'settings' });
+      writeRoute({ kind: 'settings' }, 'push');
+    };
     window.addEventListener('tnexus-open-settings', onOpen);
     return () => window.removeEventListener('tnexus-open-settings', onOpen);
-  });
+  }, []);
 
   useEffect(() => {
     const onPopState = () => {

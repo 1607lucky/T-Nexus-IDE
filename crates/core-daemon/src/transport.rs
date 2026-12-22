@@ -127,11 +127,14 @@ async fn write_stdout(mut rx: mpsc::UnboundedReceiver<String>) {
 
 fn write_port_file(port: u16) -> Result<()> {
     let path = port_file_path();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&path, format!("{port}\n")).context("write daemon port file")?;
-    Ok(())
+    atomic_write(&path, &format!("{port}\n")).context("write daemon port file")
+}
+
+fn user_home() -> PathBuf {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
 }
 
 fn port_file_path() -> PathBuf {
@@ -140,22 +143,30 @@ fn port_file_path() -> PathBuf {
             return PathBuf::from(path);
         }
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join(".t-nexus").join("daemon.port")
+    user_home().join(".t-nexus").join("daemon.port")
 }
 
 pub fn persist_agent_done(session_id: &str, request_id: &str) {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    let dir = PathBuf::from(home).join(".t-nexus");
-    let _ = std::fs::create_dir_all(&dir);
+    let path = user_home().join(".t-nexus").join("last-agent-done.json");
     let body = serde_json::json!({
         "session_id": session_id,
         "request_id": request_id,
         "at": unix_ms(),
     });
-    if let Err(err) = std::fs::write(dir.join("last-agent-done.json"), format!("{body}\n")) {
+    if let Err(err) = atomic_write(&path, &format!("{body}\n")) {
         warn!("Failed to persist agent completion: {err}");
     }
+}
+
+fn atomic_write(path: &std::path::Path, content: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, content)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 fn unix_ms() -> u128 {

@@ -22,10 +22,37 @@ pub struct McpToolInfo {
 }
 
 pub struct McpClient {
-    _child: Child,
+    child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: u64,
+}
+
+impl Drop for McpClient {
+    fn drop(&mut self) {
+        if let Some(pid) = self.child.id() {
+            #[cfg(unix)]
+            {
+                let pgid = format!("-{pid}");
+                let _ = std::process::Command::new("kill")
+                    .args(["-KILL", &pgid])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+            }
+            #[cfg(windows)]
+            {
+                let _ = std::process::Command::new("taskkill")
+                    .args(["/PID", &pid.to_string(), "/T", "/F"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+            }
+        }
+        let _ = self.child.start_kill();
+    }
 }
 
 impl McpClient {
@@ -35,6 +62,8 @@ impl McpClient {
         cancel: &CancellationToken,
     ) -> Result<Self> {
         let mut cmd = Command::new(&cfg.command);
+        #[cfg(unix)]
+        cmd.process_group(0);
         cmd.args(&cfg.args)
             .envs(&cfg.env)
             .current_dir(workspace_root)
@@ -56,7 +85,7 @@ impl McpClient {
             .context("MCP server child missing stdout pipe")?;
 
         let mut client = Self {
-            _child: child,
+            child,
             stdin,
             stdout: BufReader::new(stdout),
             next_id: 1,

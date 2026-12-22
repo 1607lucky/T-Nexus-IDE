@@ -2,6 +2,9 @@ import type { AgentEventKind } from '@t-nexus/shared-protocol';
 import { ChatMessage, TimelineBlock, ToolTrace } from '../types';
 import { finalizePendingTools } from './finalizeMessage';
 
+const MAX_STREAMED_TOOL_OUTPUT = 65_536;
+const TRUNCATED_PREFIX = '... [earlier output truncated]\n';
+
 export function applyAgentEvent(msg: ChatMessage, ev: AgentEventKind): ChatMessage {
   return { ...applyAgentEventInner(msg, ev), lastActivityAt: Date.now() };
 }
@@ -12,6 +15,7 @@ function applyAgentEventInner(msg: ChatMessage, ev: AgentEventKind): ChatMessage
       return withBlocks(
         {
           ...msg,
+          phase: undefined,
           tools: [
             ...(msg.tools || []),
             {
@@ -44,6 +48,7 @@ function applyAgentEventInner(msg: ChatMessage, ev: AgentEventKind): ChatMessage
       return withBlocks(
         {
           ...msg,
+          phase: undefined,
           questions: [
             ...(msg.questions || []),
             { questionId: ev.question_id, prompt: ev.prompt, options: ev.options },
@@ -100,6 +105,7 @@ function applyAgentEventInner(msg: ChatMessage, ev: AgentEventKind): ChatMessage
       return withBlocks(
         {
           ...msg,
+          phase: undefined,
           approvals: [
             ...(msg.approvals || []),
             {
@@ -130,19 +136,22 @@ function applyAgentEventInner(msg: ChatMessage, ev: AgentEventKind): ChatMessage
     case 'subagent_status':
       return withBlocks(msg, (blocks) => {
         closeThinking(blocks);
-        const existing = blocks.find((b) => b.kind === 'subagent' && b.name === ev.name);
-        if (existing && existing.kind === 'subagent') {
-          existing.detail = `${existing.detail}\n${ev.detail}`.trim();
-          return;
+        const idx = blocks.findIndex((b) => b.kind === 'subagent' && b.name === ev.name);
+        if (idx >= 0) {
+          const existing = blocks[idx];
+          if (existing.kind === 'subagent') {
+            blocks[idx] = { ...existing, detail: `${existing.detail}\n${ev.detail}`.trim() };
+            return;
+          }
         }
         blocks.push({ kind: 'subagent', name: ev.name, detail: ev.detail });
       });
     case 'status':
-      return { ...msg, phase: ev.phase };
+      return { ...msg, phase: ev.phase || undefined };
     case 'error':
-      return finalizePendingTools({ ...msg, error: ev.message }, Date.now());
+      return finalizePendingTools({ ...msg, phase: undefined, error: ev.message }, Date.now());
     case 'done':
-      return finalizePendingTools(finalizeReasoning(msg), Date.now());
+      return finalizePendingTools(finalizeReasoning({ ...msg, phase: undefined }), Date.now());
   }
 }
 
@@ -151,6 +160,7 @@ function applyReasoningDelta(msg: ChatMessage, delta: string): ChatMessage {
   return withBlocks(
     {
       ...msg,
+      phase: undefined,
       reasoning: (msg.reasoning || '') + delta,
       reasoningStartedAt: msg.reasoningStartedAt ?? startedAt,
       reasoningEndedAt: undefined,
@@ -158,7 +168,7 @@ function applyReasoningDelta(msg: ChatMessage, delta: string): ChatMessage {
     (blocks) => {
       const last = blocks[blocks.length - 1];
       if (last?.kind === 'thinking' && !last.endedAt) {
-        last.text += delta;
+        blocks[blocks.length - 1] = { ...last, text: last.text + delta };
         return;
       }
       blocks.push({ kind: 'thinking', text: delta, startedAt, endedAt: undefined });
@@ -170,6 +180,7 @@ function applyTextDelta(msg: ChatMessage, delta: string): ChatMessage {
   return withBlocks(
     {
       ...msg,
+      phase: undefined,
       content: msg.content + delta,
       reasoningEndedAt: endReasoningAt(msg),
     },
@@ -177,7 +188,7 @@ function applyTextDelta(msg: ChatMessage, delta: string): ChatMessage {
       closeThinking(blocks);
       const last = blocks[blocks.length - 1];
       if (last?.kind === 'text') {
-        last.text += delta;
+        blocks[blocks.length - 1] = { ...last, text: last.text + delta };
         return;
       }
       blocks.push({ kind: 'text', text: delta });
@@ -217,7 +228,11 @@ function appendToolDelta(
   const list = [...(msg.tools || [])];
   const idx = findToolIndex(list, toolCallId);
   if (idx >= 0) {
-    list[idx] = { ...list[idx], output: `${list[idx].output || ''}${delta}` };
+    let next = `${list[idx].output || ''}${delta}`;
+    if (next.length > MAX_STREAMED_TOOL_OUTPUT) {
+      next = `${TRUNCATED_PREFIX}${next.slice(-(MAX_STREAMED_TOOL_OUTPUT - TRUNCATED_PREFIX.length))}`;
+    }
+    list[idx] = { ...list[idx], output: next };
   }
   return { ...msg, tools: list };
 }
@@ -280,7 +295,7 @@ function attachApprovalOutput(
 }
 
 function withBlocks(msg: ChatMessage, mutate: (blocks: TimelineBlock[]) => void): ChatMessage {
-  const blocks = [...(msg.blocks || [])].map((b) => ({ ...b }));
+  const blocks = [...(msg.blocks || [])];
   mutate(blocks);
   return { ...msg, blocks };
 }
@@ -288,6 +303,6 @@ function withBlocks(msg: ChatMessage, mutate: (blocks: TimelineBlock[]) => void)
 function closeThinking(blocks: TimelineBlock[]): void {
   const last = blocks[blocks.length - 1];
   if (last?.kind === 'thinking' && !last.endedAt) {
-    last.endedAt = Date.now();
+    blocks[blocks.length - 1] = { ...last, endedAt: Date.now() };
   }
 }

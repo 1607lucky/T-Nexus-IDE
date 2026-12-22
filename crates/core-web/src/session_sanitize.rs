@@ -148,6 +148,16 @@ fn sanitize_interrupted_message(msg: &mut Value) -> bool {
             }
         }
     }
+    if let Some(questions) = obj.get_mut("questions").and_then(Value::as_array_mut) {
+        for question in questions.iter_mut() {
+            if let Some(q) = question.as_object_mut() {
+                if q.get("answer").is_none_or(Value::is_null) {
+                    q.insert("answer".into(), Value::String("已中断".into()));
+                    changed = true;
+                }
+            }
+        }
+    }
     changed
 }
 
@@ -170,7 +180,8 @@ mod tests {
             "role": "assistant",
             "streaming": true,
             "startedAt": 1000,
-            "approvals": [{ "approvalId": "a1" }, { "approvalId": "a2", "decision": "approved" }]
+            "approvals": [{ "approvalId": "a1" }, { "approvalId": "a2", "decision": "approved" }],
+            "questions": [{ "questionId": "q1" }, { "questionId": "q2", "answer": "Option A" }]
         });
         assert!(sanitize_interrupted_message(&mut msg));
         assert_eq!(msg["streaming"], Value::Bool(false));
@@ -183,6 +194,14 @@ mod tests {
         assert_eq!(
             msg["approvals"][1]["decision"],
             Value::String("approved".into())
+        );
+        assert_eq!(
+            msg["questions"][0]["answer"],
+            Value::String("已中断".into())
+        );
+        assert_eq!(
+            msg["questions"][1]["answer"],
+            Value::String("Option A".into())
         );
         assert!(!sanitize_interrupted_message(&mut msg));
     }

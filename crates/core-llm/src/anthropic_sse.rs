@@ -26,16 +26,15 @@ where
     let mut stream = resp.bytes_stream();
     let mut buffer = String::new();
     let mut state = AnthropicStreamState::default();
+    let mut guard = crate::stream_guard::StreamGuard::new();
 
     loop {
+        let wait = guard.next_timeout()?;
         let next_chunk = tokio::select! {
-            _ = cancel.cancelled() => return Ok((state.content, Vec::new())),
-            item = tokio::time::timeout(crate::STREAM_IDLE_TIMEOUT, stream.next()) => match item {
+            _ = cancel.cancelled() => anyhow::bail!("Cancelled"),
+            item = tokio::time::timeout(wait, stream.next()) => match item {
                 Ok(item) => item,
-                Err(_) => anyhow::bail!(
-                    "Anthropic stream timed out after {}s without data",
-                    crate::STREAM_IDLE_TIMEOUT.as_secs()
-                ),
+                Err(_) => return Err(guard.timeout_error()),
             },
         };
         let Some(chunk_res) = next_chunk else {
@@ -54,7 +53,13 @@ where
             let line = buffer[..pos].trim().to_string();
             buffer.drain(..=pos);
             if let Some(data) = line.strip_prefix("data:") {
-                apply_sse_json(data.trim(), &mut state, on_delta);
+                let (progressed, reasoning_chars) =
+                    apply_sse_json(data.trim(), &mut state, on_delta);
+                if reasoning_chars > 0 {
+                    guard.note_reasoning_chars(reasoning_chars)?;
+                } else if progressed {
+                    guard.note_progress();
+                }
             }
         }
     }
@@ -75,9 +80,9 @@ fn apply_sse_json<F: FnMut(StreamDelta)>(
     raw: &str,
     state: &mut AnthropicStreamState,
     on_delta: &mut F,
-) {
+) -> (bool, usize) {
     let Ok(val) = serde_json::from_str::<Value>(raw) else {
-        return;
+        return (false, 0);
     };
     let ev_type = val.get("type").and_then(Value::as_str).unwrap_or("");
     let index = val.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -96,28 +101,38 @@ fn apply_sse_json<F: FnMut(StreamDelta)>(
                     .unwrap_or("")
                     .to_string();
                 state.tools.insert(index, (id, name, String::new()));
+                return (true, 0);
             }
         }
     } else if ev_type == "content_block_delta" {
         let Some(delta) = val.get("delta") else {
-            return;
+            return (false, 0);
         };
         match delta.get("type").and_then(Value::as_str).unwrap_or("") {
             "text_delta" => {
                 if let Some(text) = delta.get("text").and_then(Value::as_str) {
-                    state.content.push_str(text);
-                    on_delta(StreamDelta::Text(text.to_string()));
+                    if !text.is_empty() {
+                        state.content.push_str(text);
+                        on_delta(StreamDelta::Text(text.to_string()));
+                        return (true, 0);
+                    }
                 }
             }
             "thinking_delta" => {
                 if let Some(t) = delta.get("thinking").and_then(Value::as_str) {
-                    on_delta(StreamDelta::Reasoning(t.to_string()));
+                    if !t.is_empty() {
+                        on_delta(StreamDelta::Reasoning(t.to_string()));
+                        return (true, t.chars().count());
+                    }
                 }
             }
             "input_json_delta" => {
                 if let Some(part) = delta.get("partial_json").and_then(Value::as_str) {
-                    if let Some(entry) = state.tools.get_mut(&index) {
-                        entry.2.push_str(part);
+                    if !part.is_empty() {
+                        if let Some(entry) = state.tools.get_mut(&index) {
+                            entry.2.push_str(part);
+                            return (true, 0);
+                        }
                     }
                 }
             }
@@ -125,7 +140,9 @@ fn apply_sse_json<F: FnMut(StreamDelta)>(
         }
     } else if ev_type == "message_stop" {
         state.saw_stop = true;
+        return (true, 0);
     }
+    (false, 0)
 }
 
 #[cfg(test)]

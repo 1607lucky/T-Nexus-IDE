@@ -35,7 +35,30 @@ pub fn resolve_safe_path(workspace_root: &Path, rel: &str) -> Result<PathBuf> {
         bail!("Access blocked by workspace ignore file: {rel}");
     }
 
-    Ok(workspace_root.join(rel_path))
+    let candidate = workspace_root.join(rel_path);
+    verify_within_workspace(workspace_root, &candidate, rel)?;
+    Ok(candidate)
+}
+
+/// Rejects symlink escapes where an existing target or its nearest existing
+/// parent resolves outside `workspace_root`.
+fn verify_within_workspace(workspace_root: &Path, candidate: &Path, rel: &str) -> Result<()> {
+    let Ok(canon_root) = workspace_root.canonicalize() else {
+        return Ok(());
+    };
+    let mut probe = candidate.to_path_buf();
+    while !probe.exists() {
+        if !probe.pop() {
+            return Ok(());
+        }
+    }
+    let Ok(canon_probe) = probe.canonicalize() else {
+        return Ok(());
+    };
+    if !canon_probe.starts_with(&canon_root) {
+        bail!("Symlink escape outside workspace is not allowed: {rel}");
+    }
+    Ok(())
 }
 
 /// Returns the display folder name for a workspace root.
@@ -209,5 +232,22 @@ mod tests {
         assert_eq!(root, Path::new("/tmp/ws/proj-b"));
         assert_eq!(abs, PathBuf::from("/tmp/ws/proj-b/src/main.go"));
         assert_eq!(inner, "src/main.go");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn blocks_symlink_escape_outside_workspace() {
+        let base = std::env::temp_dir().join(format!("tnexus-sym-{}", std::process::id()));
+        let ws = base.join("ws");
+        let outside = base.join("outside");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secret.txt"), "top-secret").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), ws.join("leak.txt")).unwrap();
+
+        assert!(resolve_safe_path(&ws, "leak.txt").is_err());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

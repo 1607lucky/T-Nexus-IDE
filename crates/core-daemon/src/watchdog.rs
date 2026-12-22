@@ -17,14 +17,29 @@ const MAX_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 const MIN_CHECK_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Shared clock the emit loop updates on every agent event.
-pub type ActivityClock = Arc<AtomicU64>;
+/// Can be paused while waiting for user approval or question input so the
+/// watchdog never cancels a run that is legitimately waiting on a human.
+pub struct ActivityState {
+    last_ms: AtomicU64,
+    paused: AtomicBool,
+}
+
+pub type ActivityClock = Arc<ActivityState>;
 
 pub fn new_activity_clock() -> ActivityClock {
-    Arc::new(AtomicU64::new(now_ms()))
+    Arc::new(ActivityState {
+        last_ms: AtomicU64::new(now_ms()),
+        paused: AtomicBool::new(false),
+    })
 }
 
 pub fn touch(clock: &ActivityClock) {
-    clock.store(now_ms(), Ordering::Relaxed);
+    clock.last_ms.store(now_ms(), Ordering::Relaxed);
+}
+
+pub fn set_paused(clock: &ActivityClock, paused: bool) {
+    clock.last_ms.store(now_ms(), Ordering::Relaxed);
+    clock.paused.store(paused, Ordering::Relaxed);
 }
 
 /// Watches an activity clock and cancels the run when it goes silent too long.
@@ -45,7 +60,10 @@ impl Watchdog {
                 if done_task.load(Ordering::Relaxed) || token.is_cancelled() {
                     return;
                 }
-                let idle = now_ms().saturating_sub(clock.load(Ordering::Relaxed));
+                if clock.paused.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let idle = now_ms().saturating_sub(clock.last_ms.load(Ordering::Relaxed));
                 if idle >= limit_ms {
                     warn!(
                         "agent watchdog: no activity for {}s, cancelling request",
@@ -99,20 +117,38 @@ mod tests {
     #[test]
     fn touch_advances_clock() {
         let clock = new_activity_clock();
-        let before = clock.load(Ordering::Relaxed);
+        let before = clock.last_ms.load(Ordering::Relaxed);
         std::thread::sleep(Duration::from_millis(5));
         touch(&clock);
-        assert!(clock.load(Ordering::Relaxed) >= before);
+        assert!(clock.last_ms.load(Ordering::Relaxed) >= before);
     }
 
     #[tokio::test]
     async fn watchdog_cancels_after_idle() {
         std::env::set_var("TNEXUS_AGENT_IDLE_TIMEOUT_SECS", "1");
         let token = CancellationToken::new();
-        let clock = Arc::new(AtomicU64::new(now_ms() - 5_000));
+        let clock = Arc::new(ActivityState {
+            last_ms: AtomicU64::new(now_ms() - 5_000),
+            paused: AtomicBool::new(false),
+        });
         let watchdog = Watchdog::start(token.clone(), clock);
         tokio::time::sleep(Duration::from_millis(1_800)).await;
         assert!(token.is_cancelled());
+        watchdog.finish();
+        std::env::remove_var("TNEXUS_AGENT_IDLE_TIMEOUT_SECS");
+    }
+
+    #[tokio::test]
+    async fn paused_watchdog_does_not_cancel_while_waiting_for_user() {
+        std::env::set_var("TNEXUS_AGENT_IDLE_TIMEOUT_SECS", "1");
+        let token = CancellationToken::new();
+        let clock = Arc::new(ActivityState {
+            last_ms: AtomicU64::new(now_ms() - 5_000),
+            paused: AtomicBool::new(true),
+        });
+        let watchdog = Watchdog::start(token.clone(), clock);
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(!token.is_cancelled());
         watchdog.finish();
         std::env::remove_var("TNEXUS_AGENT_IDLE_TIMEOUT_SECS");
     }
