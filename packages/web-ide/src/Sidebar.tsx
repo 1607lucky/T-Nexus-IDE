@@ -1,24 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { OpenChatTab, SavedSessionSummary } from '@chat/types';
 import { WorkspaceTarget } from './api';
+import { GroupBlock } from './SidebarGroup';
 import { buildGroups, isGroupCollapsed, SessionFilter, UnifiedSession } from './sidebarGroups';
 export type { UnifiedSession } from './sidebarGroups';
 import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CloseIcon,
-  EditIcon,
-  FolderIcon,
   MoonIcon,
   PanelLeftIcon,
-  PinIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
   SparklesIcon,
   SunIcon,
-  TrashIcon,
-  WorkspaceIcon,
 } from './Icons';
 
 const GROUP_COLLAPSED_KEY = 'tnexus-sidebar-group-collapsed';
@@ -45,8 +38,6 @@ interface SidebarProps {
   activeTargetPath: string;
   resolvedTheme: 'dark' | 'light';
   onToggleCollapse: () => void;
-  /** Opens the dedicated project/workspace/unbound page for a group key. */
-  onOpenProject: (path: string) => void;
   onNewSession: (presetTarget?: WorkspaceTarget) => void;
   onQuickNewSession: (target: WorkspaceTarget) => void;
   onRemoveTarget: (target: WorkspaceTarget) => void;
@@ -151,97 +142,20 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
           groups.map((group) => {
             const collapsed = isGroupCollapsed(group, collapsedOverrides, now);
             return (
-              <div key={group.key} className="tn-group">
-                <div
-                  className={`tn-group-head${group.path === p.activeTargetPath ? ' active' : ''}${
-                    collapsed ? ' collapsed' : ''
-                  }`}
-                  title={group.path || '未绑定项目'}
-                >
-                  <button
-                    type="button"
-                    className="tn-group-chevron-btn"
-                    aria-expanded={!collapsed}
-                    aria-label={collapsed ? '展开会话列表' : '收起会话列表'}
-                    onClick={() => toggleGroup(group.key)}
-                  >
-                    <span className="tn-group-chevron" aria-hidden="true">
-                      {collapsed ? <ChevronRightIcon size={12} /> : <ChevronDownIcon size={12} />}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="tn-group-toggle"
-                    title={`打开「${group.name}」页面`}
-                    onClick={() => p.onOpenProject(group.path || '__unbound__')}
-                  >
-                    <span className="tn-group-title">
-                      {!group.path ? (
-                        <span className="tn-kind-unbound" title="未绑定项目">
-                          ○
-                        </span>
-                      ) : group.kind === 'workspace' ? (
-                        <WorkspaceIcon size={13} className="tn-kind-icon kind-workspace" />
-                      ) : (
-                        <FolderIcon size={13} className="tn-kind-icon kind-project" />
-                      )}
-                      <span className="tn-truncate">{group.name}</span>
-                      {group.path && group.kind === 'workspace' && (
-                        <span className="tn-kind-tag">工作空间</span>
-                      )}
-                    </span>
-                  </button>
-                  {collapsed && group.items.length > 0 && (
-                    <span className="tn-group-count">{group.items.length}</span>
-                  )}
-                  {group.path && (
-                    <div className="tn-group-tools">
-                      <button
-                        type="button"
-                        className="tn-icon-ghost tn-group-add"
-                        title={`快速新建「${group.name}」${group.kind === 'workspace' ? '工作空间' : '项目'}会话`}
-                        onClick={() => {
-                          const target: WorkspaceTarget = group.target ?? {
-                            kind: group.kind,
-                            name: group.name,
-                            path: group.path,
-                            primary: group.path,
-                            updatedAt: Date.now(),
-                          };
-                          p.onQuickNewSession(target);
-                        }}
-                      >
-                        <PlusIcon size={13} />
-                      </button>
-                      {group.target && (
-                        <button
-                          type="button"
-                          className="tn-icon-ghost tn-group-add"
-                          title={`从列表移除「${group.name}」（不删本地项目文件）`}
-                          onClick={() => group.target && p.onRemoveTarget(group.target)}
-                        >
-                          <CloseIcon size={12} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                {!collapsed && (
-                  <div className="tn-group-items">
-                    {group.items.map((item) => (
-                      <SessionRow
-                        key={item.id}
-                        item={item}
-                        active={item.id === p.activeSessionId}
-                        onSelect={() => p.onSelectSession(item)}
-                        onPin={() => p.onPinSession(item.id)}
-                        onRename={(nextTitle) => p.onRenameSession(item.id, nextTitle)}
-                        onDelete={() => p.onDeleteSession(item.id)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
+              <GroupBlock
+                key={group.key}
+                group={group}
+                collapsed={collapsed}
+                activeTargetPath={p.activeTargetPath}
+                activeSessionId={p.activeSessionId}
+                onToggle={() => toggleGroup(group.key)}
+                onQuickNewSession={p.onQuickNewSession}
+                onRemoveTarget={p.onRemoveTarget}
+                onSelectSession={p.onSelectSession}
+                onPinSession={p.onPinSession}
+                onRenameSession={p.onRenameSession}
+                onDeleteSession={p.onDeleteSession}
+              />
             );
           })
         )}
@@ -263,95 +177,5 @@ export const Sidebar: React.FC<SidebarProps> = (p) => {
         </button>
       </div>
     </aside>
-  );
-};
-
-const SessionRow: React.FC<{
-  item: UnifiedSession;
-  active: boolean;
-  onSelect: () => void;
-  onPin: () => void;
-  onRename: (nextTitle: string) => void;
-  onDelete: () => void;
-}> = ({ item, active, onSelect, onPin, onRename, onDelete }) => {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-
-  const commit = () => {
-    const trimmed = draft.trim();
-    setEditing(false);
-    if (trimmed && trimmed !== item.title) {
-      onRename(trimmed);
-    }
-  };
-
-  if (editing) {
-    return (
-      <div className={`tn-session-row${active ? ' active' : ''}`}>
-        <input
-          className="tn-session-rename-input"
-          autoFocus
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) {
-              return;
-            }
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              commit();
-            } else if (e.key === 'Escape') {
-              setEditing(false);
-            }
-          }}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className={`tn-session-row${active ? ' active' : ''}`}>
-      <button
-        type="button"
-        className="tn-session-btn"
-        onClick={onSelect}
-        onDoubleClick={() => {
-          setDraft(item.title === 'New Chat' ? '' : item.title);
-          setEditing(true);
-        }}
-        title={item.title}
-      >
-        {item.pendingApproval && <span className="tn-dot-approval" aria-label="待审核" />}
-        {!item.pendingApproval && item.busy && (
-          <span className="tn-dot-running" aria-label="运行中" />
-        )}
-        {!item.pendingApproval && !item.busy && item.unread && (
-          <span className="tn-dot-unread" aria-label="未读" />
-        )}
-        {item.pinned && <PinIcon size={11} className="tn-pin-mark" />}
-        <span className="tn-truncate">{item.title === 'New Chat' ? '新对话' : item.title}</span>
-        {item.pendingApproval && <span className="tn-approval-tag">待审核</span>}
-      </button>
-      <div className="tn-session-actions">
-        <button type="button" className="tn-icon-ghost" title="置顶" onClick={onPin}>
-          <PinIcon size={12} />
-        </button>
-        <button
-          type="button"
-          className="tn-icon-ghost"
-          title="重命名"
-          onClick={() => {
-            setDraft(item.title === 'New Chat' ? '' : item.title);
-            setEditing(true);
-          }}
-        >
-          <EditIcon size={12} />
-        </button>
-        <button type="button" className="tn-icon-ghost" title="删除" onClick={onDelete}>
-          <TrashIcon size={12} />
-        </button>
-      </div>
-    </div>
   );
 };

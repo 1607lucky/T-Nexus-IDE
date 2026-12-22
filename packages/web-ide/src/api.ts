@@ -50,6 +50,19 @@ export function addWorkspaceFolder(path: string): Promise<WorkspaceState> {
   });
 }
 
+export interface WorkspaceRootInfo {
+  name: string;
+  path: string;
+}
+
+export function workspaceRoots(path: string): Promise<WorkspaceRootInfo[]> {
+  return request<WorkspaceRootInfo[]>('/api/workspace/roots', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  });
+}
+
 export function createWorkspace(parent: string, name: string): Promise<WorkspaceState> {
   return request<WorkspaceState>('/api/workspace/create', {
     method: 'POST',

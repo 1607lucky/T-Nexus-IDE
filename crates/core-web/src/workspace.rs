@@ -66,6 +66,36 @@ pub fn open_workspace(path: &Path) -> Result<WorkspaceState> {
     bail!("open a folder or a .code-workspace file");
 }
 
+/// Returns the display name and path of every root inside a target:
+/// for a `.code-workspace` that is its folders, for a plain folder the
+/// folder itself. Powers the workspace → projects breakdown in the UI.
+pub fn workspace_roots(path: &Path) -> Result<Vec<(String, String)>> {
+    reject_dotdot(&path.to_string_lossy())?;
+    let canon = canonicalize_existing(path)?;
+    if canon.is_file() && is_code_workspace(&canon) {
+        let state = open_code_workspace(&canon)?;
+        let mut out = Vec::new();
+        for root in &state.roots {
+            let name = std::path::Path::new(root)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(root)
+                .to_string();
+            out.push((name, root.clone()));
+        }
+        return Ok(out);
+    }
+    if canon.is_dir() {
+        let name = canon
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| canon.display().to_string());
+        return Ok(vec![(name, canon.display().to_string())]);
+    }
+    bail!("not a folder or workspace file: {}", canon.display());
+}
+
 pub fn open_file(path: &Path, current: &WorkspaceState) -> Result<WorkspaceState> {
     reject_dotdot(&path.to_string_lossy())?;
     let path = canonicalize_existing(path)?;
@@ -255,5 +285,30 @@ mod tests {
         assert_eq!(next.roots.len(), 2);
         assert!(next.workspace_file.is_none());
         assert!(add_folder(&state, &a).is_err(), "duplicate rejected");
+    }
+
+    #[test]
+    fn workspace_roots_lists_workspace_folders_and_single_dir() {
+        let dir = tempdir().expect("tempdir");
+        let ws = dir.path().join("ws");
+        let p1 = ws.join("backend");
+        let p2 = ws.join("frontend");
+        fs::create_dir_all(&p1).expect("mkdir p1");
+        fs::create_dir_all(&p2).expect("mkdir p2");
+        let file = ws.join("monorepo.code-workspace");
+        fs::write(
+            &file,
+            r#"{"folders":[{"path":"backend"},{"path":"frontend"}],"settings":{}}"#,
+        )
+        .expect("write ws");
+
+        let roots = workspace_roots(&file).expect("workspace roots");
+        assert_eq!(roots.len(), 2);
+        assert_eq!(roots[0].0, "backend");
+        assert!(roots[0].1.ends_with("/backend") || roots[0].1.ends_with("\\backend"));
+
+        let single = workspace_roots(&p1).expect("single dir");
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].0, "backend");
     }
 }

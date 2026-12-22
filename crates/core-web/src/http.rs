@@ -48,6 +48,7 @@ pub async fn serve() -> Result<()> {
         .route("/api/workspace/open", post(open_workspace))
         .route("/api/workspace/create", post(create_workspace))
         .route("/api/workspace/add-folder", post(add_workspace_folder))
+        .route("/api/workspace/roots", post(workspace_roots))
         .route("/api/workspace/close", post(close_workspace))
         .route("/api/targets", get(http_extra::list_targets))
         .route("/api/targets/create", post(http_extra::create_target))
@@ -163,6 +164,27 @@ async fn create_workspace(
 ) -> Result<Json<WorkspaceState>, AppError> {
     let state = workspace::create_workspace(std::path::Path::new(&body.parent), &body.name)?;
     persist_workspace(&app, state).await
+}
+
+async fn workspace_roots(
+    Json(body): Json<PathBody>,
+) -> Result<Json<Vec<WorkspaceRootInfo>>, AppError> {
+    let roots = tokio::task::spawn_blocking(move || {
+        workspace::workspace_roots(std::path::Path::new(&body.path))
+    })
+    .await
+    .map_err(|err| anyhow::anyhow!("workspace roots task failed: {err}"))??;
+    let out = roots
+        .into_iter()
+        .map(|(name, path)| WorkspaceRootInfo { name, path })
+        .collect();
+    Ok(Json(out))
+}
+
+#[derive(serde::Serialize)]
+struct WorkspaceRootInfo {
+    name: String,
+    path: String,
 }
 
 async fn add_workspace_folder(
