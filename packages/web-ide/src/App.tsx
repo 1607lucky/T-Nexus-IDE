@@ -131,6 +131,7 @@ export const WebIdeApp: React.FC = () => {
             }
           }}
           onSwitchTarget={wb.openBindTarget}
+          onAddFolder={() => void wb.addFolderToWorkspace()}
           onOpenInEditor={() => wb.openEditor()}
           onExport={() => {
             dispatchChatAction({ action: 'export' });

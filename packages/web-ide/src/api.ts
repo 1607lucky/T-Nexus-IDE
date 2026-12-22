@@ -42,6 +42,14 @@ export function openWorkspace(path: string): Promise<WorkspaceState> {
   });
 }
 
+export function addWorkspaceFolder(path: string): Promise<WorkspaceState> {
+  return request<WorkspaceState>('/api/workspace/add-folder', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  });
+}
+
 export function createWorkspace(parent: string, name: string): Promise<WorkspaceState> {
   return request<WorkspaceState>('/api/workspace/create', {
     method: 'POST',

@@ -23,6 +23,7 @@ interface ContextHeaderProps {
   onExpandSidebar: () => void;
   onRenameTitle: (nextTitle: string) => void;
   onSwitchTarget: () => void;
+  onAddFolder?: () => void;
   onOpenInEditor: () => void;
   onExport: () => void;
   onOpenPalette: () => void;
@@ -131,15 +132,30 @@ export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
         />
         <RunningTasksPill runningSessions={p.runningSessions} onSelectSession={p.onSelectSession} />
         {fullPath && (
-          <button
-            type="button"
-            className="tn-btn-subtle"
-            title={`在 ${editorLabel} 中打开当前${isWs ? '工作空间' : '项目'}`}
-            onClick={p.onOpenInEditor}
-          >
-            <ExternalIcon size={13} />
-            <span>在 {editorLabel} 打开</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className="tn-btn-subtle"
+              title={
+                isWs
+                  ? `向工作空间添加一个文件夹（当前 ${p.workspace?.roots?.length ?? 1} 个根目录）`
+                  : '添加文件夹到工作区（多根目录）'
+              }
+              onClick={p.onAddFolder}
+            >
+              <FolderIcon size={13} />
+              <span>添加文件夹</span>
+            </button>
+            <button
+              type="button"
+              className="tn-btn-subtle"
+              title={`在 ${editorLabel} 中打开当前${isWs ? '工作空间' : '项目'}`}
+              onClick={p.onOpenInEditor}
+            >
+              <ExternalIcon size={13} />
+              <span>在 {editorLabel} 打开</span>
+            </button>
+          </>
         )}
         {p.canExport && (
           <button

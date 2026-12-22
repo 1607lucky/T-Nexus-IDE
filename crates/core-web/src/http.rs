@@ -47,6 +47,7 @@ pub async fn serve() -> Result<()> {
         .route("/api/workspace", get(get_workspace))
         .route("/api/workspace/open", post(open_workspace))
         .route("/api/workspace/create", post(create_workspace))
+        .route("/api/workspace/add-folder", post(add_workspace_folder))
         .route("/api/workspace/close", post(close_workspace))
         .route("/api/targets", get(http_extra::list_targets))
         .route("/api/targets/create", post(http_extra::create_target))
@@ -161,6 +162,19 @@ async fn create_workspace(
     Json(body): Json<CreateBody>,
 ) -> Result<Json<WorkspaceState>, AppError> {
     let state = workspace::create_workspace(std::path::Path::new(&body.parent), &body.name)?;
+    persist_workspace(&app, state).await
+}
+
+async fn add_workspace_folder(
+    State(app): State<App>,
+    Json(body): Json<PathBody>,
+) -> Result<Json<WorkspaceState>, AppError> {
+    let current = app.host.workspace.lock().await.clone();
+    let state = tokio::task::spawn_blocking(move || {
+        workspace::add_folder(&current, std::path::Path::new(&body.path))
+    })
+    .await
+    .map_err(|err| anyhow::anyhow!("add folder task failed: {err}"))??;
     persist_workspace(&app, state).await
 }
 

@@ -133,6 +133,63 @@ fn is_code_workspace(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("code-workspace"))
 }
 
+/// Adds a folder to the current workspace. With a `.code-workspace` file the
+/// folder entry is appended there; otherwise the root is added in-memory and
+/// persisted through the normal workspace-state recording.
+pub fn add_folder(state: &WorkspaceState, path: &Path) -> Result<WorkspaceState> {
+    if state.roots.is_empty() {
+        bail!("没有打开的工作区，请先绑定项目或工作空间");
+    }
+    reject_dotdot(&path.to_string_lossy())?;
+    let canon = canonicalize_existing(path)?;
+    if !canon.is_dir() {
+        bail!("只能添加文件夹: {}", canon.display());
+    }
+    let root_str = canon.display().to_string();
+    if state.roots.iter().any(|root| root == &root_str) {
+        bail!("该文件夹已在工作区中: {}", canon.display());
+    }
+    for root in &state.roots {
+        if root_str.starts_with(root.as_str()) || root.starts_with(&root_str) {
+            bail!("文件夹与现有根目录重叠: {}", canon.display());
+        }
+    }
+    let mut next = state.clone();
+    next.roots.push(root_str.clone());
+    if next.primary.is_none() {
+        next.primary = Some(root_str);
+    }
+    if let Some(file) = next.workspace_file.clone() {
+        write_workspace_folders(&PathBuf::from(&file), &next.roots)?;
+    }
+    Ok(next)
+}
+
+/// Rewrites the `folders` array of a `.code-workspace` file, keeping every
+/// other top-level key untouched.
+fn write_workspace_folders(file: &Path, roots: &[String]) -> Result<()> {
+    let raw = fs::read_to_string(file).context("read .code-workspace")?;
+    let mut value: serde_json::Value =
+        serde_json::from_str(&raw).context("parse .code-workspace")?;
+    let base = file.parent().context("workspace file has no parent")?;
+    let folders: Vec<serde_json::Value> = roots
+        .iter()
+        .map(|root| {
+            // Relative to the workspace file's dir; the primary root that
+            // hosts the file itself becomes "." (VS Code convention).
+            let rel = std::path::Path::new(root)
+                .strip_prefix(base)
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|_| root.clone());
+            let rel = if rel.is_empty() { ".".to_string() } else { rel };
+            serde_json::json!({ "path": rel })
+        })
+        .collect();
+    value["folders"] = serde_json::Value::Array(folders);
+    fs::write(file, format!("{}\n", serde_json::to_string_pretty(&value)?))
+        .context("write .code-workspace")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +215,45 @@ mod tests {
         let state = open_workspace(dir.path()).expect("open folder");
         assert_eq!(state.roots.len(), 1);
         assert!(state.workspace_file.is_none());
+    }
+
+    #[test]
+    fn add_folder_extends_roots_and_rewrites_workspace_file() {
+        let dir = tempdir().expect("tempdir");
+        let ws = dir.path().join("ws");
+        let extra = dir.path().join("extra");
+        fs::create_dir_all(&ws).expect("mkdir ws");
+        fs::create_dir_all(&extra).expect("mkdir extra");
+        let state = open_workspace(&ws).expect("open");
+        let file = ws.join("ws.code-workspace");
+        fs::write(&file, r#"{"folders":[{"path":"."}],"settings":{}}"#).expect("write ws file");
+        let state = WorkspaceState {
+            workspace_file: Some(file.display().to_string()),
+            ..state
+        };
+
+        let next = add_folder(&state, &extra).expect("add folder");
+        assert_eq!(next.roots.len(), 2);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).expect("read")).expect("json");
+        assert_eq!(parsed["folders"].as_array().expect("folders").len(), 2);
+
+        // Duplicate and overlapping additions are rejected.
+        assert!(add_folder(&next, &extra).is_err());
+        assert!(add_folder(&next, &ws).is_err());
+    }
+
+    #[test]
+    fn add_folder_without_workspace_persists_roots_only() {
+        let dir = tempdir().expect("tempdir");
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        fs::create_dir_all(&a).expect("mkdir a");
+        fs::create_dir_all(&b).expect("mkdir b");
+        let state = open_workspace(&a).expect("open");
+        let next = add_folder(&state, &b).expect("add");
+        assert_eq!(next.roots.len(), 2);
+        assert!(next.workspace_file.is_none());
+        assert!(add_folder(&state, &a).is_err(), "duplicate rejected");
     }
 }

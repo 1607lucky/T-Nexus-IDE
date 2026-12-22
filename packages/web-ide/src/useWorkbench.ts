@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatStateSnapshot, SessionMode, SessionTarget } from '@chat/types';
 import {
   closeWorkspace,
+  addWorkspaceFolder,
   getSettings,
   getTargets,
   getWorkspace,
   openInExternalEditor,
   openWorkspace,
+  pickNativeDialog,
   removeTarget,
   saveSettings,
   ThemeMode,
@@ -269,6 +271,21 @@ export function useWorkbench() {
     );
   };
 
+  const addFolderToWorkspace = useCallback(async () => {
+    const picked = await pickNativeDialog('folder', '选择要添加到工作区的文件夹');
+    if (picked.cancelled || !picked.path) {
+      return;
+    }
+    try {
+      const next = await addWorkspaceFolder(picked.path);
+      setWorkspace(next);
+      toast.push(`已添加「${picked.path.split('/').pop()}」到工作区`, 'success');
+      postToHost('index/status');
+    } catch (err: unknown) {
+      toast.push(err instanceof Error ? err.message : String(err), 'error');
+    }
+  }, [toast]);
+
   const startUnboundSession = useCallback(() => {
     void closeWorkspace()
       .then((empty) => {
@@ -369,6 +386,7 @@ export function useWorkbench() {
     openBindTarget,
     confirmNewSession,
     startUnboundSession,
+    addFolderToWorkspace,
     handleRemoveTarget,
     handleSessionTargetChange,
     selectUnifiedSession,
