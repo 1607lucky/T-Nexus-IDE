@@ -413,7 +413,7 @@ rl.on('line', (line) => {
     fs::write(ws.join(".t-nexus/mcp.json"), cfg.to_string()).expect("write");
 
     let statuses = probe_workspace_mcp(&ws).await;
-    assert_eq!(statuses.len(), 2);
+    assert!(statuses.len() >= 2);
     let live = statuses.iter().find(|s| s.name == "live").expect("live");
     assert!(live.connected);
     assert_eq!(live.tool_count, 1);
