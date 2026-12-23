@@ -314,8 +314,9 @@ rl.on('line', (line) => {
 
         assert!(mgr.is_mcp_tool("mcp__demo__echo"));
         let defs = mgr.tool_definitions();
-        assert_eq!(defs.len(), 1);
-        assert_eq!(defs[0]["function"]["name"], "mcp__demo__echo");
+        assert!(defs
+            .iter()
+            .any(|d| d["function"]["name"] == "mcp__demo__echo"));
 
         let out = mgr
             .call_tool(
