@@ -22,6 +22,9 @@ use crate::host::HostState;
 pub fn spawn_forwarder(host: Arc<HostState>) {
     tokio::spawn(async move {
         loop {
+            if crate::update_restart::is_shutting_down() {
+                break;
+            }
             let client = match host.daemon().await {
                 Ok(client) => client,
                 Err(_) => {
@@ -79,6 +82,9 @@ pub fn spawn_forwarder(host: Arc<HostState>) {
                 };
                 if connection_lost {
                     host.invalidate_daemon().await;
+                    if crate::update_restart::is_shutting_down() {
+                        return;
+                    }
                     break;
                 }
             }

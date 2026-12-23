@@ -51,6 +51,7 @@ pub async fn post_apply(
     let result = tokio::task::spawn_blocking(move || update::apply(&body.version, body.restart))
         .await
         .map_err(|err| anyhow::anyhow!("apply task join failed: {err}"))??;
+    #[cfg(windows)]
     if result.restarting && std::env::var("TNEXUS_UPDATE_NO_EXIT").ok().as_deref() != Some("1") {
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(600)).await;

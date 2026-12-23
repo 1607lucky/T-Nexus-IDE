@@ -117,7 +117,15 @@ pub async fn serve() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .with_context(|| format!("bind {addr}"))?;
-    axum::serve(listener, router).await?;
+    let server = axum::serve(listener, router)
+        .with_graceful_shutdown(crate::update_restart::wait_for_shutdown());
+    tokio::select! {
+        res = server => { res?; }
+        _ = crate::update_restart::wait_for_force_shutdown() => {
+            info!("Graceful shutdown timed out with active connections; proceeding with restart");
+        }
+    }
+    crate::update_restart::finish_restart_if_pending();
     Ok(())
 }
 

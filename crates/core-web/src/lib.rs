@@ -26,9 +26,12 @@ mod skills_extra;
 mod targets;
 mod update;
 mod update_apply;
+#[cfg(windows)]
+mod update_apply_win;
 mod update_archive;
 mod update_http;
 mod update_net;
+mod update_restart;
 mod update_semver;
 mod workspace;
 mod ws;
