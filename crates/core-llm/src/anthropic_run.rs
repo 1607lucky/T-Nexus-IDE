@@ -89,5 +89,6 @@ where
         tool_calls,
         prompt_tokens,
         completion_tokens,
+        finish_reason: None,
     })
 }

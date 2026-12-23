@@ -167,14 +167,13 @@ export function useNexusSession() {
       return;
     }
     const finishedAt = Date.now();
+    const errText = '后台任务已意外结束，回复可能不完整，可点击重试。';
+    const finalize = (m: (typeof state.messages)[number]) =>
+      m.id === requestId && m.streaming ? finalizeInterruptedMessage(m, finishedAt, errText) : m;
     if (state.activeReqIdRef.current === requestId) {
       setters.setBusy(false);
       state.activeReqIdRef.current = null;
-      setters.setMessages((prev) =>
-        prev.map((m) =>
-          m.id === requestId && m.streaming ? finalizeInterruptedMessage(m, finishedAt) : m
-        )
-      );
+      setters.setMessages((prev) => prev.map(finalize));
     }
     setters.setTabs((prev) =>
       prev.map((tab) => {
@@ -188,9 +187,7 @@ export function useNexusSession() {
           ...tab,
           busy: false,
           activeRequestId: null,
-          messages: tab.messages.map((m) =>
-            m.id === requestId && m.streaming ? finalizeInterruptedMessage(m, finishedAt) : m
-          ),
+          messages: tab.messages.map(finalize),
         };
       })
     );

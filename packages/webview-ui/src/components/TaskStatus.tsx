@@ -21,14 +21,16 @@ export const TaskStatus: React.FC<{
   if (!streaming) {
     const durationMs = finalDuration(message);
     const text = formatDuration(durationMs);
-    if (!text) {
+    const interrupted = Boolean(message.error);
+    if (!text && !interrupted) {
       return null;
     }
     const breakdown = breakdownTitle(message, t);
     return (
-      <div className="tnexus-task-status done">
+      <div className={`tnexus-task-status ${interrupted ? 'interrupted' : 'done'}`}>
         <span className="tnexus-task-meta" title={breakdown}>
-          {t('taskTotal')} {text}
+          {interrupted ? t('taskInterrupted') : t('taskTotal')}
+          {interrupted && text ? ` · ${t('taskTotal')} ${text}` : text ? ` ${text}` : ''}
         </span>
       </div>
     );

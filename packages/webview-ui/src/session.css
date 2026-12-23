@@ -495,8 +495,13 @@ body,
   margin: 6px 0 2px;
 }
 
-.tnexus-task-status.done {
+.tnexus-task-status.done,
+.tnexus-task-status.interrupted {
   margin-top: 4px;
+}
+
+.tnexus-task-status.interrupted .tnexus-task-meta {
+  color: var(--tnexus-ui-editorWarning-foreground, #d7a84a);
 }
 
 .tnexus-task-meta {

@@ -28,15 +28,42 @@ export function finalizePendingTools(msg: ChatMessage, at: number): ChatMessage 
 }
 
 /** Finalize an assistant message that was interrupted mid-stream. */
-export function finalizeInterruptedMessage(msg: ChatMessage, finishedAt: number): ChatMessage {
+export function finalizeInterruptedMessage(
+  msg: ChatMessage,
+  finishedAt: number,
+  errorText?: string
+): ChatMessage {
   const startedAt = msg.startedAt ?? msg.reasoningStartedAt;
+  const blocks = msg.blocks?.map((b) =>
+    b.kind === 'thinking' && !b.endedAt ? { ...b, endedAt: finishedAt } : b
+  );
   return {
     ...finalizePendingTools(msg, finishedAt),
+    ...(blocks ? { blocks } : {}),
     streaming: false,
     finishedAt: msg.finishedAt ?? finishedAt,
     durationMs: msg.durationMs ?? (startedAt ? Math.max(0, finishedAt - startedAt) : undefined),
+    reasoningEndedAt: msg.reasoning && !msg.reasoningEndedAt ? finishedAt : msg.reasoningEndedAt,
     approvals: msg.approvals?.map((a) => (a.decision ? a : { ...a, decision: 'rejected' })),
+    error: msg.error || errorText,
   };
+}
+
+/**
+ * Finalize only messages that are actively streaming (or explicitly targeted by
+ * `targetIds`) with an interruption reason, leaving user messages and already-
+ * completed assistant turns untouched.
+ */
+export function finalizeStreamingMessages(
+  messages: ChatMessage[],
+  finishedAt: number,
+  errorText: string,
+  targetIds?: ReadonlySet<string>
+): ChatMessage[] {
+  return messages.map((m) => {
+    const targeted = Boolean(m.streaming || (m.role === 'assistant' && targetIds?.has(m.id)));
+    return targeted ? finalizeInterruptedMessage(m, finishedAt, errorText) : m;
+  });
 }
 
 /**
@@ -50,14 +77,10 @@ export function finalizeAllInterrupted(
   finishedAt: number,
   errorText = '服务已重启，该轮对话已中断，可点击重试。'
 ): ChatMessage[] {
-  return messages.map((m) => {
-    const interrupted = Boolean(m.streaming || m.id === interruptedId);
-    const finalized = finalizeInterruptedMessage(m, finishedAt);
-    return {
-      ...finalized,
-      finishedAt: interrupted ? finalized.finishedAt : m.finishedAt,
-      durationMs: interrupted ? finalized.durationMs : m.durationMs,
-      error: interrupted ? m.error || errorText : m.error,
-    };
-  });
+  return finalizeStreamingMessages(
+    messages,
+    finishedAt,
+    errorText,
+    interruptedId ? new Set([interruptedId]) : undefined
+  );
 }

@@ -242,7 +242,7 @@ export function useActiveReconcile(
 export function useStreamWatchdog(
   busy: boolean,
   messages: ChatMessage[],
-  cancel: () => void
+  cancel: (reason?: string) => void
 ): void {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
@@ -266,7 +266,7 @@ export function useStreamWatchdog(
       const now = Date.now();
       const last = Math.max(...streaming.map((m) => m.lastActivityAt ?? m.startedAt ?? 0));
       if (last > 0 && now - last >= STREAM_STALL_LIMIT_MS) {
-        cancelRef.current();
+        cancelRef.current('响应超时（超过 120s 无新输出），已自动中断，可点击重试。');
       }
     }, STREAM_STALL_CHECK_MS);
     return () => window.clearInterval(id);

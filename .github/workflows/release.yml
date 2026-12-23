@@ -15,6 +15,23 @@ permissions:
   contents: write
 
 jobs:
+  build-web:
+    name: Build Web IDE
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - name: Upload Web IDE dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: packages/web-ide/dist/
+
   verify:
     name: Quality Gates (9/9)
     runs-on: ubuntu-latest
@@ -34,36 +51,29 @@ jobs:
             .
       - run: npm ci
       - run: ./scripts/verify.sh
-      - name: Upload Web IDE dist
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: packages/web-ide/dist/
 
   build-bundle:
     name: Build ${{ matrix.platform }}
-    needs: verify
+    needs: build-web
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            platform: darwin-arm64
-            bin: tnexus-daemon
-            webbin: tnexus-web
-            ext: tar.gz
-          - os: macos-15-intel
-            platform: darwin-x64
+          - os: macos-14
+            platform: darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
             bin: tnexus-daemon
             webbin: tnexus-web
             ext: tar.gz
           - os: ubuntu-latest
             platform: linux-x64
+            targets: ''
             bin: tnexus-daemon
             webbin: tnexus-web
             ext: tar.gz
           - os: windows-latest
             platform: win32-x64
+            targets: ''
             bin: tnexus-daemon.exe
             webbin: tnexus-web.exe
             ext: zip
@@ -72,6 +82,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
       - name: Cache cargo build
         uses: Swatinem/rust-cache@v2
         with:
@@ -81,19 +93,42 @@ jobs:
         with:
           name: web-dist
           path: packages/web-ide/dist
-      - name: Build release tnexus-daemon & tnexus-web (unix)
-        if: runner.os != 'Windows'
+      - name: Build & package macOS bundles (arm64 + x64)
+        if: runner.os == 'macOS'
+        run: |
+          VERSION=$(node -p 'require("./package.json").version')
+          mkdir -p dist-release
+          build_and_pack() {
+            local target="$1"
+            local plat="$2"
+            cargo build --release --target "$target" -p tnexus-daemon -p tnexus-web || \
+              { echo "::warning::$target build failed once, retrying after cache-less clean of lock contention"; \
+                cargo build --release --target "$target" -p tnexus-daemon -p tnexus-web; }
+            local stage="release-stage/t-nexus-ide-${plat}"
+            mkdir -p "$stage/bin" "$stage/web-dist"
+            cp -R packages/web-ide/dist/* "$stage/web-dist/"
+            cp "target/${target}/release/${{ matrix.bin }}" "$stage/bin/"
+            cp "target/${target}/release/${{ matrix.webbin }}" "$stage/bin/"
+            chmod +x "$stage/bin/${{ matrix.bin }}" "$stage/bin/${{ matrix.webbin }}"
+            echo "$VERSION" > "$stage/VERSION"
+            tar -czf "dist-release/t-nexus-ide-${plat}.tar.gz" -C release-stage "t-nexus-ide-${plat}"
+            shasum -a 256 "dist-release/t-nexus-ide-${plat}.tar.gz" > "dist-release/t-nexus-ide-${plat}.tar.gz.sha256"
+          }
+          build_and_pack aarch64-apple-darwin darwin-arm64
+          build_and_pack x86_64-apple-darwin darwin-x64
+      - name: Build release tnexus-daemon & tnexus-web (Linux)
+        if: runner.os == 'Linux'
         run: |
           cargo build --release -p tnexus-daemon -p tnexus-web || \
           { echo "::warning::build failed once, retrying after cache-less clean of lock contention"; \
             cargo build --release -p tnexus-daemon -p tnexus-web; }
-      - name: Build release tnexus-daemon & tnexus-web (windows)
+      - name: Build release tnexus-daemon & tnexus-web (Windows)
         if: runner.os == 'Windows'
         run: |
           cargo build --release -p tnexus-daemon -p tnexus-web
           if ($LASTEXITCODE -ne 0) { Write-Host "::warning::build failed once, retrying"; cargo build --release -p tnexus-daemon -p tnexus-web }
-      - name: Package portable bundle (Unix)
-        if: runner.os != 'Windows'
+      - name: Package portable bundle (Linux)
+        if: runner.os == 'Linux'
         run: |
           STAGE="release-stage/t-nexus-ide-${{ matrix.platform }}"
           mkdir -p "$STAGE/bin" "$STAGE/web-dist"
@@ -124,7 +159,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [build-bundle]
+    needs: [verify, build-bundle]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

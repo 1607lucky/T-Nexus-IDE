@@ -17,7 +17,11 @@ import {
   SlashCommandItem,
 } from '../types';
 import { applyAgentEvent } from './messageTimeline';
-import { finalizeAllInterrupted, finalizeInterruptedMessage } from './finalizeMessage';
+import {
+  finalizeAllInterrupted,
+  finalizeInterruptedMessage,
+  finalizeStreamingMessages,
+} from './finalizeMessage';
 import {
   buildCompactedMessages,
   formatIndexStatus,
@@ -93,20 +97,16 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     s.requestResync?.();
   },
   'agent/requestsDropped': (p, s) => {
-    // Host reconciled after a daemon reconnect: these requests died without
-    // their terminal events reaching us. The synthesized `agent/event`
-    // (error+done) frames usually handle finalization; this handler is the
-    // safety net for requests that match no known tab message (e.g. before a
-    // tabs/load rehydrate). Never leave a tab stuck busy.
     const ids = new Set((p.request_ids as string[]) || []);
     if (ids.size === 0) {
       return;
     }
     const finishedAt = Date.now();
+    const dropErr = '连接已中断，该轮回复未完成，可点击重试。';
     if (s.activeReqIdRef.current && ids.has(s.activeReqIdRef.current)) {
       s.activeReqIdRef.current = null;
       s.setBusy(false);
-      s.setMessages((prev) => prev.map((m) => finalizeInterruptedMessage(m, finishedAt)));
+      s.setMessages((prev) => finalizeStreamingMessages(prev, finishedAt, dropErr, ids));
     }
     s.setTabs((prev) =>
       prev.map((tab) => {
@@ -120,7 +120,7 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
           ...tab,
           busy: false,
           activeRequestId: null,
-          messages: tab.messages.map((m) => finalizeInterruptedMessage(m, finishedAt)),
+          messages: finalizeStreamingMessages(tab.messages, finishedAt, dropErr, ids),
         };
       })
     );
@@ -148,7 +148,9 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     }
     const active = tabs.find((t) => t.id === p.activeId) ?? tabs[0];
     const restoredMsgs = (active.messages || []).map((m) =>
-      m.streaming && !active.busy ? { ...m, streaming: false } : m
+      m.streaming && !active.busy
+        ? finalizeInterruptedMessage(m, Date.now(), '上次对话已中断，可点击重试。')
+        : m
     );
     const keepingLive = Boolean(
       active.busy && active.activeRequestId && active.activeRequestId === s.activeReqIdRef.current

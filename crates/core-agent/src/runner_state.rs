@@ -76,7 +76,21 @@ impl RunLoopState {
             prompt_tokens: response.prompt_tokens,
             completion_tokens: response.completion_tokens,
         });
+        if response.finish_reason.as_deref() == Some("length") {
+            emit(AgentEventKind::Error {
+                message: "模型输出达到长度上限被截断，未完整结束，可点击继续或重试。".to_string(),
+            });
+            emit(AgentEventKind::Done);
+            return false;
+        }
         if response.tool_calls.is_empty() || tools.is_empty() {
+            if response.content.trim().is_empty() && !response.reasoning_content.trim().is_empty() {
+                emit(AgentEventKind::Error {
+                    message: "模型在思考后意外中止，未输出最终回复，可点击重试。".to_string(),
+                });
+                emit(AgentEventKind::Done);
+                return false;
+            }
             if !tools.is_empty()
                 && !cancel.is_cancelled()
                 && self.absorb_pending_steers(runner, &params.request_id, &response)

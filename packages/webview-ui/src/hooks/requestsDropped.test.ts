@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MutableRefObject } from 'react';
 import { routeHostMessage } from './sessionEvents';
 import type { RouterSetters } from './sessionEvents';
+import { finalizeStreamingMessages } from './finalizeMessage';
 import type { ChatMessage, OpenChatTab } from '../types';
 
 function streamingMessage(id: string): ChatMessage {
@@ -54,10 +55,14 @@ describe('agent/requestsDropped reconciliation', () => {
     const updater = (s.setMessages as ReturnType<typeof vi.fn>).mock.calls[0][0] as (
       prev: ChatMessage[]
     ) => ChatMessage[];
-    const out = updater([streamingMessage('req-dead')]);
-    expect(out[0].streaming).toBe(false);
-    expect(out[0].finishedAt).toBeGreaterThan(0);
-    expect(out[0].approvals).toBeUndefined();
+    const userMsg: ChatMessage = { id: 'u1', role: 'user', content: 'hello' };
+    const out = updater([userMsg, streamingMessage('req-dead')]);
+    expect(out[0]).toBe(userMsg);
+    expect(out[0].finishedAt).toBeUndefined();
+    expect(out[1].streaming).toBe(false);
+    expect(out[1].finishedAt).toBeGreaterThan(0);
+    expect(out[1].error).toBeTruthy();
+    expect(out[1].approvals).toBeUndefined();
   });
 
   it('finalizes only tabs whose dropped request matches', () => {
@@ -101,5 +106,27 @@ describe('agent/requestsDropped reconciliation', () => {
     expect(s.setBusy).not.toHaveBeenCalled();
     expect(s.setMessages).not.toHaveBeenCalled();
     expect(s.setTabs).not.toHaveBeenCalled();
+  });
+
+  it('finalizeStreamingMessages sets error, closes thinking blocks, and leaves user messages untouched', () => {
+    const userMsg: ChatMessage = { id: 'u1', role: 'user', content: '完成了吗' };
+    const stalled: ChatMessage = {
+      id: 'req-stalled',
+      role: 'assistant',
+      content: '',
+      reasoning: 'partial reasoning',
+      reasoningStartedAt: 1_000,
+      streaming: true,
+      startedAt: 1_000,
+      blocks: [{ kind: 'thinking', text: 'partial reasoning', startedAt: 1_000 }],
+    };
+    const out = finalizeStreamingMessages([userMsg, stalled], 121_000, '响应超时，已自动中断');
+    expect(out[0]).toBe(userMsg);
+    expect(out[0].finishedAt).toBeUndefined();
+    expect(out[1].streaming).toBe(false);
+    expect(out[1].error).toBe('响应超时，已自动中断');
+    expect(out[1].finishedAt).toBe(121_000);
+    expect(out[1].reasoningEndedAt).toBe(121_000);
+    expect(out[1].blocks?.[0]).toMatchObject({ kind: 'thinking', endedAt: 121_000 });
   });
 });

@@ -32,6 +32,8 @@ struct StreamUsage {
 struct ToolStreamChoice {
     #[serde(default)]
     delta: ToolStreamDelta,
+    #[serde(default)]
+    finish_reason: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -73,6 +75,7 @@ pub struct ToolStreamAccumulator {
     reasoning: String,
     calls: BTreeMap<usize, ToolCall>,
     usage: Option<(u32, u32)>,
+    finish_reason: Option<String>,
     saw_done: bool,
 }
 
@@ -161,18 +164,22 @@ impl ToolStreamAccumulator {
             }
         }
 
+        if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
+            self.finish_reason = Some(reason);
+        }
+
         if let Some(deltas) = choice.delta.tool_calls {
-            if !deltas.is_empty() {
-                progressed = true;
-            }
             for tc in deltas {
-                self.merge_tool_delta(tc);
+                if self.merge_tool_delta(tc) {
+                    progressed = true;
+                }
             }
         }
         (progressed, reasoning_chars)
     }
 
-    fn merge_tool_delta(&mut self, delta: ToolCallDelta) {
+    fn merge_tool_delta(&mut self, delta: ToolCallDelta) -> bool {
+        let mut added = false;
         let entry = self.calls.entry(delta.index).or_insert_with(|| ToolCall {
             id: format!("call_{}", delta.index),
             call_type: "function".to_string(),
@@ -185,6 +192,7 @@ impl ToolStreamAccumulator {
         if let Some(id) = delta.id {
             if !id.is_empty() {
                 entry.id = id;
+                added = true;
             }
         }
         if let Some(ct) = delta.call_type {
@@ -194,12 +202,19 @@ impl ToolStreamAccumulator {
         }
         if let Some(func) = delta.function {
             if let Some(name) = func.name {
-                entry.function.name.push_str(&name);
+                if !name.is_empty() {
+                    entry.function.name.push_str(&name);
+                    added = true;
+                }
             }
             if let Some(args) = func.arguments {
-                entry.function.arguments.push_str(&args);
+                if !args.is_empty() {
+                    entry.function.arguments.push_str(&args);
+                    added = true;
+                }
             }
         }
+        added
     }
 
     pub fn finish(self) -> ToolStreamResult {
@@ -213,6 +228,7 @@ impl ToolStreamAccumulator {
             reasoning_content: self.reasoning,
             tool_calls,
             usage: self.usage,
+            finish_reason: self.finish_reason,
         }
     }
 }
@@ -222,6 +238,7 @@ pub struct ToolStreamResult {
     pub reasoning_content: String,
     pub tool_calls: Vec<ToolCall>,
     pub usage: Option<(u32, u32)>,
+    pub finish_reason: Option<String>,
 }
 
 pub async fn consume_tool_sse_stream<F>(
@@ -327,5 +344,28 @@ mod tests {
         let mut buf = String::from("data: [DONE]\n");
         assert!(acc.drain_buffer(&mut buf, &mut |_| {}).done);
         assert!(acc.premature_eof_error().is_none());
+    }
+
+    #[test]
+    fn captures_finish_reason_and_ignores_empty_tool_call_keepalives() {
+        let mut acc = ToolStreamAccumulator::default();
+        let mut keepalive = String::from(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\"}}]}}]}\n",
+        );
+        let status = acc.drain_buffer(&mut keepalive, &mut |_| {});
+        assert!(
+            !status.progressed,
+            "empty tool_calls delta must not count as progress"
+        );
+
+        let mut truncated = String::from(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"half\"},\"finish_reason\":\"length\"}]}\n\
+             data: [DONE]\n",
+        );
+        let status = acc.drain_buffer(&mut truncated, &mut |_| {});
+        assert!(status.done);
+        assert!(status.progressed);
+        let result = acc.finish();
+        assert_eq!(result.finish_reason.as_deref(), Some("length"));
     }
 }

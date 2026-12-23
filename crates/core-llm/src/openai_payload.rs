@@ -59,6 +59,8 @@ pub struct OpenAiUsage {
 #[derive(Debug, Deserialize)]
 pub struct OpenAiFullChoice {
     pub message: OpenAiFullMessage,
+    #[serde(default)]
+    pub finish_reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

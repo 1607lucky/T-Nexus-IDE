@@ -1,7 +1,7 @@
 import React from 'react';
 import { createAttachmentId, createMessageId, createRequestId, createSessionId } from '../ids';
 import { postToHost } from '../services/host';
-import { finalizeInterruptedMessage } from './finalizeMessage';
+import { finalizeStreamingMessages } from './finalizeMessage';
 import { serializeHistory } from './serializeHistory';
 import { ChatMessage, ContextAttachment, SessionMode } from '../types';
 import { extractTypedMentions, mentionKind } from '../mentions';
@@ -52,14 +52,18 @@ export function createSessionActions(d: ActionDeps) {
       postToHost('agent/approve', { approvalId, approved, reason, managedRetry });
       d.setMessages((prev) => markApprovalDecision(prev, approvalId, approved));
     },
-    cancelActiveRequest: () => {
-      if (d.activeReqIdRef.current) {
-        postToHost('request/cancel', { requestId: d.activeReqIdRef.current });
+    cancelActiveRequest: (reason?: string) => {
+      const reqId = d.activeReqIdRef.current;
+      if (reqId) {
+        postToHost('request/cancel', { requestId: reqId });
       }
       d.setBusy(false);
       d.activeReqIdRef.current = null;
       const finishedAt = Date.now();
-      d.setMessages((prev) => prev.map((m) => finalizeInterruptedMessage(m, finishedAt)));
+      const errorText = reason || '已手动停止，该轮回复未完成。';
+      d.setMessages((prev) =>
+        finalizeStreamingMessages(prev, finishedAt, errorText, reqId ? new Set([reqId]) : undefined)
+      );
     },
     addFileAttachment: (filePath: string) => {
       const kind = resolveAttachmentKind(filePath);

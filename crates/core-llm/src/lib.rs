@@ -35,6 +35,7 @@ pub struct LlmToolResponse {
     pub tool_calls: Vec<ToolCall>,
     pub prompt_tokens: u32,
     pub completion_tokens: u32,
+    pub finish_reason: Option<String>,
 }
 
 pub(crate) fn estimate_usage(content: &str, messages: &[ChatMessage]) -> (u32, u32) {
@@ -238,6 +239,7 @@ impl LlmClient {
             tool_calls: first.message.tool_calls.unwrap_or_default(),
             prompt_tokens,
             completion_tokens,
+            finish_reason: first.finish_reason,
         })
     }
 
@@ -304,6 +306,7 @@ impl LlmClient {
             tool_calls: result.tool_calls,
             prompt_tokens,
             completion_tokens,
+            finish_reason: result.finish_reason,
         })
     }
 
