@@ -64,6 +64,11 @@ impl McpClient {
         let mut cmd = Command::new(&cfg.command);
         #[cfg(unix)]
         cmd.process_group(0);
+        if !cfg.env.contains_key("PATH") {
+            if let Some(path) = tnexus_pty::enriched_path() {
+                cmd.env("PATH", path);
+            }
+        }
         cmd.args(&cfg.args)
             .envs(&cfg.env)
             .current_dir(workspace_root)

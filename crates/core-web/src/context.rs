@@ -11,15 +11,12 @@ pub async fn resolve_payload_workspace(
     state: &crate::host::HostState,
     payload: &Value,
 ) -> WorkspaceState {
-    if let Some(target) = payload
-        .get("targetPath")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        if let Ok(ws) = crate::workspace::open_workspace(Path::new(target)) {
-            return ws;
+    if let Some(raw) = payload.get("targetPath") {
+        let target = raw.as_str().map(str::trim).unwrap_or("");
+        if target.is_empty() {
+            return WorkspaceState::default();
         }
+        return crate::workspace::open_workspace(Path::new(target)).unwrap_or_default();
     }
     state.workspace.lock().await.clone()
 }
@@ -161,7 +158,7 @@ pub async fn read_workspace_image(
     if file_path.is_empty() {
         return Ok(vec![]);
     }
-    let workspace = state.workspace.lock().await.clone();
+    let workspace = resolve_payload_workspace(state, payload).await;
     match files::read_image_data_url(&workspace, file_path) {
         Some(data_url) => Ok(vec![json!({
             "type": "ui/generatedImage",
@@ -250,7 +247,7 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut Vec<String>) {
 pub fn prepare_unbound_messages(raw: Value) -> Value {
     let mut out = vec![json!({
         "role": "system",
-        "content": "当前会话未绑定任何本地项目或工作空间。你可以正常对话；如果用户要求执行本机操作（例如卸载软件、查看系统信息、执行终端命令），可以调用 run_command 等工具发起请求，系统会弹出授权审批，只有用户批准后才会执行。文件读写/搜索工具仅限空的工作目录 ~/.t-nexus/unbound，不能直接访问用户的本地项目文件；不要虚构已执行的操作，也不要声称自己完全无法执行任何本机操作。"
+        "content": "当前会话未绑定任何本地项目或工作空间。你可以正常对话；如果用户询问当前有哪些项目或文件，请直接如实说明当前未绑定任何本地项目并提示用户先打开/绑定项目，不要主动调用 run_command 去探测本机环境变量、安装目录或第三方 CLI/云端账号。仅当用户明确要求执行具体的本机操作或终端命令（例如查看系统信息、安装/卸载软件、运行某条命令）时，才调用 run_command 发起请求。文件读写/搜索工具仅限空的工作目录 ~/.t-nexus/unbound，不能直接访问用户的本地项目文件；不要虚构已执行的操作。"
     })];
     if let Some(items) = raw.as_array() {
         for item in items {

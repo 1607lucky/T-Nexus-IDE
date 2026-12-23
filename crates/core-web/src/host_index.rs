@@ -12,8 +12,8 @@ fn inflight_builds() -> &'static Mutex<HashSet<String>> {
     SET.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-pub async fn context_report(state: &HostState) -> Result<Vec<Value>> {
-    let workspace = state.workspace.lock().await.clone();
+pub async fn context_report(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
+    let workspace = crate::context::resolve_payload_workspace(state, payload).await;
     let Some(root) = workspace.primary.clone() else {
         return Ok(vec![json!({
             "type": "context/reportResult",
@@ -40,8 +40,8 @@ pub async fn context_report(state: &HostState) -> Result<Vec<Value>> {
     }
 }
 
-pub async fn index_status(state: &HostState) -> Result<Vec<Value>> {
-    let workspace = state.workspace.lock().await.clone();
+pub async fn index_status(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
+    let workspace = crate::context::resolve_payload_workspace(state, payload).await;
     let Some(root) = workspace.primary.clone() else {
         return Ok(vec![json!({
             "type": "index/status",
@@ -116,8 +116,8 @@ async fn spawn_auto_index(state: &HostState, root: String) {
     });
 }
 
-pub async fn index_build(state: &HostState) -> Result<Vec<Value>> {
-    let workspace = state.workspace.lock().await.clone();
+pub async fn index_build(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
+    let workspace = crate::context::resolve_payload_workspace(state, payload).await;
     let Some(root) = workspace.primary.clone() else {
         return Ok(vec![json!({
             "type": "index/status",

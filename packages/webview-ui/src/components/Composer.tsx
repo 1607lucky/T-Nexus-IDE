@@ -21,6 +21,7 @@ import { useComposerDrag } from './useComposerDrag';
 
 interface ComposerProps {
   sessionId: string;
+  targetPath?: string;
   userPrompts: string[];
   busy: boolean;
   mode: SessionMode;
@@ -98,7 +99,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
     resetHistory();
     setMentionIdx(0);
     setSlashIdx(0);
-    syncPopupMenus(next, setSlashOpen, setMentionOpen);
+    syncPopupMenus(next, setSlashOpen, setMentionOpen, props.targetPath);
   };
 
   const handlePickFile = (filePath: string) => {
@@ -106,7 +107,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
       setInput((prev) =>
         prev.replace(/(?:^|\s)@([^\s@]*)$/, (m) => `${m.startsWith(' ') ? ' ' : ''}@${filePath}`)
       );
-      postToHost('context/listFiles', { query: filePath });
+      postToHost('context/listFiles', { query: filePath, targetPath: props.targetPath ?? '' });
       textareaRef.current?.focus();
       return;
     }

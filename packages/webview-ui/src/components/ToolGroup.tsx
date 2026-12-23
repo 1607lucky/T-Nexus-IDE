@@ -13,6 +13,7 @@ const EXPLORE_TOOLS = new Set([
   'web_search',
   'web_fetch',
   'fetch_rules',
+  'read_skill',
   'read_lints',
   'run_command',
 ]);

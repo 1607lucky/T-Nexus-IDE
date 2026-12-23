@@ -50,6 +50,10 @@ where
             &roots[0],
             args.get("path").and_then(Value::as_str),
         )),
+        "read_skill" => Ok(crate::skills::read_skill_by_name(
+            &roots[0],
+            args.get("name").and_then(Value::as_str).unwrap_or(""),
+        )),
         "read_file" => read_file_blocking(roots, args).await,
         "edit_file" => fs::edit_file(roots, session_id, args, emit),
         "multi_edit" => fs::multi_edit(roots, session_id, args, emit),
@@ -84,6 +88,51 @@ pub fn read_only_tool_definitions() -> Vec<Value> {
     let mut defs = builtin_read_tools();
     defs.extend(defs::extra_read_tools());
     defs
+}
+
+const UNBOUND_READ_TOOLS: &[&str] = &[
+    "web_search",
+    "web_fetch",
+    "ask_question",
+    "todo_write",
+    "todo_read",
+    "read_skill",
+    "browser_navigate",
+    "browser_snapshot",
+];
+
+const UNBOUND_EXEC_TOOLS: &[&str] = &[
+    "browser_click",
+    "browser_type",
+    "run_command",
+    "run_background",
+    "await_job",
+    "write_job_stdin",
+];
+
+/// Returns true when a tool is permitted in unbound sessions (no project attached).
+pub(crate) fn is_allowed_in_unbound(tool_name: &str, read_only: bool) -> bool {
+    UNBOUND_READ_TOOLS.contains(&tool_name)
+        || (!read_only && UNBOUND_EXEC_TOOLS.contains(&tool_name))
+}
+
+/// Returns the trimmed tool set for unbound sessions (no codebase or MCP tools).
+pub fn unbound_tool_definitions(read_only: bool) -> Vec<Value> {
+    let all = if read_only {
+        read_only_tool_definitions()
+    } else {
+        tool_definitions()
+    };
+    all.into_iter()
+        .filter(|def| {
+            let name = def
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            is_allowed_in_unbound(name, read_only)
+        })
+        .collect()
 }
 
 fn builtin_read_tools() -> Vec<Value> {

@@ -12,37 +12,74 @@ pub fn slash_commands(workspace: &WorkspaceState) -> Value {
     let mut commands = vec![
         cmd("compact", "压缩当前上下文历史，释放窗口空间", "/compact"),
         cmd(
+            "explain",
+            "解释代码逻辑与调用链路",
+            "请解释这段代码的设计与核心流程：",
+        ),
+        cmd("fix", "诊断并修复当前报错或异常", "请诊断并修复以下问题："),
+    ];
+
+    let Some(root) = workspace.primary.as_deref() else {
+        return json!({
+            "type": "commands/listResult",
+            "payload": { "commands": commands }
+        });
+    };
+
+    commands.insert(
+        1,
+        cmd(
             "review",
             "审查当前未提交改动，排查 Bug 与遗漏测试",
             "请审查当前工作区的所有未提交改动（git diff），指出潜在 Bug、边界条件和遗漏的测试。",
         ),
+    );
+    commands.insert(
+        2,
         cmd(
             "commit",
             "根据当前变更生成规范的 Commit 信息并提交",
             "请查看当前 git status 与 git diff，总结变更并生成符合 Conventional Commits 规范的中文提交说明。",
         ),
+    );
+    commands.insert(
+        3,
         cmd(
             "test",
             "运行项目测试并定位修复失败项",
             "请运行当前项目的测试套件；如有失败请定位根因并修复。",
         ),
-        cmd("explain", "解释代码逻辑与调用链路", "请解释这段代码的设计与核心流程："),
-        cmd("fix", "诊断并修复当前报错或异常", "请诊断并修复以下问题："),
-    ];
+    );
 
     let mut seen: HashSet<String> = commands
         .iter()
         .filter_map(|c| c.get("name").and_then(Value::as_str).map(ToOwned::to_owned))
         .collect();
+    let disabled = crate::skills_extra::read_disabled_set(&tnexus_home());
 
-    if let Some(root) = workspace.primary.as_deref() {
-        collect_skills(
-            &Path::new(root).join(".t-nexus").join("skills"),
-            &mut seen,
-            &mut commands,
-        );
+    collect_skills(
+        &Path::new(root).join(".t-nexus").join("skills"),
+        &disabled,
+        &mut seen,
+        &mut commands,
+    );
+    for skill in crate::skills_extra::list_global_skills() {
+        if !skill.enabled {
+            continue;
+        }
+        if seen.insert(skill.name.clone()) {
+            let desc = if skill.description.is_empty() {
+                "自定义技能".to_string()
+            } else {
+                skill.description
+            };
+            commands.push(json!({
+                "name": skill.name,
+                "description": format!("[Skill] {desc}"),
+                "template": format!("请严格按照 Skill `{}` 的规范执行：", skill.name)
+            }));
+        }
     }
-    collect_skills(&tnexus_home().join("skills"), &mut seen, &mut commands);
 
     json!({
         "type": "commands/listResult",
@@ -60,7 +97,12 @@ fn cmd(name: &str, description: &str, template: &str) -> Value {
     json!({ "name": name, "description": description, "template": template })
 }
 
-fn collect_skills(dir: &Path, seen: &mut HashSet<String>, out: &mut Vec<Value>) {
+fn collect_skills(
+    dir: &Path,
+    disabled: &HashSet<String>,
+    seen: &mut HashSet<String>,
+    out: &mut Vec<Value>,
+) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -76,6 +118,9 @@ fn collect_skills(dir: &Path, seen: &mut HashSet<String>, out: &mut Vec<Value>) 
         let fallback_name = entry.file_name().to_string_lossy().to_string();
         let raw = fs::read_to_string(&skill_file).unwrap_or_default();
         let (name, desc) = parse_skill_frontmatter(&raw, &fallback_name);
+        if disabled.contains(&name) || disabled.contains(&fallback_name) {
+            continue;
+        }
         if seen.insert(name.clone()) {
             out.push(json!({
                 "name": name,

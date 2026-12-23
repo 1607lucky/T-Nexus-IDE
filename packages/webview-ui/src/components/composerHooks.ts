@@ -19,19 +19,20 @@ export function useFocusOnMessage(ref: React.RefObject<HTMLTextAreaElement>): vo
 export function syncPopupMenus(
   next: string,
   setSlashOpen: (v: boolean) => void,
-  setMentionOpen: (v: boolean) => void
+  setMentionOpen: (v: boolean) => void,
+  targetPath?: string
 ): void {
   const slashQ = extractSlashQuery(next);
   setSlashOpen(slashQ !== null);
   if (slashQ !== null) {
     setMentionOpen(false);
-    postToHost('commands/list', { query: slashQ });
+    postToHost('commands/list', { query: slashQ, targetPath: targetPath ?? '' });
     return;
   }
   const query = extractMentionQuery(next);
   setMentionOpen(query !== null);
   if (query !== null) {
-    postToHost('context/listFiles', { query });
+    postToHost('context/listFiles', { query, targetPath: targetPath ?? '' });
   }
 }
 

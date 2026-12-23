@@ -14,7 +14,7 @@ const SECTIONS: { id: SettingsTabId; label: string }[] = [
   { id: 'general', label: '通用与外观' },
   { id: 'models', label: '模型与接口' },
   { id: 'permissions', label: '权限与安全' },
-  { id: 'extensions', label: '规则与 MCP' },
+  { id: 'extensions', label: '技能、规则与 MCP' },
   { id: 'about', label: '关于与更新' },
 ];
 

@@ -155,21 +155,31 @@ pub async fn gate_shell_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
         anyhow::bail!("Command blocked by deny list");
     }
     crate::hooks::run_hooks(&ctx.workspace_roots[0], "pre_shell", cmd, ctx.cancel).await;
-    let always = ctx.permission_mode == "always" && !ctx.manual_mode && force_reason.is_none();
+    let sensitive_reason = crate::safe_cmd::sensitive_shell_reason(cmd);
+    let unbound = crate::sandbox::is_unbound_workspace(&ctx.workspace_roots[0]);
+    let must_prompt = force_reason.is_some() || sensitive_reason.is_some() || unbound;
+    let always = ctx.permission_mode == "always" && !ctx.manual_mode && !must_prompt;
     let auto = (ctx.auto_run || ctx.permission_mode == "auto") && !ctx.manual_mode;
-    let ok = force_reason.is_none()
+    let ok = !must_prompt
         && (auto
             || matches_rule(cmd, ctx.allow_commands)
             || (!ctx.manual_mode && is_readonly_shell_command(cmd)));
+    let preview = if let Some(reason) = force_reason {
+        Some(format!(
+            "{reason}\n可选择「改用托管执行」要求 Agent 使用 run_background 重新发起；或选择「仍要脱离执行」继续（不会出现在任务面板，也无法从页面停止）。"
+        ))
+    } else if let Some(reason) = sensitive_reason {
+        Some(format!("检测到敏感路径访问：{reason}，需手动确认后执行。"))
+    } else if unbound {
+        Some("当前会话未绑定项目，执行本机命令需手动确认。".to_string())
+    } else {
+        None
+    };
     let req = ApprovalRequest {
         tool_call_id: Some(tool_call_id),
         command: cmd,
         cwd: Some(ctx.workspace_roots[0].display().to_string()),
-        preview: force_reason.map(|reason| {
-            format!(
-                "{reason}\n可选择「改用托管执行」要求 Agent 使用 run_background 重新发起；或选择「仍要脱离执行」继续（不会出现在任务面板，也无法从页面停止）。"
-            )
-        }),
+        preview,
         auto_run: ok && !ctx.manual_mode,
         always_approve: always,
         suggest_managed: force_reason.is_some(),

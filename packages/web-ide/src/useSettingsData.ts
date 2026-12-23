@@ -4,12 +4,15 @@ import {
   getMcpServers,
   getRules,
   getSettings,
+  getSkills,
   McpServerItem,
   RuleItem,
   saveSettings,
+  SkillItem,
   testSettingsConnection,
   toggleMcpServer,
   toggleRule,
+  toggleSkill,
   WebSettings,
 } from './api';
 
@@ -106,19 +109,21 @@ export function useSettingsData(onSaved?: (s: WebSettings) => void) {
   const [modelsText, setModelsTextState] = useState('');
   const [rules, setRules] = useState<RuleItem[]>([]);
   const [servers, setServers] = useState<McpServerItem[]>([]);
+  const [skills, setSkills] = useState<SkillItem[]>([]);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [error, setError] = useState('');
   const dirtyRef = useRef(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    void Promise.all([getSettings(), getRules(), getMcpServers()])
-      .then(([data, ruleRes, mcpRes]) => {
+    void Promise.all([getSettings(), getRules(), getMcpServers(), getSkills()])
+      .then(([data, ruleRes, mcpRes, skillRes]) => {
         dirtyRef.current = false;
         setForm(data);
         setModelsTextState(data.models.join(', '));
         setRules(ruleRes.rules);
         setServers(mcpRes.servers);
+        setSkills(skillRes.skills);
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
@@ -156,11 +161,18 @@ export function useSettingsData(onSaved?: (s: WebSettings) => void) {
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
+  const toggleSkillState = (name: string, enabled: boolean) => {
+    void toggleSkill(name, enabled)
+      .then((r) => setSkills(r.skills))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  };
+
   return {
     form,
     modelsText,
     rules,
     servers,
+    skills,
     saveState,
     error,
     setError,
@@ -170,6 +182,7 @@ export function useSettingsData(onSaved?: (s: WebSettings) => void) {
     patch,
     toggleRule: toggleRuleState,
     toggleMcp: toggleMcpState,
+    toggleSkill: toggleSkillState,
   };
 }
 

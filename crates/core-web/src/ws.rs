@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
+use axum::body::Body;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::IntoResponse;
+use axum::http::{header, HeaderMap, Request, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -20,6 +22,40 @@ pub fn localhost_cors() -> CorsLayer {
         }))
         .allow_methods(Any)
         .allow_headers(Any)
+}
+
+/// Blocks DNS rebinding (`Host` not localhost) and cross-site CSRF (`Origin` not localhost).
+pub async fn localhost_guard(req: Request<Body>, next: Next) -> Response {
+    if let Some(host) = req.headers().get(header::HOST) {
+        if !host.to_str().is_ok_and(is_localhost_host) {
+            warn!("Rejected HTTP request with non-localhost Host header");
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    if let Some(origin) = req.headers().get(header::ORIGIN) {
+        if !origin.to_str().is_ok_and(is_localhost_origin) {
+            warn!("Rejected HTTP request with non-localhost Origin header");
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    next.run(req).await
+}
+
+pub fn is_localhost_host(host: &str) -> bool {
+    let trimmed = host.trim();
+    if let Some(after) = trimmed.strip_prefix("[::1]") {
+        return after.is_empty() || after.strip_prefix(':').is_some_and(is_digits);
+    }
+    let name = match trimmed.split_once(':') {
+        Some((h, port)) => {
+            if !is_digits(port) {
+                return false;
+            }
+            h
+        }
+        None => trimmed,
+    };
+    name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1"
 }
 
 pub async fn host_ws(
@@ -181,7 +217,7 @@ async fn dispatch_ws_message(
 
 #[cfg(test)]
 mod tests {
-    use super::is_localhost_origin;
+    use super::{is_localhost_host, is_localhost_origin};
 
     #[test]
     fn cors_allows_only_localhost_origins() {
@@ -193,5 +229,16 @@ mod tests {
         assert!(!is_localhost_origin("http://localhost.evil.com"));
         assert!(!is_localhost_origin("http://127.0.0.1.evil.com:3847"));
         assert!(!is_localhost_origin("null"));
+    }
+
+    #[test]
+    fn host_guard_allows_only_localhost_hosts() {
+        assert!(is_localhost_host("127.0.0.1:3847"));
+        assert!(is_localhost_host("localhost:3847"));
+        assert!(is_localhost_host("localhost"));
+        assert!(is_localhost_host("[::1]:3847"));
+        assert!(!is_localhost_host("evil.com:3847"));
+        assert!(!is_localhost_host("127.0.0.1.nip.io:3847"));
+        assert!(!is_localhost_host("localhost.evil.com"));
     }
 }

@@ -38,6 +38,15 @@ fn search_read_tools() -> Vec<Value> {
             }),
         ),
         tool(
+            "read_skill",
+            "Read the full instructions of an installed skill by name (only when the user's request clearly matches that skill).",
+            json!({
+                "type": "object",
+                "properties": { "name": { "type": "string", "description": "Skill name from <available_skills>" } },
+                "required": ["name"]
+            }),
+        ),
+        tool(
             "ask_question",
             "Ask the user a clarifying question and wait for the answer.",
             json!({

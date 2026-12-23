@@ -2,6 +2,9 @@
 //! port detection & output truncation.
 
 mod ansi;
+mod env_path;
+
+pub use env_path::enriched_path;
 
 use std::path::Path;
 use std::process::Stdio;
@@ -197,6 +200,9 @@ fn build_shell_command(workspace_root: &Path, command: &str, with_stdin: bool) -
 
     #[cfg(unix)]
     cmd.process_group(0);
+    if let Some(path) = env_path::enriched_path() {
+        cmd.env("PATH", path);
+    }
     cmd.current_dir(workspace_root)
         .stdin(if with_stdin {
             Stdio::piped()

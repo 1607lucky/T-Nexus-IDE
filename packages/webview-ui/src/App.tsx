@@ -13,7 +13,7 @@ import { useConversationFind } from './hooks/useConversationFind';
 import { useDocumentTitleStatus } from './hooks/useDocumentTitleStatus';
 import { estimateConversationTokens } from './hooks/estimateTokens';
 import { useNexusSession } from './hooks/useNexusSession';
-import { postToHost } from './services/host';
+import { postToHost, setActiveTargetPath } from './services/host';
 import { I18nProvider } from './i18n';
 import { ChatMessage, ChatStateSnapshot, SessionTarget } from './types';
 
@@ -42,6 +42,7 @@ export const App: React.FC<ChatAppProps> = ({
   onStateSnapshot,
 }) => {
   const session = useNexusSession();
+  setActiveTargetPath(session.target?.path ?? '');
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const handleApprove = useCallback(
@@ -308,6 +309,7 @@ export const App: React.FC<ChatAppProps> = ({
         <Composer
           key={session.sessionId}
           sessionId={session.sessionId}
+          targetPath={session.target?.path}
           userPrompts={userPrompts}
           busy={session.busy}
           mode={session.mode}

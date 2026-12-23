@@ -42,18 +42,30 @@ pub fn build_context_report(
 ) -> ContextReport {
     let system_prompt = estimate_tokens(AGENT_SYSTEM_PROMPT);
 
-    let tool_tokens: u64 = tool_definitions().iter().map(estimate_json_tokens).sum();
-    let read_only_tokens: u64 = read_only_tool_definitions()
-        .iter()
-        .map(estimate_json_tokens)
-        .sum();
-    let tool_definitions_tokens = tool_tokens.max(read_only_tokens);
+    let unbound = crate::sandbox::is_unbound_workspace(workspace_root);
+    let tool_definitions_tokens = if unbound {
+        crate::tools::unbound_tool_definitions(false)
+            .iter()
+            .map(estimate_json_tokens)
+            .sum()
+    } else {
+        let tool_tokens: u64 = tool_definitions().iter().map(estimate_json_tokens).sum();
+        let read_only_tokens: u64 = read_only_tool_definitions()
+            .iter()
+            .map(estimate_json_tokens)
+            .sum();
+        tool_tokens.max(read_only_tokens)
+    };
 
     let rules_tokens = estimate_tokens(&load_workspace_rules(workspace_root));
     let (skills_body, _) = load_skills(workspace_root, None);
     let skills_tokens = estimate_tokens(&skills_body);
 
-    let mcp_tokens = estimate_mcp_tokens(workspace_root);
+    let mcp_tokens = if unbound {
+        0
+    } else {
+        estimate_mcp_tokens(workspace_root)
+    };
 
     let subagent_tokens = estimate_tokens(subagent_prompt())
         + subagent_tool_definitions()

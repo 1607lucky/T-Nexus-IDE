@@ -75,6 +75,12 @@ pub fn inject_steers(steers: &SteerRegistry, request_id: &str, history: &mut Vec
 }
 
 fn runtime_env_note(root: &std::path::Path) -> String {
+    if crate::sandbox::is_unbound_workspace(root) {
+        return format!(
+            "\n\n<environment>\nos: {}\nworkspace: none (unbound)\n</environment>",
+            std::env::consts::OS
+        );
+    }
     let branch = read_git_branch(root).unwrap_or_else(|| "none".to_string());
     let mut stacks = Vec::new();
     for (file, label) in [

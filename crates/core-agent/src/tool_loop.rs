@@ -15,32 +15,14 @@ use crate::mcp::McpToolManager;
 use crate::questions::QuestionRegistry;
 use crate::todos::TodoStore;
 use crate::tool_parallel::{blocked_in_readonly, can_parallelize, run_readonly_parallel};
+pub use crate::tool_support::is_read_only_tool;
 use crate::tool_support::{
-    count_recent_failures, handle_shell_detached, is_network_tool, parse_tool_args,
+    count_recent_failures, handle_shell_detached, is_network_tool, is_write_tool, parse_tool_args,
     truncate_streamed_output,
 };
 use crate::tools::execute_tool;
 use crate::tools::subagent::run_research_subagent;
 use crate::tools::system::search_codebase_semantic;
-
-const READ_ONLY_TOOLS: &[&str] = &[
-    "search_codebase",
-    "read_file",
-    "list_dir",
-    "grep_search",
-    "web_search",
-    "web_fetch",
-    "glob_file_search",
-    "fetch_rules",
-    "ask_question",
-    "todo_read",
-    "read_lints",
-    "mcp_list_resources",
-    "mcp_read_resource",
-    "mcp_list_prompts",
-    "browser_navigate",
-    "browser_snapshot",
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolRunOutcome {
@@ -48,17 +30,6 @@ pub enum ToolRunOutcome {
     Cancelled,
     Rejected,
 }
-
-const WRITE_TOOLS: &[&str] = &[
-    "edit_file",
-    "multi_edit",
-    "write_file",
-    "delete_file",
-    "rename_file",
-    "generate_image",
-    "browser_click",
-    "browser_type",
-];
 
 pub struct ToolContext<'a> {
     pub workspace_roots: &'a [PathBuf],
@@ -83,10 +54,6 @@ pub struct ToolContext<'a> {
     pub cancel: &'a CancellationToken,
 }
 
-pub fn is_read_only_tool(name: &str) -> bool {
-    READ_ONLY_TOOLS.contains(&name)
-}
-
 async fn dispatch_single_tool<F>(
     ctx: &mut ToolContext<'_>,
     tool_call_id: &str,
@@ -100,7 +67,12 @@ where
     if blocked_in_readonly(ctx, tool_name) {
         anyhow::bail!("Tool `{tool_name}` is disabled in read-only mode");
     }
-    if ctx.privacy_mode && is_network_tool(tool_name) {
+    if crate::sandbox::is_unbound_workspace(&ctx.workspace_roots[0])
+        && !crate::tools::is_allowed_in_unbound(tool_name, ctx.plan_only || ctx.ask_only)
+    {
+        anyhow::bail!("Tool `{tool_name}` is disabled when no project workspace is bound");
+    }
+    if ctx.privacy_mode && (is_network_tool(tool_name) || ctx.mcp.is_mcp_tool(tool_name)) {
         anyhow::bail!("Tool `{tool_name}` is blocked while Privacy Mode is on");
     }
     run_hooks(
@@ -110,7 +82,7 @@ where
         ctx.cancel,
     )
     .await;
-    if WRITE_TOOLS.contains(&tool_name) {
+    if is_write_tool(tool_name) {
         gate_write_tool(ctx, tool_call_id, tool_name, parsed_args, emit).await?;
     }
     if tool_name == "run_command" || tool_name == "run_background" {
@@ -119,6 +91,14 @@ where
         {
             return Ok(out);
         }
+    }
+    if tool_name == "write_job_stdin" {
+        let input = parsed_args
+            .get("input")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let stdin_args = json!({ "command": input });
+        crate::approval::gate_shell_tool(ctx, tool_call_id, &stdin_args, emit, None).await?;
     }
     if let Some(out) =
         dispatch_builtin_tool(ctx, tool_call_id, tool_name, parsed_args, emit).await?
@@ -167,6 +147,7 @@ where
                     roots: ctx.workspace_roots,
                     session_id: ctx.session_id,
                     args: parsed_args,
+                    policy: crate::tools::subagent::SubagentPolicy::from_tool_ctx(ctx),
                     cancel: ctx.cancel,
                 },
                 emit,
@@ -269,13 +250,14 @@ pub async fn run_tool_calls<F>(
 where
     F: FnMut(AgentEventKind),
 {
-    if crate::subagent_pool::can_run_parallel_delegates(&tool_calls) {
+    let unbound = crate::sandbox::is_unbound_workspace(&ctx.workspace_roots[0]);
+    if !unbound && crate::subagent_pool::can_run_parallel_delegates(&tool_calls) {
         return crate::subagent_pool::run_parallel_delegates(
             ctx, tool_calls, history, loop_guard, emit,
         )
         .await;
     }
-    if can_parallelize(&tool_calls) {
+    if !unbound && can_parallelize(&tool_calls) {
         return if run_readonly_parallel(ctx, tool_calls, history, loop_guard, emit).await {
             ToolRunOutcome::Completed
         } else {

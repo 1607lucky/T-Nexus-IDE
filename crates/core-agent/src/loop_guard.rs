@@ -13,6 +13,7 @@ const EXPLORATION_TOOLS: &[&str] = &[
     "grep_search",
     "glob_file_search",
     "fetch_rules",
+    "read_skill",
     "web_search",
     "web_fetch",
     "browser_snapshot",

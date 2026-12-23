@@ -76,6 +76,8 @@ pub async fn serve() -> Result<()> {
         .route("/api/mcp/delete", post(http_git::delete_mcp))
         .route("/api/mcp/probe", post(http_git::probe_mcp))
         .route("/api/mcp/toggle", post(http_extra::toggle_mcp))
+        .route("/api/skills", get(http_extra::get_skills))
+        .route("/api/skills/toggle", post(http_extra::toggle_skill))
         .route("/api/git/status", get(http_git::get_git_status))
         .route("/api/git/diff", get(http_git::get_git_diff))
         .route("/api/git/commit", post(http_git::post_git_commit))
@@ -103,6 +105,7 @@ pub async fn serve() -> Result<()> {
         .route_service("/settings/", ServeFile::new(index.clone()))
         .route_service("/settings/*path", ServeFile::new(index.clone()))
         .fallback_service(ServeDir::new(&dist).not_found_service(ServeFile::new(index)))
+        .layer(axum::middleware::from_fn(crate::ws::localhost_guard))
         .layer(crate::ws::localhost_cors())
         .with_state(app);
     let addr = SocketAddr::from(([127, 0, 0, 1], web_port()));

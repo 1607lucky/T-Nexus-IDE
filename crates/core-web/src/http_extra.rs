@@ -180,3 +180,13 @@ pub async fn toggle_mcp(Json(body): Json<ToggleBody>) -> Result<Json<Value>, App
         json!({ "servers": extras::toggle_mcp_server(&body.name, body.enabled)? }),
     ))
 }
+
+pub async fn get_skills() -> Json<Value> {
+    Json(json!({ "skills": crate::skills_extra::list_global_skills() }))
+}
+
+pub async fn toggle_skill(Json(body): Json<ToggleBody>) -> Result<Json<Value>, AppError> {
+    Ok(Json(json!({
+        "skills": crate::skills_extra::toggle_global_skill(&body.name, body.enabled)?
+    })))
+}

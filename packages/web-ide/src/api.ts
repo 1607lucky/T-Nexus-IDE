@@ -201,6 +201,13 @@ export interface McpServerItem {
   url: string;
 }
 
+export interface SkillItem {
+  name: string;
+  description: string;
+  source: string;
+  enabled: boolean;
+}
+
 export function getSettings(): Promise<WebSettings> {
   return request<WebSettings>('/api/settings');
 }
@@ -259,6 +266,18 @@ export function toggleMcpServer(
   enabled: boolean
 ): Promise<{ servers: McpServerItem[] }> {
   return request('/api/mcp/toggle', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, enabled }),
+  });
+}
+
+export function getSkills(): Promise<{ skills: SkillItem[] }> {
+  return request('/api/skills');
+}
+
+export function toggleSkill(name: string, enabled: boolean): Promise<{ skills: SkillItem[] }> {
+  return request('/api/skills/toggle', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, enabled }),

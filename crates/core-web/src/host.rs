@@ -103,13 +103,13 @@ pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Va
         "config/runtime" => update_runtime(state, &payload).await,
         "checkpoint/keep" => Ok(vec![]),
         "commands/list" => {
-            let ws = state.workspace.lock().await.clone();
+            let ws = context::resolve_payload_workspace(state, &payload).await;
             Ok(vec![crate::skills_cmd::slash_commands(&ws)])
         }
         "context/listFiles" => list_files(state, &payload).await,
-        "index/build" => crate::host_index::index_build(state).await,
-        "index/status" => crate::host_index::index_status(state).await,
-        "context/report" => crate::host_index::context_report(state).await,
+        "index/build" => crate::host_index::index_build(state, &payload).await,
+        "index/status" => crate::host_index::index_status(state, &payload).await,
+        "context/report" => crate::host_index::context_report(state, &payload).await,
         "agent/run" => run_agent(state, payload).await,
         "chat/send" => send_chat(state, payload).await,
         "request/cancel" => {
@@ -320,9 +320,8 @@ async fn open_editor_file(state: &HostState, payload: &Value) -> Result<Vec<Valu
         .get("filePath")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let workspace = state.workspace.lock().await.clone();
-    let abs = files::resolve_in_workspace(&workspace, path)
-        .or_else(|_| crate::paths::canonicalize_existing(std::path::Path::new(path)))?;
+    let workspace = context::resolve_payload_workspace(state, payload).await;
+    let abs = files::resolve_in_workspace(&workspace, path)?;
     let line = payload.get("startLine").and_then(|v| v.as_u64());
     let _ = crate::editor_open::open_in_external_editor(&abs.display().to_string(), line);
     Ok(vec![])

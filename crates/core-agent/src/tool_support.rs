@@ -2,6 +2,45 @@ use serde_json::{json, Value};
 
 use tnexus_protocol::{ChatMessage, ChatRole, ToolCall};
 
+const READ_ONLY_TOOLS: &[&str] = &[
+    "search_codebase",
+    "read_file",
+    "list_dir",
+    "grep_search",
+    "web_search",
+    "web_fetch",
+    "glob_file_search",
+    "fetch_rules",
+    "read_skill",
+    "ask_question",
+    "todo_read",
+    "read_lints",
+    "mcp_list_resources",
+    "mcp_read_resource",
+    "mcp_list_prompts",
+    "browser_navigate",
+    "browser_snapshot",
+];
+
+const WRITE_TOOLS: &[&str] = &[
+    "edit_file",
+    "multi_edit",
+    "write_file",
+    "delete_file",
+    "rename_file",
+    "generate_image",
+    "browser_click",
+    "browser_type",
+];
+
+pub fn is_read_only_tool(name: &str) -> bool {
+    READ_ONLY_TOOLS.contains(&name)
+}
+
+pub(crate) fn is_write_tool(name: &str) -> bool {
+    WRITE_TOOLS.contains(&name)
+}
+
 pub(crate) fn parse_tool_args(raw: &str) -> anyhow::Result<Value> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -188,6 +227,9 @@ pub(crate) fn is_network_tool(name: &str) -> bool {
             | "browser_snapshot"
             | "browser_click"
             | "browser_type"
+            | "mcp_list_resources"
+            | "mcp_read_resource"
+            | "mcp_list_prompts"
     )
 }
 

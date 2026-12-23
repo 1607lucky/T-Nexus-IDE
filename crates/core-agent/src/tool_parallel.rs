@@ -15,6 +15,7 @@ const PARALLEL_TOOLS: &[&str] = &[
     "web_fetch",
     "glob_file_search",
     "fetch_rules",
+    "read_skill",
 ];
 
 pub fn can_parallelize(tool_calls: &[ToolCall]) -> bool {

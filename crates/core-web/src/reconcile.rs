@@ -35,7 +35,9 @@ pub fn spawn_forwarder(host: Arc<HostState>) {
             reconcile_dropped_requests(&host, &client, "daemon-reconnected").await;
             let host_for_index = Arc::clone(&host);
             tokio::spawn(async move {
-                if let Ok(frames) = crate::host_index::index_status(&host_for_index).await {
+                if let Ok(frames) =
+                    crate::host_index::index_status(&host_for_index, &serde_json::Value::Null).await
+                {
                     for frame in frames {
                         let _ = host_for_index.events.send(frame);
                     }

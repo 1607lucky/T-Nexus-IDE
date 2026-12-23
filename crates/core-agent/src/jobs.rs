@@ -80,6 +80,9 @@ pub async fn start_job(workspace_root: &Path, args: &Value) -> Result<String> {
     };
     #[cfg(unix)]
     cmd.process_group(0);
+    if let Some(path) = tnexus_pty::enriched_path() {
+        cmd.env("PATH", path);
+    }
     let mut child = cmd
         .current_dir(workspace_root)
         .stdin(Stdio::piped())

@@ -61,6 +61,16 @@ fn verify_within_workspace(workspace_root: &Path, candidate: &Path, rel: &str) -
     Ok(())
 }
 
+/// Returns true when `workspace_root` is the synthetic `~/.t-nexus/unbound` directory.
+pub(crate) fn is_unbound_workspace(workspace_root: &Path) -> bool {
+    workspace_root.file_name().and_then(|n| n.to_str()) == Some("unbound")
+        && workspace_root
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            == Some(".t-nexus")
+}
+
 /// Returns the display folder name for a workspace root.
 pub fn root_folder_name(root: &Path) -> String {
     root.file_name()

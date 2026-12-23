@@ -52,28 +52,34 @@ pub fn format_multi_root_note(roots: &[PathBuf]) -> String {
 
 fn collect_parsed_rules(workspace_root: &Path, match_path: Option<&str>) -> Vec<ParsedRule> {
     let mut files: Vec<PathBuf> = Vec::new();
-    for root_file in [
-        "AGENTS.md",
-        "CLAUDE.md",
-        ".cursorrules",
-        ".t-nexus/memories.md",
-    ] {
-        push_if_file(&mut files, workspace_root.join(root_file));
-    }
-    collect_nested_agents(workspace_root, &mut files);
-    collect_dir_rules(
-        &workspace_root.join(".t-nexus/rules"),
-        &["md", "txt", "mdc"],
-        &mut files,
-    );
-    collect_dir_rules(
-        &workspace_root.join(".cursor/rules"),
-        &["mdc", "md"],
-        &mut files,
-    );
-    if let Some(global) = global_tnexus_dir() {
-        push_if_file(&mut files, global.join("memories.md"));
-        collect_dir_rules(&global.join("rules"), &["md", "txt", "mdc"], &mut files);
+    if crate::sandbox::is_unbound_workspace(workspace_root) {
+        if let Some(global) = global_tnexus_dir() {
+            push_if_file(&mut files, global.join("memories.md"));
+        }
+    } else {
+        for root_file in [
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".cursorrules",
+            ".t-nexus/memories.md",
+        ] {
+            push_if_file(&mut files, workspace_root.join(root_file));
+        }
+        collect_nested_agents(workspace_root, &mut files);
+        collect_dir_rules(
+            &workspace_root.join(".t-nexus/rules"),
+            &["md", "txt", "mdc"],
+            &mut files,
+        );
+        collect_dir_rules(
+            &workspace_root.join(".cursor/rules"),
+            &["mdc", "md"],
+            &mut files,
+        );
+        if let Some(global) = global_tnexus_dir() {
+            push_if_file(&mut files, global.join("memories.md"));
+            collect_dir_rules(&global.join("rules"), &["md", "txt", "mdc"], &mut files);
+        }
     }
 
     let mut parsed = Vec::new();

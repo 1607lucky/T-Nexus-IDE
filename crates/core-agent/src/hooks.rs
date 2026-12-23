@@ -43,6 +43,9 @@ pub async fn run_hooks(
     payload: &str,
     cancel: &CancellationToken,
 ) {
+    if crate::sandbox::is_unbound_workspace(workspace_root) {
+        return;
+    }
     let Some(map) = load_hooks(workspace_root) else {
         return;
     };

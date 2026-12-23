@@ -25,8 +25,10 @@ fn launch_editor(editor: &str, path: &str, line: Option<u64>) -> Result<()> {
     if editor == "open" {
         return open_locally(path);
     }
-    if is_cli_available(editor) && try_spawn_cli(editor, path, line) {
-        return Ok(());
+    if let Some(bin) = resolve_cli_bin(editor) {
+        if try_spawn_cli(editor, &bin, path, line) {
+            return Ok(());
+        }
     }
     #[cfg(target_os = "macos")]
     {
@@ -55,26 +57,44 @@ fn not_installed_message(editor: &str) -> String {
     }
 }
 
-fn is_cli_available(cmd: &str) -> bool {
+fn resolve_cli_bin(cmd: &str) -> Option<std::path::PathBuf> {
     let trimmed = cmd.trim();
     if trimmed.is_empty() || trimmed.ends_with(".app") {
-        return false;
+        return None;
     }
     let p = Path::new(trimmed);
     if p.is_absolute() || trimmed.contains('/') || trimmed.contains('\\') {
-        return p.is_file();
+        return p.is_file().then(|| p.to_path_buf());
     }
-    let Some(paths) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&paths).any(|dir| {
-        let candidate = dir.join(trimmed);
-        candidate.is_file()
-    })
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let candidate = dir.join(trimmed);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        let mut fallback = vec![
+            std::path::PathBuf::from("/opt/homebrew/bin"),
+            std::path::PathBuf::from("/usr/local/bin"),
+        ];
+        if let Ok(home) = std::env::var("HOME") {
+            fallback.push(std::path::PathBuf::from(home).join(".local/bin"));
+        }
+        for dir in fallback {
+            let candidate = dir.join(trimmed);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
-fn try_spawn_cli(editor: &str, path: &str, line: Option<u64>) -> bool {
-    let mut cmd = Command::new(editor);
+fn try_spawn_cli(editor: &str, bin: &Path, path: &str, line: Option<u64>) -> bool {
+    let mut cmd = Command::new(bin);
     match editor {
         "code" => {
             let target = match line {

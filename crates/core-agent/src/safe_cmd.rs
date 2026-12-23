@@ -254,9 +254,45 @@ fn is_safe_git_tag(rest: &[&str]) -> bool {
     has_list || rest.iter().all(|a| a.starts_with('-'))
 }
 
+const SENSITIVE_SHELL_PATTERNS: &[(&str, &str)] = &[
+    ("~/.ssh", "访问 SSH 私钥目录 (~/.ssh)"),
+    ("/.ssh/", "访问 SSH 私钥目录 (/.ssh/)"),
+    ("~/.aws", "访问 AWS 凭证目录 (~/.aws)"),
+    ("/.aws/", "访问 AWS 凭证目录 (/.aws/)"),
+    ("~/.kube", "访问 Kubernetes 凭证目录 (~/.kube)"),
+    ("/.kube/", "访问 Kubernetes 凭证目录 (/.kube/)"),
+    ("~/.gnupg", "访问 GPG 密钥目录 (~/.gnupg)"),
+    ("/.gnupg/", "访问 GPG 密钥目录 (/.gnupg/)"),
+    ("~/.apifox", "访问 Apifox 登录配置 (~/.apifox)"),
+    ("/.apifox/", "访问 Apifox 登录配置 (/.apifox/)"),
+    (".netrc", "访问凭据文件 (.netrc)"),
+    (".npmrc", "访问 npm 凭据文件 (.npmrc)"),
+    ("credentials.json", "访问凭据文件 (credentials.json)"),
+    ("id_rsa", "访问 SSH 私钥 (id_rsa)"),
+    ("id_ed25519", "访问 SSH 私钥 (id_ed25519)"),
+    ("security find-", "读取 macOS 钥匙串 (security find-*)"),
+];
+
+/// Returns a risk reason when a shell command references local credential/keychain paths.
+pub fn sensitive_shell_reason(command: &str) -> Option<&'static str> {
+    let lower = command.to_ascii_lowercase();
+    SENSITIVE_SHELL_PATTERNS
+        .iter()
+        .find(|(pat, _)| lower.contains(pat))
+        .map(|(_, reason)| *reason)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_sensitive_credential_paths() {
+        assert!(sensitive_shell_reason("cat ~/.ssh/id_ed25519").is_some());
+        assert!(sensitive_shell_reason("cat ~/.apifox/config.toml").is_some());
+        assert!(sensitive_shell_reason("security find-generic-password -s foo").is_some());
+        assert!(sensitive_shell_reason("git status && cargo test").is_none());
+    }
 
     #[test]
     fn allows_common_readonly_pipelines_and_chains() {

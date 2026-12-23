@@ -7,7 +7,7 @@ use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, ToolCall};
 use crate::loop_guard::ToolLoopGuard;
 use crate::tool_loop::{ToolContext, ToolRunOutcome};
 use crate::tool_support::parse_tool_args;
-use crate::tools::subagent::{run_research_subagent, SubagentRun};
+use crate::tools::subagent::{run_research_subagent, SubagentPolicy, SubagentRun};
 
 const MAX_PARALLEL_SUBAGENTS: usize = 4;
 
@@ -98,6 +98,7 @@ where
     let config = ctx.config;
     let roots = ctx.workspace_roots;
     let session_id = ctx.session_id;
+    let policy = SubagentPolicy::from_tool_ctx(ctx);
     let cancel = ctx.cancel;
     let mut futures = FuturesUnordered::new();
     for (idx, tc) in chunk {
@@ -118,6 +119,7 @@ where
                             roots,
                             session_id,
                             args: &args,
+                            policy,
                             cancel,
                         },
                         &mut sink,

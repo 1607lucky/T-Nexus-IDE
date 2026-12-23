@@ -17,12 +17,37 @@ Use dedicated search/list/grep/read tools; prefer parallel read-only calls when 
 If kind=edit, you may write or edit files; if kind=shell, you may run workspace commands.
 When done, return a concise report with concrete findings, file paths, line numbers, and any remaining risks. Do not ask the user questions; report blockers instead.";
 
+#[derive(Clone, Copy)]
+pub struct SubagentPolicy<'a> {
+    pub privacy_mode: bool,
+    pub manual_mode: bool,
+    pub allow_shell_auto: bool,
+    pub allow_commands: &'a [String],
+    pub deny_commands: &'a [String],
+}
+
+impl<'a> SubagentPolicy<'a> {
+    pub(crate) fn from_tool_ctx(ctx: &crate::tool_loop::ToolContext<'a>) -> Self {
+        Self {
+            privacy_mode: ctx.privacy_mode,
+            manual_mode: ctx.manual_mode,
+            allow_shell_auto: !ctx.manual_mode
+                && (ctx.auto_run
+                    || ctx.permission_mode == "auto"
+                    || ctx.permission_mode == "always"),
+            allow_commands: ctx.allow_commands,
+            deny_commands: ctx.deny_commands,
+        }
+    }
+}
+
 pub struct SubagentRun<'a> {
     pub llm: &'a LlmClient,
     pub config: &'a LlmConfig,
     pub roots: &'a [PathBuf],
     pub session_id: &'a str,
     pub args: &'a Value,
+    pub policy: SubagentPolicy<'a>,
     pub cancel: &'a CancellationToken,
 }
 
@@ -34,6 +59,9 @@ where
     let args = run.args;
     let roots = run.roots;
     let cancel = run.cancel;
+    if crate::sandbox::is_unbound_workspace(&roots[0]) {
+        bail!("delegate_subagent is disabled when no project workspace is bound");
+    }
     let task = args
         .get("task")
         .and_then(Value::as_str)
@@ -91,6 +119,7 @@ where
                 roots,
                 session_id: run.session_id,
                 kind,
+                policy: run.policy,
                 cancel,
                 label: &label,
             },
@@ -238,6 +267,7 @@ struct SubagentToolCtx<'a> {
     roots: &'a [PathBuf],
     session_id: &'a str,
     kind: &'a str,
+    policy: SubagentPolicy<'a>,
     cancel: &'a CancellationToken,
     label: &'a str,
 }
@@ -257,24 +287,58 @@ where
         "grep_search" => explore::grep_search(ctx.roots, parsed).await,
         "read_file" => crate::tools::read_file_blocking(ctx.roots, parsed).await,
         "glob_file_search" => crate::tools::glob::glob_file_search(ctx.roots, parsed),
-        "web_search" => crate::tools::web::web_search(parsed, ctx.cancel.clone()).await,
-        "run_command" if ctx.kind == "shell" => {
-            let cmd = parsed.get("command").and_then(Value::as_str).unwrap_or("");
-            if crate::approval::is_dangerous_command(cmd) {
-                bail!("Dangerous command is blocked inside subagent; return this blocker to the main agent so it can request user approval.");
+        "web_search" => {
+            if ctx.policy.privacy_mode {
+                bail!("Tool `web_search` is blocked while Privacy Mode is on");
             }
+            crate::tools::web::web_search(parsed, ctx.cancel.clone()).await
+        }
+        "run_command" if ctx.kind == "shell" => {
+            check_subagent_shell(ctx, parsed)?;
             crate::tools::system::run_command(&ctx.roots[0], "", parsed, ctx.cancel.clone(), emit)
                 .await
         }
-        "write_file" if ctx.kind == "edit" => {
-            fs::write_file(ctx.roots, ctx.session_id, parsed, emit)
-        }
-        "edit_file" if ctx.kind == "edit" => fs::edit_file(ctx.roots, ctx.session_id, parsed, emit),
-        "multi_edit" if ctx.kind == "edit" => {
-            fs::multi_edit(ctx.roots, ctx.session_id, parsed, emit)
+        "write_file" | "edit_file" | "multi_edit" if ctx.kind == "edit" => {
+            check_subagent_write(ctx, name, parsed)?;
+            match name {
+                "write_file" => fs::write_file(ctx.roots, ctx.session_id, parsed, emit),
+                "edit_file" => fs::edit_file(ctx.roots, ctx.session_id, parsed, emit),
+                _ => fs::multi_edit(ctx.roots, ctx.session_id, parsed, emit),
+            }
         }
         other => Err(anyhow::anyhow!("Tool `{other}` not allowed in subagent")),
     }
+}
+
+fn check_subagent_shell(ctx: &SubagentToolCtx<'_>, parsed: &Value) -> Result<()> {
+    let cmd = parsed.get("command").and_then(Value::as_str).unwrap_or("");
+    if crate::approval::matches_rule(cmd, ctx.policy.deny_commands) {
+        bail!("Command blocked by deny list");
+    }
+    if crate::approval::is_dangerous_command(cmd)
+        || crate::safe_cmd::sensitive_shell_reason(cmd).is_some()
+    {
+        bail!("Dangerous or sensitive command is blocked inside subagent; return this blocker to the main agent so it can request user approval.");
+    }
+    let pre_allowed = ctx.policy.allow_shell_auto
+        || crate::approval::matches_rule(cmd, ctx.policy.allow_commands)
+        || (!ctx.policy.manual_mode && crate::safe_cmd::is_readonly_shell_command(cmd));
+    if !pre_allowed {
+        bail!("Command requires user approval; return this blocker to the main agent.");
+    }
+    Ok(())
+}
+
+fn check_subagent_write(ctx: &SubagentToolCtx<'_>, name: &str, parsed: &Value) -> Result<()> {
+    if ctx.policy.manual_mode {
+        bail!("Write `{name}` requires user approval in Manual Mode; return this blocker to the main agent.");
+    }
+    let label = parsed.get("path").and_then(Value::as_str).unwrap_or(name);
+    let key = format!("write:{name}:{label}");
+    if crate::approval::matches_rule(&key, ctx.policy.deny_commands) {
+        bail!("Write operation blocked by deny list");
+    }
+    Ok(())
 }
 
 pub fn subagent_prompt() -> &'static str {

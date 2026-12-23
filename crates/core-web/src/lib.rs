@@ -22,6 +22,7 @@ mod session_sanitize;
 mod sessions;
 mod settings;
 mod skills_cmd;
+mod skills_extra;
 mod targets;
 mod update;
 mod update_apply;

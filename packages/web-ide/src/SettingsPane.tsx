@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { McpServerItem, RuleItem, WebSettings } from './api';
+import type { McpServerItem, RuleItem, SkillItem, WebSettings } from './api';
 import { ExtensionsTab } from './ExtensionsTab';
 import { PermissionsTab } from './PermissionsTab';
 import { GeneralTab, ModelsTab } from './SettingsTabs';
@@ -13,6 +13,7 @@ export interface SettingsTabData {
   modelsText: string;
   rules: RuleItem[];
   servers: McpServerItem[];
+  skills: SkillItem[];
   setError: (msg: string) => void;
   setModelsText: (v: string) => void;
   setRules: (v: RuleItem[]) => void;
@@ -20,6 +21,7 @@ export interface SettingsTabData {
   patch: (patch: Partial<WebSettings>) => void;
   toggleRule: (name: string, enabled: boolean) => void;
   toggleMcp: (name: string, enabled: boolean) => void;
+  toggleSkill: (name: string, enabled: boolean) => void;
   saveState: 'idle' | 'saving' | 'saved';
   onNotify?: (message: string, kind?: 'info' | 'success' | 'error') => void;
 }
@@ -57,8 +59,10 @@ export const SettingsPane: React.FC<{ tab: SettingsTabId; data: SettingsTabData 
       <ExtensionsTab
         rules={data.rules}
         servers={data.servers}
+        skills={data.skills}
         onToggleRule={data.toggleRule}
         onToggleMcp={data.toggleMcp}
+        onToggleSkill={data.toggleSkill}
         onRulesChanged={data.setRules}
         onServersChanged={data.setServers}
         onError={data.setError}

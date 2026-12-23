@@ -285,6 +285,12 @@ async fn prepare_tools(
     read_only: bool,
     cancel: &CancellationToken,
 ) -> (McpToolManager, Vec<Value>) {
+    if crate::sandbox::is_unbound_workspace(workspace_root) {
+        return (
+            McpToolManager::default(),
+            crate::tools::unbound_tool_definitions(read_only),
+        );
+    }
     if read_only {
         return (McpToolManager::default(), read_only_tool_definitions());
     }
