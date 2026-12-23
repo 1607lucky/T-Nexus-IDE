@@ -43,14 +43,20 @@ pub fn apply_search_replace(original: &str, blocks: &[SearchReplaceBlock]) -> Re
         let before = updated.clone();
         let (next, strategy) = if let Some(next) = try_exact_replace(&before, &search, &replace)? {
             (next, "exact")
-        } else if let Some(next) = try_trimmed_line_replace(&before, &search, &replace) {
+        } else if let Some(next) = try_trimmed_line_replace(&before, &search, &replace)? {
             (next, "trimmed-lines")
-        } else if let Some(next) = try_indent_insensitive_replace(&before, &search, &replace) {
+        } else if let Some(next) = try_indent_insensitive_replace(&before, &search, &replace)? {
             (next, "indent-fuzzy")
         } else {
+            let first = search
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim();
+            let hint = nearest_line_hint(&before, first);
             bail!(
-                "Fast Apply could not locate search block (first line: {:?})",
-                search.lines().next().unwrap_or("")
+                "Fast Apply could not locate search block (first line: {:?}){hint}. Re-read the target lines with `read_file` and retry with exact verbatim text.",
+                first
             );
         };
         let (ins, del) = line_change_counts(&before, &next);
@@ -174,91 +180,131 @@ fn try_exact_replace(content: &str, search: &str, replace: &str) -> Result<Optio
     Ok(Some(content.replacen(search, replace, 1)))
 }
 
-fn try_trimmed_line_replace(content: &str, search: &str, replace: &str) -> Option<String> {
+fn nearest_line_hint(content: &str, needle: &str) -> String {
+    if needle.len() < 4 {
+        return String::new();
+    }
+    let hits: Vec<String> = content
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.trim().contains(needle))
+        .take(3)
+        .map(|(idx, _)| format!("L{}", idx + 1))
+        .collect();
+    if hits.is_empty() {
+        String::new()
+    } else {
+        format!("; similar line(s) near {}", hits.join(", "))
+    }
+}
+
+fn try_trimmed_line_replace(content: &str, search: &str, replace: &str) -> Result<Option<String>> {
     let src_lines: Vec<&str> = content.lines().collect();
     let needle_lines: Vec<&str> = search.lines().map(|l| l.trim_end()).collect();
     if needle_lines.is_empty() || needle_lines.len() > src_lines.len() {
-        return None;
+        return Ok(None);
     }
 
-    for i in 0..=(src_lines.len() - needle_lines.len()) {
-        let matched = needle_lines
-            .iter()
-            .enumerate()
-            .all(|(j, nl)| src_lines[i + j].trim_end() == *nl);
-        if matched {
-            let mut out = Vec::with_capacity(src_lines.len());
-            out.extend_from_slice(&src_lines[..i]);
-            out.extend(replace.lines());
-            out.extend_from_slice(&src_lines[i + needle_lines.len()..]);
-            let mut joined = out.join("\n");
-            if content.ends_with('\n') {
-                joined.push('\n');
-            }
-            return Some(joined);
-        }
+    let matches: Vec<usize> = (0..=(src_lines.len() - needle_lines.len()))
+        .filter(|&i| {
+            needle_lines
+                .iter()
+                .enumerate()
+                .all(|(j, nl)| src_lines[i + j].trim_end() == *nl)
+        })
+        .collect();
+    if matches.is_empty() {
+        return Ok(None);
     }
-    None
+    if matches.len() > 1 {
+        bail!(
+            "Fast Apply search block matched {} locations; include more surrounding context to make it unique",
+            matches.len()
+        );
+    }
+    let i = matches[0];
+    let mut out = Vec::with_capacity(src_lines.len());
+    out.extend_from_slice(&src_lines[..i]);
+    out.extend(replace.lines());
+    out.extend_from_slice(&src_lines[i + needle_lines.len()..]);
+    let mut joined = out.join("\n");
+    if content.ends_with('\n') {
+        joined.push('\n');
+    }
+    Ok(Some(joined))
 }
 
-fn try_indent_insensitive_replace(content: &str, search: &str, replace: &str) -> Option<String> {
+fn try_indent_insensitive_replace(
+    content: &str,
+    search: &str,
+    replace: &str,
+) -> Result<Option<String>> {
     let src_lines: Vec<&str> = content.lines().collect();
     let needle_lines: Vec<&str> = search.lines().map(|l| l.trim()).collect();
     if needle_lines.is_empty() || needle_lines.len() > src_lines.len() {
-        return None;
+        return Ok(None);
     }
 
-    for i in 0..=(src_lines.len() - needle_lines.len()) {
-        let matched = needle_lines
-            .iter()
-            .enumerate()
-            .all(|(j, nl)| src_lines[i + j].trim() == *nl);
-        if matched {
-            let target_indent: String = src_lines[i]
-                .chars()
-                .take_while(|c| c.is_whitespace())
-                .collect();
-            let search_indent_len = search
-                .lines()
-                .next()
-                .map(|l| l.chars().take_while(|c| c.is_whitespace()).count())
-                .unwrap_or(0);
+    let matches: Vec<usize> = (0..=(src_lines.len() - needle_lines.len()))
+        .filter(|&i| {
+            needle_lines
+                .iter()
+                .enumerate()
+                .all(|(j, nl)| src_lines[i + j].trim() == *nl)
+        })
+        .collect();
+    if matches.is_empty() {
+        return Ok(None);
+    }
+    if matches.len() > 1 {
+        bail!(
+            "Fast Apply search block matched {} locations; include more surrounding context to make it unique",
+            matches.len()
+        );
+    }
+    let i = matches[0];
+    let target_indent: String = src_lines[i]
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .collect();
+    let search_indent_len = search
+        .lines()
+        .next()
+        .map(|l| l.chars().take_while(|c| c.is_whitespace()).count())
+        .unwrap_or(0);
 
-            let reindented_replace: Vec<String> = replace
-                .lines()
-                .map(|line| {
-                    if line.trim().is_empty() {
-                        String::new()
-                    } else {
-                        let stripped = line
-                            .chars()
-                            .skip(
-                                line.chars()
-                                    .take_while(|c| c.is_whitespace())
-                                    .count()
-                                    .min(search_indent_len),
-                            )
-                            .collect::<String>();
-                        format!("{target_indent}{stripped}")
-                    }
-                })
-                .collect();
-
-            let mut out: Vec<String> = src_lines[..i].iter().map(|s| s.to_string()).collect();
-            out.extend(reindented_replace);
-            out.extend(
-                src_lines[i + needle_lines.len()..]
-                    .iter()
-                    .map(|s| s.to_string()),
-            );
-            let mut joined = out.join("\n");
-            if content.ends_with('\n') {
-                joined.push('\n');
+    let reindented_replace: Vec<String> = replace
+        .lines()
+        .map(|line| {
+            if line.trim().is_empty() {
+                String::new()
+            } else {
+                let stripped = line
+                    .chars()
+                    .skip(
+                        line.chars()
+                            .take_while(|c| c.is_whitespace())
+                            .count()
+                            .min(search_indent_len),
+                    )
+                    .collect::<String>();
+                format!("{target_indent}{stripped}")
             }
-            return Some(joined);
-        }
+        })
+        .collect();
+
+    let mut out: Vec<String> = src_lines[..i].iter().map(|s| s.to_string()).collect();
+    out.extend(reindented_replace);
+    out.extend(
+        src_lines[i + needle_lines.len()..]
+            .iter()
+            .map(|s| s.to_string()),
+    );
+    let mut joined = out.join("\n");
+    if content.ends_with('\n') {
+        joined.push('\n');
     }
-    None
+    Ok(Some(joined))
 }
 
 fn simple_line_diff(before: &str, after: &str) -> String {
@@ -297,83 +343,4 @@ fn simple_line_diff(before: &str, after: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exact_match_replaces_block() {
-        let src = "fn main() {\n    let x = 1;\n}\n";
-        let res = apply_search_replace(
-            src,
-            &[SearchReplaceBlock {
-                search: "let x = 1;".into(),
-                replace: "let x = 42;".into(),
-            }],
-        )
-        .unwrap();
-        assert_eq!(res.match_strategy, "exact");
-        assert!(res.content.contains("let x = 42;"));
-        assert!(res.diff_summary.contains("-    let x = 1;"));
-        assert!(res.diff_summary.contains("+    let x = 42;"));
-    }
-
-    #[test]
-    fn indent_fuzzy_preserves_target_indentation() {
-        let src = "fn demo() {\n        let a = 1;\n        let b = 2;\n}\n";
-        let res = apply_search_replace(
-            src,
-            &[SearchReplaceBlock {
-                search: "let a = 1;\nlet b = 2;".into(),
-                replace: "let a = 10;\nlet b = 20;".into(),
-            }],
-        )
-        .unwrap();
-        assert_eq!(res.match_strategy, "indent-fuzzy");
-        assert!(res
-            .content
-            .contains("        let a = 10;\n        let b = 20;"));
-    }
-
-    #[test]
-    fn returns_error_when_block_missing() {
-        let err = apply_search_replace(
-            "fn main() {}",
-            &[SearchReplaceBlock {
-                search: "nonexistent()".into(),
-                replace: "other()".into(),
-            }],
-        );
-        assert!(err.is_err());
-    }
-
-    #[test]
-    fn rejects_empty_and_ambiguous_search_and_preserves_crlf() {
-        assert!(apply_search_replace(
-            "a\nb\n",
-            &[SearchReplaceBlock {
-                search: "".into(),
-                replace: "x".into(),
-            }]
-        )
-        .is_err());
-
-        let ambig = apply_search_replace(
-            "foo();\nfoo();\n",
-            &[SearchReplaceBlock {
-                search: "foo();".into(),
-                replace: "bar();".into(),
-            }],
-        );
-        assert!(ambig.is_err());
-
-        let crlf = apply_search_replace(
-            "line1\r\nline2\r\n",
-            &[SearchReplaceBlock {
-                search: "line2".into(),
-                replace: "line2_new".into(),
-            }],
-        )
-        .unwrap();
-        assert_eq!(crlf.content, "line1\r\nline2_new\r\n");
-    }
-}
+mod tests;

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { CheckpointBadge, OpenChatTab, TodoView } from '@chat/types';
-import { WorkspaceState } from './api';
+import { CustomEditor, WorkspaceState } from './api';
 import type { FileDiffData } from './DiffModal';
 import { GitPanel, QuickRunnerSection } from './GitPanel';
 import { CloseIcon, FolderIcon, PlusIcon, RefreshIcon, SparklesIcon, WorkspaceIcon } from './Icons';
@@ -21,7 +21,10 @@ interface InspectorDrawerProps {
   onClose: () => void;
   onSwitchTarget: () => void;
   onAddFolder: () => void;
-  onOpenPath: (path?: string) => void;
+  preferredEditor?: string;
+  customEditors: CustomEditor[];
+  onSaveCustomEditors: (next: CustomEditor[]) => void;
+  onOpenPath: (path?: string, editor?: string, label?: string) => void;
   onUndoCheckpoint: (id: string) => void;
   onKeepCheckpoint: (id: string) => void;
   onKeepAll: () => void;
@@ -193,6 +196,9 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = (p) => {
               checkpoints={p.checkpoints}
               todos={p.todos}
               activeTab={p.activeTab}
+              preferredEditor={p.preferredEditor}
+              customEditors={p.customEditors}
+              onSaveCustomEditors={p.onSaveCustomEditors}
               onOpenPath={p.onOpenPath}
               onUndoCheckpoint={p.onUndoCheckpoint}
               onKeepCheckpoint={p.onKeepCheckpoint}
@@ -226,6 +232,9 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = (p) => {
                 roots={roots}
                 primary={p.workspace?.primary ?? null}
                 selectedRoot={effectiveRoot}
+                preferredEditor={p.preferredEditor}
+                customEditors={p.customEditors}
+                onSaveCustomEditors={p.onSaveCustomEditors}
                 onSelectRoot={setSelectedRoot}
                 onOpenRootGit={(root) => {
                   setSelectedRoot(root);
@@ -241,6 +250,9 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = (p) => {
                 checkpoints={p.checkpoints}
                 todos={p.todos}
                 activeTab={p.activeTab}
+                preferredEditor={p.preferredEditor}
+                customEditors={p.customEditors}
+                onSaveCustomEditors={p.onSaveCustomEditors}
                 onOpenPath={p.onOpenPath}
                 onUndoCheckpoint={p.onUndoCheckpoint}
                 onKeepCheckpoint={p.onKeepCheckpoint}

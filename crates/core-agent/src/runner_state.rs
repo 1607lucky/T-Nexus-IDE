@@ -19,12 +19,15 @@ use crate::loop_guard::ToolLoopGuard;
 use crate::runner::{emit_cancelled, emit_llm_failure, finish_text_turn, AgentRunner};
 use crate::tool_loop::{run_tool_calls, ToolContext, ToolRunOutcome};
 
+const MAX_LENGTH_CONTINUATIONS: usize = 2;
+
 /// Mutable state carried across agent-loop steps.
 pub struct RunLoopState {
     pub history: Vec<ChatMessage>,
     pub loop_guard: ToolLoopGuard,
     pub last_prompt_tokens: Option<u64>,
     pub effective_window_tokens: Option<u64>,
+    pub length_continuations: usize,
 }
 
 impl RunLoopState {
@@ -39,6 +42,7 @@ impl RunLoopState {
             loop_guard: ToolLoopGuard::new(),
             last_prompt_tokens: None,
             effective_window_tokens: initial_window,
+            length_continuations: 0,
         }
     }
 
@@ -77,12 +81,9 @@ impl RunLoopState {
             completion_tokens: response.completion_tokens,
         });
         if response.finish_reason.as_deref() == Some("length") {
-            emit(AgentEventKind::Error {
-                message: "模型输出达到长度上限被截断，未完整结束，可点击继续或重试。".to_string(),
-            });
-            emit(AgentEventKind::Done);
-            return false;
+            return self.handle_length_truncation(&response, cancel, emit);
         }
+        self.length_continuations = 0;
         if response.tool_calls.is_empty() || tools.is_empty() {
             if response.content.trim().is_empty() && !response.reasoning_content.trim().is_empty() {
                 emit(AgentEventKind::Error {
@@ -130,6 +131,50 @@ impl RunLoopState {
             tools.clear();
         }
         true
+    }
+
+    fn handle_length_truncation<F: FnMut(AgentEventKind)>(
+        &mut self,
+        response: &tnexus_llm::LlmToolResponse,
+        cancel: &CancellationToken,
+        emit: &mut F,
+    ) -> bool {
+        if self.length_continuations < MAX_LENGTH_CONTINUATIONS && !cancel.is_cancelled() {
+            self.length_continuations += 1;
+            self.push_length_continuation(response);
+            return true;
+        }
+        emit(AgentEventKind::Error {
+            message: "模型输出达到长度上限被截断，未完整结束，可点击继续或重试。".to_string(),
+        });
+        emit(AgentEventKind::Done);
+        false
+    }
+
+    fn push_length_continuation(&mut self, response: &tnexus_llm::LlmToolResponse) {
+        let nudge = if response.tool_calls.is_empty() {
+            "Your previous response was cut off at the output token limit. Continue seamlessly from where you stopped without repeating."
+        } else {
+            "Your previous tool call was cut off at the output token limit before completing. Retry with smaller `edit_file` / `multi_edit` steps instead of one oversized call."
+        };
+        if !response.content.trim().is_empty() {
+            self.history.push(ChatMessage {
+                role: ChatRole::Assistant,
+                content: response.content.clone(),
+                tool_call_id: None,
+                tool_calls: None,
+                images: None,
+                reasoning_content: None,
+            });
+        }
+        self.history.push(ChatMessage {
+            role: ChatRole::User,
+            content: nudge.to_string(),
+            tool_call_id: None,
+            tool_calls: None,
+            images: None,
+            reasoning_content: None,
+        });
     }
 
     fn push_assistant_tool_calls(&mut self, response: &tnexus_llm::LlmToolResponse) {

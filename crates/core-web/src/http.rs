@@ -78,6 +78,10 @@ pub async fn serve() -> Result<()> {
         .route("/api/mcp/toggle", post(http_extra::toggle_mcp))
         .route("/api/skills", get(http_extra::get_skills))
         .route("/api/skills/toggle", post(http_extra::toggle_skill))
+        .route(
+            "/api/skills/toggle-batch",
+            post(http_extra::toggle_skills_batch),
+        )
         .route("/api/git/status", get(http_git::get_git_status))
         .route("/api/git/diff", get(http_git::get_git_diff))
         .route("/api/git/commit", post(http_git::post_git_commit))

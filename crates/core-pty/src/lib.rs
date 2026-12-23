@@ -3,6 +3,7 @@
 
 mod ansi;
 mod env_path;
+mod output;
 
 pub use env_path::enriched_path;
 
@@ -17,9 +18,10 @@ use tokio::process::Command;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-const MAX_OUTPUT_CHARS: usize = 16_000;
-const MAX_CAPTURE_BYTES: usize = MAX_OUTPUT_CHARS * 4;
+use output::{format_output, truncate_head_tail, BoundedCapture};
+
 const PIPE_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+const TIMEOUT_PARTIAL_CHARS: usize = 4_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommandResult {
@@ -113,6 +115,7 @@ where
 
     let deadline = tokio::time::sleep(Duration::from_secs(timeout_secs.clamp(1, 300)));
     tokio::pin!(deadline);
+    let mut partial = String::new();
 
     let exit_code = loop {
         tokio::select! {
@@ -122,15 +125,25 @@ where
             }
             _ = &mut deadline => {
                 terminate_child(&mut child, stdout_task, stderr_task).await;
+                let secs = timeout_secs.clamp(1, 300);
+                let tail = truncate_head_tail(partial.trim(), TIMEOUT_PARTIAL_CHARS);
+                let msg = if tail.is_empty() {
+                    format!("Command timed out after {secs}s")
+                } else {
+                    format!("Command timed out after {secs}s\n\n[Partial output before timeout]\n{tail}")
+                };
                 return Ok(CommandResult {
                     exit_code: -1,
-                    output: format!("Command timed out after {}s", timeout_secs.clamp(1, 300)),
+                    output: msg,
                     timed_out: true,
                     cancelled: false,
                     detected_ports: Vec::new(),
                 });
             }
             Some(delta) = rx.recv() => {
+                if partial.len() < 32_768 {
+                    partial.push_str(&delta);
+                }
                 on_delta(delta);
             }
             status_res = child.wait() => {
@@ -223,16 +236,13 @@ where
     R: AsyncRead + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
-        let mut all = Vec::new();
+        let mut capture = BoundedCapture::default();
         let mut chunk = [0u8; 2048];
         loop {
             match reader.read(&mut chunk).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if all.len() < MAX_CAPTURE_BYTES {
-                        let room = MAX_CAPTURE_BYTES - all.len();
-                        all.extend_from_slice(&chunk[..n.min(room)]);
-                    }
+                    capture.push(&chunk[..n]);
                     let text = ansi::strip_ansi_codes(&String::from_utf8_lossy(&chunk[..n]));
                     if !text.is_empty() {
                         let _ = tx.send(text);
@@ -240,7 +250,7 @@ where
                 }
             }
         }
-        all
+        capture.into_bytes()
     })
 }
 
@@ -297,30 +307,6 @@ fn cancelled_result() -> CommandResult {
         cancelled: true,
         detected_ports: Vec::new(),
     }
-}
-
-fn format_output(stdout_bytes: &[u8], stderr_bytes: &[u8]) -> String {
-    let mut combined = String::new();
-    let stdout = ansi::strip_ansi_codes(&String::from_utf8_lossy(stdout_bytes));
-    let stderr = ansi::strip_ansi_codes(&String::from_utf8_lossy(stderr_bytes));
-    if !stdout.is_empty() {
-        combined.push_str(&stdout);
-    }
-    if !stderr.is_empty() {
-        if !combined.is_empty() {
-            combined.push('\n');
-        }
-        combined.push_str(&stderr);
-    }
-    if combined.len() > MAX_OUTPUT_CHARS {
-        let mut end = MAX_OUTPUT_CHARS;
-        while !combined.is_char_boundary(end) {
-            end -= 1;
-        }
-        combined.truncate(end);
-        combined.push_str("\n... [output truncated]");
-    }
-    combined
 }
 
 #[cfg(test)]

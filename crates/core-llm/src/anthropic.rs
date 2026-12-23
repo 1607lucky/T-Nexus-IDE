@@ -1,11 +1,13 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, Result};
 use reqwest::Client;
 use serde_json::{json, Value};
-use tnexus_protocol::{ChatMessage, ChatRole, LlmConfig, ToolCall};
+use tnexus_protocol::{ChatMessage, ChatRole, LlmConfig};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use crate::anthropic_sse::consume_anthropic_sse;
+use crate::anthropic_sse::{consume_anthropic_sse, AnthropicStreamResult};
 use crate::redact::redact_messages;
 use crate::retry::{
     compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
@@ -14,18 +16,39 @@ use crate::stream_tools::StreamDelta;
 use crate::{BODY_TIMEOUT, RESPONSE_TIMEOUT};
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
-const DEFAULT_MAX_TOKENS: u32 = 8192;
+const DEFAULT_MAX_TOKENS: u32 = 16_384;
+const MAX_MODE_TOKENS: u32 = 32_768;
+
+fn thinking_budget_for_effort(effort: &str) -> u32 {
+    match effort.trim().to_ascii_lowercase().as_str() {
+        "low" => 4_096,
+        "medium" => 10_240,
+        "high" | "xhigh" | "max" => 16_384,
+        _ => 8_192,
+    }
+}
 
 pub fn is_anthropic_endpoint(base_url: &str) -> bool {
     let lower = base_url.trim().to_ascii_lowercase();
     lower.contains("api.anthropic.com") || lower.ends_with("/messages")
 }
 
+#[cfg(test)]
 pub fn build_anthropic_payload(
     model: &str,
     messages: &[ChatMessage],
     tools: Option<&[Value]>,
     stream: bool,
+) -> Value {
+    build_anthropic_payload_with_sigs(model, messages, tools, stream, &HashMap::new())
+}
+
+pub fn build_anthropic_payload_with_sigs(
+    model: &str,
+    messages: &[ChatMessage],
+    tools: Option<&[Value]>,
+    stream: bool,
+    sigs: &HashMap<String, String>,
 ) -> Value {
     let sanitized = redact_messages(messages);
     let mut system_parts = Vec::new();
@@ -42,7 +65,7 @@ pub fn build_anthropic_payload(
                 push_user_blocks(&mut anth_msgs, user_message_blocks(msg));
             }
             ChatRole::Assistant => {
-                anth_msgs.push(convert_assistant_message(msg));
+                anth_msgs.push(convert_assistant_message(msg, sigs));
             }
             ChatRole::Tool => {
                 let id = msg.tool_call_id.clone().unwrap_or_default();
@@ -133,8 +156,17 @@ fn convert_tool_result_content(raw: &str) -> Value {
     json!(raw)
 }
 
-fn convert_assistant_message(msg: &ChatMessage) -> Value {
+fn convert_assistant_message(msg: &ChatMessage, sigs: &HashMap<String, String>) -> Value {
     let mut blocks = Vec::new();
+    if let (Some(thinking), Some(sig)) = (
+        msg.reasoning_content.as_deref().filter(|s| !s.is_empty()),
+        msg.tool_calls
+            .as_ref()
+            .and_then(|calls| calls.first())
+            .and_then(|tc| sigs.get(&tc.id)),
+    ) {
+        blocks.push(json!({ "type": "thinking", "thinking": thinking, "signature": sig }));
+    }
     if !msg.content.is_empty() {
         blocks.push(json!({ "type": "text", "text": msg.content }));
     }
@@ -174,47 +206,74 @@ fn convert_tools(openai_tools: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+fn can_enable_thinking(messages: &[ChatMessage], sigs: &HashMap<String, String>) -> bool {
+    let last_tool_assistant = messages
+        .iter()
+        .rev()
+        .take_while(|m| !matches!(m.role, ChatRole::User))
+        .find(|m| {
+            matches!(m.role, ChatRole::Assistant)
+                && m.tool_calls.as_ref().is_some_and(|c| !c.is_empty())
+        });
+    let Some(assistant) = last_tool_assistant else {
+        return true;
+    };
+    assistant
+        .reasoning_content
+        .as_deref()
+        .is_some_and(|s| !s.is_empty())
+        && assistant
+            .tool_calls
+            .as_ref()
+            .and_then(|c| c.first())
+            .is_some_and(|tc| sigs.contains_key(&tc.id))
+}
+
 pub async fn stream_messages<F>(
-    http: &Client,
+    llm: &crate::LlmClient,
     config: &LlmConfig,
     messages: &[ChatMessage],
     tools: Option<&[Value]>,
     cancel: &CancellationToken,
     mut on_delta: F,
-) -> Result<(String, Vec<ToolCall>)>
+) -> Result<AnthropicStreamResult>
 where
     F: FnMut(StreamDelta) + Send,
 {
+    let sigs = llm.snapshot_thinking_sigs();
     let base = config.base_url.trim().trim_end_matches('/');
     let endpoint = if base.ends_with("/messages") {
         base.to_string()
     } else {
         format!("{base}/messages")
     };
-    let mut payload = build_anthropic_payload(&config.model, messages, tools, true);
+    let mut payload =
+        build_anthropic_payload_with_sigs(&config.model, messages, tools, true, &sigs);
     if let Some(max_tokens) = config.max_tokens {
         payload["max_tokens"] = json!(max_tokens);
     } else if config.max_mode == Some(true) {
-        payload["max_tokens"] = json!(16_384);
+        payload["max_tokens"] = json!(MAX_MODE_TOKENS);
     }
-    let thinking_enabled = config
+    if let Some(effort) = config
         .reasoning_effort
         .as_deref()
-        .is_some_and(|s| !s.trim().is_empty());
-    if thinking_enabled {
-        let budget = 4096u32;
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter(|_| can_enable_thinking(messages, &sigs))
+    {
+        let budget = thinking_budget_for_effort(effort);
         payload["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
         let cur = payload["max_tokens"]
             .as_u64()
             .unwrap_or(u64::from(DEFAULT_MAX_TOKENS));
         if cur <= u64::from(budget) {
-            payload["max_tokens"] = json!(budget + 2048);
+            payload["max_tokens"] = json!(budget + 8_192);
         }
     } else if let Some(temp) = config.temperature {
         payload["temperature"] = json!(temp);
     }
 
-    let client = crate::openai_payload::client_for_config(http, config)?;
+    let client = crate::openai_payload::client_for_config(&llm.http, config)?;
     let Some(resp) = send_with_retry(&client, &endpoint, config, &payload, cancel).await? else {
         anyhow::bail!("Cancelled");
     };
@@ -282,82 +341,5 @@ async fn send_with_retry(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn converts_messages_and_tools_to_anthropic_format() {
-        let msgs = vec![
-            ChatMessage {
-                role: ChatRole::System,
-                content: "Be helpful.".to_string(),
-                tool_call_id: None,
-                tool_calls: None,
-                images: None,
-                reasoning_content: None,
-            },
-            ChatMessage {
-                role: ChatRole::User,
-                content: "Hi".to_string(),
-                tool_call_id: None,
-                tool_calls: None,
-                images: Some(vec!["data:image/png;base64,QUFB".to_string()]),
-                reasoning_content: None,
-            },
-        ];
-        let tools = vec![json!({
-            "type": "function",
-            "function": { "name": "read_file", "description": "Read", "parameters": { "type": "object" } }
-        })];
-        let body = build_anthropic_payload("claude-sonnet-4-20250514", &msgs, Some(&tools), true);
-        assert_eq!(body["system"][0]["text"], "Be helpful.");
-        assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
-        assert_eq!(body["tools"][0]["name"], "read_file");
-        assert_eq!(body["tools"][0]["cache_control"]["type"], "ephemeral");
-        assert!(body["tools"][0].get("input_schema").is_some());
-        assert_eq!(body["messages"][0]["content"][0]["type"], "image");
-        assert_eq!(
-            body["messages"][0]["content"][0]["source"]["media_type"],
-            "image/png"
-        );
-    }
-
-    #[test]
-    fn merges_consecutive_tool_results_and_user_steer_into_single_user_turn() {
-        let msgs = vec![
-            ChatMessage {
-                role: ChatRole::Tool,
-                content: "out1".to_string(),
-                tool_call_id: Some("t1".into()),
-                tool_calls: None,
-                images: None,
-                reasoning_content: None,
-            },
-            ChatMessage {
-                role: ChatRole::Tool,
-                content: "out2".to_string(),
-                tool_call_id: Some("t2".into()),
-                tool_calls: None,
-                images: None,
-                reasoning_content: None,
-            },
-            ChatMessage {
-                role: ChatRole::User,
-                content: "steer".to_string(),
-                tool_call_id: None,
-                tool_calls: None,
-                images: None,
-                reasoning_content: None,
-            },
-        ];
-        let body = build_anthropic_payload("claude-sonnet-4-20250514", &msgs, None, true);
-        let list = body["messages"].as_array().expect("messages array");
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0]["role"], "user");
-        let blocks = list[0]["content"].as_array().expect("content blocks");
-        assert_eq!(blocks.len(), 3);
-        assert_eq!(blocks[0]["type"], "tool_result");
-        assert_eq!(blocks[1]["type"], "tool_result");
-        assert_eq!(blocks[2]["type"], "text");
-    }
-}
+#[path = "anthropic_tests.rs"]
+mod tests;

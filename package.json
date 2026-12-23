@@ -21,6 +21,7 @@
     "check:limits": "node ./scripts/check-code-limits.mjs",
     "verify": "bash ./scripts/verify.sh",
     "release": "bash ./scripts/release.sh",
+    "release:mac": "bash ./scripts/release-mac-local.sh",
     "prepare": "git config core.hooksPath .githooks || true"
   },
   "devDependencies": {

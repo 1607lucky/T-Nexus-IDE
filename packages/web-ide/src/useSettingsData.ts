@@ -15,6 +15,7 @@ import {
   toggleSkill,
   WebSettings,
 } from './api';
+import { toggleSkillsBatch } from './apiExtra';
 
 export const EMPTY_SETTINGS: WebSettings = {
   language: 'zh-CN',
@@ -167,6 +168,15 @@ export function useSettingsData(onSaved?: (s: WebSettings) => void) {
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
+  const toggleSkillsBatchState = (names: string[], enabled: boolean) => {
+    if (names.length === 0) {
+      return;
+    }
+    void toggleSkillsBatch(names, enabled)
+      .then((r) => setSkills(r.skills))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  };
+
   return {
     form,
     modelsText,
@@ -183,6 +193,7 @@ export function useSettingsData(onSaved?: (s: WebSettings) => void) {
     toggleRule: toggleRuleState,
     toggleMcp: toggleMcpState,
     toggleSkill: toggleSkillState,
+    toggleSkillsBatch: toggleSkillsBatchState,
   };
 }
 

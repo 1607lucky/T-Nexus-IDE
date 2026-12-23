@@ -156,6 +156,7 @@ export const WebIdeApp: React.FC = () => {
         <ContextHeader
           title={wb.snapshot?.title ?? '新对话'}
           workspace={wb.workspace}
+          preferredEditor={wb.settings?.external_editor}
           customEditors={wb.settings?.custom_editors ?? []}
           sidebarCollapsed={wb.sidebarCollapsed}
           inspectorOpen={wb.inspectorOpen}
@@ -235,6 +236,9 @@ export const WebIdeApp: React.FC = () => {
         onClose={() => wb.setInspectorOpen(false)}
         onSwitchTarget={wb.openBindTarget}
         onAddFolder={() => void wb.addFolderToWorkspace()}
+        preferredEditor={wb.settings?.external_editor}
+        customEditors={wb.settings?.custom_editors ?? []}
+        onSaveCustomEditors={wb.saveCustomEditors}
         onOpenPath={wb.openEditor}
         onUndoCheckpoint={(id) => dispatchChatAction({ action: 'restoreCheckpoint', id })}
         onKeepCheckpoint={(id) => dispatchChatAction({ action: 'keepCheckpoint', id })}

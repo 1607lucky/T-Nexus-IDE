@@ -8,6 +8,16 @@ use serde_json::Value;
 use crate::sandbox::{resolve_multi_root, resolve_safe_path, root_folder_name};
 
 const MAX_GLOB_HITS: usize = 200;
+const SKIP_DIRS: &[&str] = &[
+    ".git",
+    ".t-nexus",
+    "node_modules",
+    "target",
+    "dist",
+    ".next",
+    "build",
+    "out",
+];
 
 pub fn glob_file_search(roots: &[PathBuf], args: &Value) -> Result<String> {
     let pattern = args
@@ -54,9 +64,16 @@ pub fn glob_file_search(roots: &[PathBuf], args: &Value) -> Result<String> {
     if hits.is_empty() {
         return Ok(format!("No files matched `{pattern}`."));
     }
+    let truncated = hits.len() >= MAX_GLOB_HITS;
     hits.sort();
     hits.truncate(MAX_GLOB_HITS);
-    Ok(hits.join("\n"))
+    let mut out = hits.join("\n");
+    if truncated {
+        out.push_str(&format!(
+            "\n... [truncated at {MAX_GLOB_HITS} files; narrow with `path` or a more specific `pattern`]"
+        ));
+    }
+    Ok(out)
 }
 
 fn collect_glob(
@@ -71,6 +88,10 @@ fn collect_glob(
         .git_ignore(true)
         .add_custom_ignore_filename(".t-nexusignore")
         .add_custom_ignore_filename(".cursorignore")
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy();
+            !(e.file_type().is_some_and(|ft| ft.is_dir()) && SKIP_DIRS.contains(&name.as_ref()))
+        })
         .build();
     for entry in walker.flatten() {
         if hits.len() >= MAX_GLOB_HITS {

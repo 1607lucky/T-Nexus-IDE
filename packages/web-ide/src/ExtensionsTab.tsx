@@ -11,6 +11,7 @@ interface ExtensionsTabProps {
   onToggleRule: (name: string, enabled: boolean) => void;
   onToggleMcp: (name: string, enabled: boolean) => void;
   onToggleSkill: (name: string, enabled: boolean) => void;
+  onToggleSkillsBatch: (names: string[], enabled: boolean) => void;
   onRulesChanged: (rules: RuleItem[]) => void;
   onServersChanged: (servers: McpServerItem[]) => void;
   onError: (msg: string) => void;
@@ -18,7 +19,11 @@ interface ExtensionsTabProps {
 
 export const ExtensionsTab: React.FC<ExtensionsTabProps> = (p) => (
   <div className="tn-settings-pane tn-ext-pane">
-    <SkillsSection skills={p.skills} onToggle={p.onToggleSkill} />
+    <SkillsSection
+      skills={p.skills}
+      onToggle={p.onToggleSkill}
+      onToggleBatch={p.onToggleSkillsBatch}
+    />
     <RulesSection
       rules={p.rules}
       onToggle={p.onToggleRule}

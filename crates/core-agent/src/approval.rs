@@ -74,20 +74,30 @@ pub fn is_dangerous_command(command: &str) -> bool {
 pub fn build_write_preview(tool_name: &str, args: &Value) -> Option<String> {
     match tool_name {
         "edit_file" => {
-            let old = args.get("old_str").and_then(Value::as_str).unwrap_or("");
-            let new = args.get("new_str").and_then(Value::as_str).unwrap_or("");
-            let mut lines = Vec::new();
-            for line in old.lines().take(6) {
-                lines.push(format!("- {line}"));
-            }
-            for line in new.lines().take(6) {
-                lines.push(format!("+ {line}"));
-            }
-            if lines.is_empty() {
-                None
-            } else {
-                Some(lines.join("\n"))
-            }
+            let old = args
+                .get("search")
+                .or_else(|| args.get("old_str"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let new = args
+                .get("replace")
+                .or_else(|| args.get("new_str"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let lines: Vec<String> = old
+                .lines()
+                .take(6)
+                .map(|l| format!("- {l}"))
+                .chain(new.lines().take(6).map(|l| format!("+ {l}")))
+                .collect();
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        }
+        "multi_edit" => {
+            let n = args
+                .get("edits")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            Some(format!("共 {n} 处局部替换（已自动创建回滚检查点）"))
         }
         "write_file" => {
             let content = args.get("content").and_then(Value::as_str).unwrap_or("");

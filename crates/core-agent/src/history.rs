@@ -98,13 +98,54 @@ fn runtime_env_note(root: &std::path::Path) -> String {
     } else {
         stacks.join(", ")
     };
+    let top_entries = top_level_snapshot(root);
+    let tree_line = if top_entries.is_empty() {
+        String::new()
+    } else {
+        format!("\ntop_level: {}", top_entries.join(", "))
+    };
     format!(
-        "\n\n<environment>\nos: {}\nworkspace: {}\ngit_branch: {}\nstack: {}\n</environment>",
+        "\n\n<environment>\nos: {}\nworkspace: {}\ngit_branch: {}\nstack: {}{}\n</environment>",
         std::env::consts::OS,
         root.display(),
         branch,
-        stack
+        stack,
+        tree_line
     )
+}
+
+fn top_level_snapshot(root: &std::path::Path) -> Vec<String> {
+    const SKIP: &[&str] = &[
+        ".git",
+        ".t-nexus",
+        "node_modules",
+        "target",
+        "dist",
+        ".next",
+        "build",
+        "out",
+    ];
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut items: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            if SKIP.contains(&name.as_str()) {
+                return None;
+            }
+            let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            Some(if is_dir { format!("{name}/") } else { name })
+        })
+        .collect();
+    items.sort();
+    if items.len() > 30 {
+        let more = items.len() - 30;
+        items.truncate(30);
+        items.push(format!("...(+{more})"));
+    }
+    items
 }
 
 fn read_git_branch(root: &std::path::Path) -> Option<String> {

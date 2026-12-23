@@ -1,13 +1,18 @@
 import React from 'react';
-import { ExternalIcon, FolderIcon, PlusIcon } from './Icons';
+import type { CustomEditor } from './api';
+import { FolderIcon, PlusIcon } from './Icons';
+import { OpenWithMenu } from './OpenWithMenu';
 
 interface InspectorRootsTabProps {
   roots: string[];
   primary: string | null;
   selectedRoot: string;
+  preferredEditor?: string;
+  customEditors: CustomEditor[];
+  onSaveCustomEditors: (next: CustomEditor[]) => void;
   onSelectRoot: (root: string) => void;
   onOpenRootGit: (root: string) => void;
-  onOpenPath: (path?: string) => void;
+  onOpenPath: (path?: string, editor?: string, label?: string) => void;
   onAddFolder: () => void;
 }
 
@@ -15,6 +20,9 @@ export const InspectorRootsTab: React.FC<InspectorRootsTabProps> = ({
   roots,
   primary,
   selectedRoot,
+  preferredEditor,
+  customEditors,
+  onSaveCustomEditors,
   onSelectRoot,
   onOpenRootGit,
   onOpenPath,
@@ -66,17 +74,16 @@ export const InspectorRootsTab: React.FC<InspectorRootsTabProps> = ({
                     >
                       Git 与终端
                     </button>
-                    <button
-                      type="button"
-                      className="tn-mini-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenPath(root);
-                      }}
-                    >
-                      <ExternalIcon size={11} />
-                      <span>打开</span>
-                    </button>
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <OpenWithMenu
+                        variant="split-mini"
+                        preferredEditor={preferredEditor}
+                        customEditors={customEditors}
+                        onQuickOpen={() => onOpenPath(root)}
+                        onOpen={(editor, label) => onOpenPath(root, editor, label)}
+                        onSaveCustomEditors={onSaveCustomEditors}
+                      />
+                    </div>
                   </div>
                 </div>
               );

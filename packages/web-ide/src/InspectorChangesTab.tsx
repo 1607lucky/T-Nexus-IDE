@@ -1,13 +1,18 @@
 import React, { useMemo } from 'react';
 import { postToHost } from '@chat/services/host';
 import type { CheckpointBadge, OpenChatTab, TodoView } from '@chat/types';
-import { CheckIcon, ExternalIcon, UndoIcon } from './Icons';
+import type { CustomEditor } from './api';
+import { CheckIcon, UndoIcon } from './Icons';
+import { OpenWithMenu } from './OpenWithMenu';
 
 interface InspectorChangesTabProps {
   checkpoints: CheckpointBadge[];
   todos: TodoView[];
   activeTab?: OpenChatTab;
-  onOpenPath: (path?: string) => void;
+  preferredEditor?: string;
+  customEditors: CustomEditor[];
+  onSaveCustomEditors: (next: CustomEditor[]) => void;
+  onOpenPath: (path?: string, editor?: string, label?: string) => void;
   onUndoCheckpoint: (id: string) => void;
   onKeepCheckpoint: (id: string) => void;
   onKeepAll: () => void;
@@ -102,6 +107,9 @@ export const InspectorChangesTab: React.FC<InspectorChangesTabProps> = ({
   checkpoints,
   todos,
   activeTab,
+  preferredEditor,
+  customEditors,
+  onSaveCustomEditors,
   onOpenPath,
   onUndoCheckpoint,
   onKeepCheckpoint,
@@ -232,14 +240,14 @@ export const InspectorChangesTab: React.FC<InspectorChangesTabProps> = ({
                     )}
                   </button>
                   <div className="tn-change-actions">
-                    <button
-                      type="button"
-                      className="tn-mini-btn"
-                      onClick={() => onOpenPath(group.latest.filePath)}
-                    >
-                      <ExternalIcon size={11} />
-                      <span>打开</span>
-                    </button>
+                    <OpenWithMenu
+                      variant="split-mini"
+                      preferredEditor={preferredEditor}
+                      customEditors={customEditors}
+                      onQuickOpen={() => onOpenPath(group.latest.filePath)}
+                      onOpen={(editor, label) => onOpenPath(group.latest.filePath, editor, label)}
+                      onSaveCustomEditors={onSaveCustomEditors}
+                    />
                     <button
                       type="button"
                       className="tn-mini-btn"

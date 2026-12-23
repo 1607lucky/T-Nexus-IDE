@@ -60,11 +60,22 @@ fn search_read_tools() -> Vec<Value> {
         ),
         tool(
             "todo_write",
-            "Replace the Agent todo list. Each item needs content and optional status.",
+            "Replace the Agent todo list to track multi-step tasks. Always send the full ordered list.",
             json!({
                 "type": "object",
                 "properties": {
-                    "items": { "type": "array", "items": { "type": "object" } }
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "string", "description": "Stable short task id" },
+                                "content": { "type": "string", "description": "Concise task description" },
+                                "status": { "type": "string", "enum": ["pending", "in_progress", "completed"], "description": "Task status" }
+                            },
+                            "required": ["content"]
+                        }
+                    }
                 },
                 "required": ["items"]
             }),
@@ -136,18 +147,18 @@ fn file_write_tools() -> Vec<Value> {
     vec![
         tool(
             "multi_edit",
-            "Atomically apply multiple search/replace edits to a single file with one checkpoint.",
+            "Atomically apply multiple disjoint search/replace edits to a single file with one rollback checkpoint. Each `search` is matched verbatim against the file before any edit in the batch; edits must not overlap.",
             json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string" },
+                    "path": { "type": "string", "description": "Workspace-relative file path" },
                     "edits": {
                         "type": "array",
                         "items": {
                             "type": "object",
                             "properties": {
-                                "search": { "type": "string" },
-                                "replace": { "type": "string" }
+                                "search": { "type": "string", "description": "Exact existing verbatim snippet" },
+                                "replace": { "type": "string", "description": "Complete replacement snippet" }
                             },
                             "required": ["search", "replace"]
                         }

@@ -47,6 +47,9 @@ impl HttpMcpClient {
                 cancel,
             )
             .await?;
+        let _ = client
+            .notify("notifications/initialized", json!({}), cancel)
+            .await;
         Ok(client)
     }
 
@@ -138,6 +141,26 @@ impl HttpMcpClient {
                     .collect()
             })
             .unwrap_or_default())
+    }
+
+    async fn notify(&self, method: &str, params: Value, cancel: &CancellationToken) -> Result<()> {
+        let payload = json!({ "jsonrpc": "2.0", "method": method, "params": params });
+        let mut req = self
+            .http
+            .post(&self.url)
+            .header("Accept", "application/json, text/event-stream")
+            .json(&payload);
+        if let Some(sid) = &self.session_id {
+            req = req.header("Mcp-Session-Id", sid.as_str());
+        }
+        for (k, v) in &self.headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        tokio::select! {
+            _ = cancel.cancelled() => bail!("Cancelled"),
+            res = req.send() => { let _ = res?; }
+        }
+        Ok(())
     }
 
     async fn rpc(

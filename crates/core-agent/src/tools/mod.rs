@@ -7,6 +7,7 @@ pub mod image;
 pub mod ops;
 mod pdf;
 pub mod subagent;
+mod subagent_tools;
 pub mod system;
 pub mod web;
 
@@ -201,12 +202,12 @@ fn builtin_read_tools() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "read_file",
-                "description": "Read a file relative to the workspace root with line numbers.",
+                "description": "Read a workspace file with 1-based line numbers (also supports images, PDFs, and .ipynb). Output is capped at 32KB; for large files use start_line and end_line to read specific sections. Always read relevant lines before calling edit_file.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "path": { "type": "string", "description": "Relative file path" },
-                        "start_line": { "type": "integer", "description": "1-based start line" },
+                        "path": { "type": "string", "description": "Workspace-relative file path (no leading '/' or '..')" },
+                        "start_line": { "type": "integer", "description": "1-based inclusive start line" },
                         "end_line": { "type": "integer", "description": "1-based inclusive end line" }
                     },
                     "required": ["path"]
@@ -222,13 +223,13 @@ fn write_tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "edit_file",
-                "description": "Edit an existing file using Fast Apply search/replace. Automatically creates a rollback checkpoint.",
+                "description": "Edit an existing file using exact search/replace (creates a rollback checkpoint automatically). `search` must match existing file text verbatim including indentation and whitespace; include enough surrounding context lines so it matches uniquely. If a match fails, re-read the file around the target lines before retrying. For multiple disjoint edits in one file, prefer `multi_edit`.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "path": { "type": "string", "description": "Relative file path" },
-                        "search": { "type": "string", "description": "Exact existing snippet to locate" },
-                        "replace": { "type": "string", "description": "Replacement snippet" }
+                        "path": { "type": "string", "description": "Workspace-relative file path" },
+                        "search": { "type": "string", "description": "Exact existing verbatim snippet to replace (must include whitespace/indentation)" },
+                        "replace": { "type": "string", "description": "Complete drop-in replacement snippet (empty string to delete)" }
                     },
                     "required": ["path", "search", "replace"]
                 }
@@ -238,12 +239,12 @@ fn write_tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "write_file",
-                "description": "Create or overwrite a file relative to the workspace root. Automatically creates a rollback checkpoint.",
+                "description": "Create a new file or overwrite an entire existing file relative to the workspace root (creates parent dirs and a rollback checkpoint automatically). Prefer `edit_file`/`multi_edit` when modifying existing files.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "path": { "type": "string", "description": "Relative file path" },
-                        "content": { "type": "string", "description": "Full file content" }
+                        "path": { "type": "string", "description": "Workspace-relative file path" },
+                        "content": { "type": "string", "description": "Complete file contents" }
                     },
                     "required": ["path", "content"]
                 }
@@ -253,13 +254,13 @@ fn write_tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "delegate_subagent",
-                "description": "Spawn a worker subagent. Emit multiple delegate_subagent calls in one step to run up to 4 in parallel. kind=explore (default) is read-only; kind=shell may run commands; kind=edit may write/edit files.",
+                "description": "Spawn a worker subagent for independent subtasks. Emit multiple delegate_subagent calls in one step to run up to 4 in parallel. kind=explore (default) is read-only; kind=shell may run commands; kind=edit may write/edit files. Never assign two concurrent edit workers to the same file.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "name": { "type": "string", "description": "Short worker label shown in the UI and coordinator plan" },
-                        "task": { "type": "string", "description": "Specific research question, implementation task, or verification brief" },
-                        "kind": { "type": "string", "description": "explore | shell | edit" }
+                        "name": { "type": "string", "description": "Short worker label shown in the UI" },
+                        "task": { "type": "string", "description": "Self-contained brief: exact files/scope, goal, and what to return" },
+                        "kind": { "type": "string", "enum": ["explore", "shell", "edit"], "description": "Worker capability: explore (read-only), shell, or edit" }
                     },
                     "required": ["task"]
                 }
@@ -269,12 +270,12 @@ fn write_tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "run_command",
-                "description": "Run a shell command in the workspace root (e.g. cargo check, npm test). For long-running servers/watchers/daemons prefer run_background; simple detached forms (&, nohup, setsid, disown) are auto-promoted to tracked background jobs, while script-internal daemonizing needs approval and is untracked.",
+                "description": "Execute a shell command in the workspace root (stateless per call; chain dependent commands with `&&`). Use for builds, tests, typechecks, linters, and git — never for reading/searching files when read_file/grep_search/glob_file_search apply. For long-running servers/watchers/daemons use `run_background`.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "command": { "type": "string", "description": "Shell command to execute" },
-                        "stdin_input": { "type": "string", "description": "Optional text to pipe into stdin for interactive prompts (e.g. 'y\\n')" },
+                        "stdin_input": { "type": "string", "description": "Optional text piped to stdin for interactive prompts (e.g. 'y\\n')" },
                         "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 60)" }
                     },
                     "required": ["command"]

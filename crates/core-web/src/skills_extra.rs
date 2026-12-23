@@ -39,6 +39,13 @@ pub fn toggle_global_skill(name: &str, enabled: bool) -> Result<Vec<SkillItem>> 
     toggle_global_skill_in(&home, &tnexus_home(), name, enabled)
 }
 
+pub fn toggle_global_skills_batch(names: &[String], enabled: bool) -> Result<Vec<SkillItem>> {
+    let Some(home) = user_home() else {
+        return Ok(Vec::new());
+    };
+    toggle_global_skills_batch_in(&home, &tnexus_home(), names, enabled)
+}
+
 fn user_home() -> Option<PathBuf> {
     std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -62,11 +69,22 @@ fn toggle_global_skill_in(
     name: &str,
     enabled: bool,
 ) -> Result<Vec<SkillItem>> {
+    toggle_global_skills_batch_in(home, tnexus, &[name.to_string()], enabled)
+}
+
+fn toggle_global_skills_batch_in(
+    home: &Path,
+    tnexus: &Path,
+    names: &[String],
+    enabled: bool,
+) -> Result<Vec<SkillItem>> {
     let mut disabled = read_disabled_set(tnexus);
-    if enabled {
-        disabled.remove(name);
-    } else {
-        disabled.insert(name.to_string());
+    for name in names {
+        if enabled {
+            disabled.remove(name.as_str());
+        } else {
+            disabled.insert(name.clone());
+        }
     }
     write_disabled_set(tnexus, &disabled)?;
     Ok(list_global_skills_in(home, tnexus))
@@ -214,5 +232,28 @@ mod tests {
 
         let reenabled = toggle_global_skill_in(home, &tnexus, "apifox", true).unwrap();
         assert!(reenabled[0].enabled);
+
+        let other = home.join(".claude/skills/linear");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("SKILL.md"), "---\nname: linear\n---\nLinear").unwrap();
+
+        let batch_off = toggle_global_skills_batch_in(
+            home,
+            &tnexus,
+            &["apifox".to_string(), "linear".to_string()],
+            false,
+        )
+        .unwrap();
+        assert_eq!(batch_off.len(), 2);
+        assert!(batch_off.iter().all(|s| !s.enabled));
+
+        let batch_on = toggle_global_skills_batch_in(
+            home,
+            &tnexus,
+            &["apifox".to_string(), "linear".to_string()],
+            true,
+        )
+        .unwrap();
+        assert!(batch_on.iter().all(|s| s.enabled));
     }
 }

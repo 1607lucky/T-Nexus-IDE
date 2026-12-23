@@ -2812,6 +2812,35 @@ input[type='number'] {
   gap: 5px;
 }
 
+.tn-open-with-check {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.tn-open-split {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.tn-open-split-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  gap: 4px;
+}
+
+.tn-open-split-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+  padding: 3px 5px;
+}
+
+.tn-open-split.open .tn-open-split-caret {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
+}
+
 .tn-open-with-sep {
   height: 1px;
   margin: 4px 6px;

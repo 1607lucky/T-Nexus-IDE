@@ -7,15 +7,15 @@ use tokio_util::sync::CancellationToken;
 use crate::history_budget::HistoryBudget;
 use crate::history_compact::{compact_message, truncate_chars};
 
-const KEEP_RECENT_TURNS: usize = 3;
+const KEEP_RECENT_TURNS: usize = 6;
 const MIN_COMPACT_CHARS: usize = 2_000;
-const SUMMARY_MESSAGE_MAX_CHARS: usize = 1_500;
-const SUMMARY_TOTAL_MAX_CHARS: usize = 24_000;
-const SUMMARY_MAX_TOKENS: u32 = 1_500;
-const OLD_TOOL_MAX_CHARS: usize = 4_000;
-const OLD_TEXT_MAX_CHARS: usize = 4_000;
-const HARD_OLD_MAX_CHARS: usize = 800;
-const RECENT_TOOL_MAX_CHARS: usize = 16_000;
+const SUMMARY_MESSAGE_MAX_CHARS: usize = 2_500;
+const SUMMARY_TOTAL_MAX_CHARS: usize = 48_000;
+const SUMMARY_MAX_TOKENS: u32 = 2_500;
+const OLD_TOOL_MAX_CHARS: usize = 6_000;
+const OLD_TEXT_MAX_CHARS: usize = 5_000;
+const HARD_OLD_MAX_CHARS: usize = 1_600;
+const RECENT_TOOL_MAX_CHARS: usize = 24_000;
 /// Hard bound on the summarization LLM call so a hung/slow endpoint cannot
 /// silently block the whole turn before any event is emitted.
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(45);
@@ -143,10 +143,12 @@ pub fn prune_history_for_budget(
         if msg.content.chars().count() > limit {
             *msg = compact_message(msg, limit);
         }
-        // Old images are pure weight once their turn is done: drop them (the
-        // model no longer needs to see an old screenshot to continue coding).
+        // Old images and old reasoning chains are pure weight once their turn is done.
         if msg.images.is_some() {
             msg.images = None;
+        }
+        if msg.reasoning_content.is_some() {
+            msg.reasoning_content = None;
         }
     }
     if history_chars(&out) > budget.max_chars {
@@ -173,7 +175,17 @@ pub fn prune_history_for_budget(
 fn history_chars(history: &[ChatMessage]) -> usize {
     history
         .iter()
-        .map(|m| m.content.len() + m.images.iter().flatten().map(String::len).sum::<usize>())
+        .map(|m| {
+            let calls_len: usize = m
+                .tool_calls
+                .iter()
+                .flatten()
+                .map(|tc| tc.function.name.len() + tc.function.arguments.len())
+                .sum();
+            let reasoning_len = m.reasoning_content.as_deref().map_or(0, str::len);
+            let images_len: usize = m.images.iter().flatten().map(String::len).sum();
+            m.content.len() + calls_len + reasoning_len + images_len
+        })
         .sum()
 }
 
@@ -298,7 +310,7 @@ mod tests {
             msg(ChatRole::System, "sys".to_string()),
             msg(ChatRole::User, "task".to_string()),
         ];
-        for i in 0..5 {
+        for i in 0..(KEEP_RECENT_TURNS + 2) {
             history.extend(tool_turn(&format!("c{i}"), format!("out{i}")));
         }
         let cutoff = recent_cutoff(&history, KEEP_RECENT_TURNS);
@@ -351,8 +363,9 @@ mod tests {
         ];
         history.extend(tool_turn("old", old_big));
         history.extend(tool_turn("recent", recent_big.clone()));
-        history.extend(tool_turn("small-2", "two".to_string()));
-        history.extend(tool_turn("small-3", "three".to_string()));
+        for i in 2..=KEEP_RECENT_TURNS {
+            history.extend(tool_turn(&format!("small-{i}"), format!("small-{i}")));
+        }
 
         let pruned = prune_history_for_budget(&history, HistoryBudget::from_window(Some(32_000)));
         assert!(pruned[3]

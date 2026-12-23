@@ -77,14 +77,18 @@ pub fn format_context_prompt(hits: &[SearchHit]) -> String {
     if hits.is_empty() {
         return String::new();
     }
-    let mut out = String::from(
-        "You are T-Nexus IDE's AI assistant. Below are the most relevant code snippets retrieved from the user's local workspace. Ground your answer in them when applicable:\n\n",
-    );
+    let mut out = format!("Found {} relevant code snippet(s):\n\n", hits.len());
     for hit in hits {
         let c = &hit.chunk;
+        let sym = c
+            .symbol_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| format!(" · {s}"))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "### {} (L{}-L{})\n```\n{}\n```\n\n",
-            c.file_path, c.start_line, c.end_line, c.content
+            "### {} (L{}-L{}{})\n```\n{}\n```\n\n",
+            c.file_path, c.start_line, c.end_line, sym, c.content
         ));
     }
     out

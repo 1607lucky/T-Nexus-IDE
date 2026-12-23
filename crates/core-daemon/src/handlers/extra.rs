@@ -16,8 +16,8 @@ use tnexus_protocol::{
 
 use crate::rpc::{send_err, send_ok, Outbox};
 
-const COMPACT_MSG_MAX_CHARS: usize = 2_000;
-const COMPACT_TOTAL_MAX_CHARS: usize = 24_000;
+const COMPACT_MSG_MAX_CHARS: usize = 2_500;
+const COMPACT_TOTAL_MAX_CHARS: usize = 48_000;
 const AUX_LLM_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub fn handle_steer(req: RpcRequest, tx: Outbox, steers: &SteerRegistry) {
@@ -125,7 +125,13 @@ fn bounded_transcript(messages: &[ChatMessage], total_limit: usize) -> String {
     let mut parts = Vec::with_capacity(messages.len());
     let mut used = 0usize;
     for msg in messages {
-        let body: String = msg.content.chars().take(COMPACT_MSG_MAX_CHARS).collect();
+        let mut body: String = msg.content.chars().take(COMPACT_MSG_MAX_CHARS).collect();
+        if let Some(calls) = &msg.tool_calls {
+            let names: Vec<&str> = calls.iter().map(|c| c.function.name.as_str()).collect();
+            if !names.is_empty() {
+                body.push_str(&format!(" [tools: {}]", names.join(", ")));
+            }
+        }
         let entry = format!("{:?}: {}", msg.role, body);
         let len = entry.chars().count();
         if used + len > total_limit {

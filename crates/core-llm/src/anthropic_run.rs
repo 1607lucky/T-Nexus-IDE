@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 use crate::anthropic;
-use crate::openai_payload::{client_for_config, fallback_config};
+use crate::openai_payload::fallback_config;
 use crate::stream_tools::StreamDelta;
 use crate::{estimate_usage, LlmClient, LlmToolResponse};
 
@@ -19,8 +19,7 @@ pub async fn stream_chat<F>(
 where
     F: FnMut(String) + Send,
 {
-    let client = client_for_config(&llm.http, config)?;
-    anthropic::stream_messages(&client, config, messages, None, cancel, |d| {
+    anthropic::stream_messages(llm, config, messages, None, cancel, |d| {
         if let StreamDelta::Text(text) = d {
             on_delta(text);
         }
@@ -79,16 +78,25 @@ async fn tool_once<F>(
 where
     F: FnMut(StreamDelta) + Send,
 {
-    let client = client_for_config(&llm.http, config)?;
-    let (content, tool_calls) =
-        anthropic::stream_messages(&client, config, messages, tools, cancel, on_delta).await?;
-    let (prompt_tokens, completion_tokens) = estimate_usage(&content, messages);
+    let res = anthropic::stream_messages(llm, config, messages, tools, cancel, on_delta).await?;
+    if let (Some(sig), Some(first)) = (&res.thinking_signature, res.tool_calls.first()) {
+        llm.remember_thinking_sig(&first.id, sig);
+    }
+    let (est_prompt, est_completion) = estimate_usage(&res.content, messages);
     Ok(LlmToolResponse {
-        content,
-        reasoning_content: String::new(),
-        tool_calls,
-        prompt_tokens,
-        completion_tokens,
-        finish_reason: None,
+        content: res.content,
+        reasoning_content: res.reasoning_content,
+        tool_calls: res.tool_calls,
+        prompt_tokens: if res.prompt_tokens > 0 {
+            res.prompt_tokens
+        } else {
+            est_prompt
+        },
+        completion_tokens: if res.completion_tokens > 0 {
+            res.completion_tokens
+        } else {
+            est_completion
+        },
+        finish_reason: res.finish_reason,
     })
 }

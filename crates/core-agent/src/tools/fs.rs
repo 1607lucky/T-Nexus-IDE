@@ -34,23 +34,31 @@ pub fn read_file(roots: &[PathBuf], args: &Value) -> Result<String> {
 }
 
 fn number_lines(rel: &str, content: &str, args: &Value) -> String {
+    const MAX_READ_BYTES: usize = 46_080;
+    const MAX_READ_LINES: usize = 800;
+
     let lines: Vec<&str> = content.lines().collect();
+    let total = lines.len();
+    if total == 0 {
+        return format!("File {rel} is empty (0 lines).");
+    }
 
     let start = args
         .get("start_line")
         .and_then(|v| v.as_u64())
         .unwrap_or(1)
         .max(1) as usize;
-    let end = args
+    let requested_end = args
         .get("end_line")
         .and_then(|v| v.as_u64())
         .map(|e| e as usize)
-        .unwrap_or(lines.len())
+        .unwrap_or(total)
         .max(start)
-        .min(lines.len());
+        .min(total);
+    let end = requested_end.min(start + MAX_READ_LINES - 1);
 
-    if start > lines.len() {
-        return format!("File {rel} has only {} lines.", lines.len());
+    if start > total {
+        return format!("File {rel} has only {total} lines.");
     }
 
     let numbered: Vec<String> = lines[(start - 1)..end]
@@ -58,9 +66,14 @@ fn number_lines(rel: &str, content: &str, args: &Value) -> String {
         .enumerate()
         .map(|(i, line)| format!("{}: {}", start + i, line))
         .collect();
-    let joined = numbered.join("\n");
-    const MAX_READ_BYTES: usize = 32_768;
+    let header = format!("Showing lines {start}-{end} of {total}\n");
+    let joined = format!("{header}{}", numbered.join("\n"));
     if joined.len() <= MAX_READ_BYTES {
+        if end < requested_end {
+            return format!(
+                "{joined}\n... [capped at {MAX_READ_LINES} lines; total {total} lines in {rel}. Use start_line/end_line to read further]"
+            );
+        }
         return joined;
     }
     let mut cut = MAX_READ_BYTES;
@@ -71,7 +84,7 @@ fn number_lines(rel: &str, content: &str, args: &Value) -> String {
         "{}\n... [truncated at {} bytes; total {} lines in {rel}. Use start_line/end_line to read specific sections]",
         &joined[..cut],
         MAX_READ_BYTES,
-        lines.len()
+        total
     )
 }
 
@@ -339,12 +352,12 @@ mod tests {
             "l1\nl2\nl3\n",
             &json!({ "start_line": 2, "end_line": 1 }),
         );
-        assert_eq!(out, "2: l2");
+        assert_eq!(out, "Showing lines 2-2 of 3\n2: l2");
         let out_zero = number_lines(
             "a.txt",
             "l1\nl2\n",
             &json!({ "start_line": 2, "end_line": 0 }),
         );
-        assert_eq!(out_zero, "2: l2");
+        assert_eq!(out_zero, "Showing lines 2-2 of 2\n2: l2");
     }
 }

@@ -11,7 +11,8 @@ use serde_json::Value;
 use crate::sandbox::{resolve_multi_root, resolve_safe_path, root_folder_name};
 
 const MAX_DIR_ENTRIES: usize = 200;
-const MAX_GREP_MATCHES: usize = 60;
+const MAX_GREP_MATCHES: usize = 120;
+const MAX_GREP_MATCHES_PER_FILE: usize = 15;
 const MAX_GREP_LINE_CHARS: usize = 200;
 const SKIP_DIRS: &[&str] = &[
     ".git",
@@ -159,7 +160,14 @@ fn grep_sync(
     if matches.is_empty() {
         return Ok(format!("No matches found for `{query}`."));
     }
-    Ok(matches.join("\n"))
+    let truncated = matches.len() >= MAX_GREP_MATCHES;
+    let mut out = matches.join("\n");
+    if truncated {
+        out.push_str(&format!(
+            "\n... [truncated at {MAX_GREP_MATCHES} matches; narrow with `path` or `glob`]"
+        ));
+    }
+    Ok(out)
 }
 
 fn walk_grep(
@@ -206,16 +214,18 @@ fn walk_grep(
             continue;
         }
         let label = format!("{display_prefix}{rel_str}");
+        let mut per_file = 0usize;
         let _ = searcher.search_path(
             matcher,
             path,
             UTF8(|line_num, line| {
-                if matches.len() >= MAX_GREP_MATCHES {
+                if matches.len() >= MAX_GREP_MATCHES || per_file >= MAX_GREP_MATCHES_PER_FILE {
                     return Ok(false);
                 }
                 let trimmed: String = line.trim().chars().take(MAX_GREP_LINE_CHARS).collect();
                 matches.push(format!("{label}:{line_num}: {trimmed}"));
-                Ok(matches.len() < MAX_GREP_MATCHES)
+                per_file += 1;
+                Ok(matches.len() < MAX_GREP_MATCHES && per_file < MAX_GREP_MATCHES_PER_FILE)
             }),
         );
     }

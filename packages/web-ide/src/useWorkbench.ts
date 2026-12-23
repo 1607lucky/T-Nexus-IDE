@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatStateSnapshot, SessionMode, SessionTarget } from '@chat/types';
 import {
   closeWorkspace,
@@ -22,6 +22,7 @@ import { dispatchChatAction, dispatchNewChatSession } from './chatActions';
 import type { FileDiffData } from './DiffModal';
 import { connectHostBridge } from './hostBridge';
 import { useInspectorOpen } from './inspectorPrefs';
+import { resolveEditorLabel } from './OpenWithMenu';
 import type { UnifiedSession } from './Sidebar';
 import { hexToRgba, lighten, resolveTheme } from './theme';
 import { persistSidebarCollapsed, readSidebarCollapsed } from './sidebarPrefs';
@@ -40,6 +41,8 @@ export function useWorkbench() {
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
   const [targets, setTargets] = useState<WorkspaceTarget[]>([]);
   const [settings, setSettings] = useState<WebSettings | null>(null);
+  const settingsRef = useRef<WebSettings | null>(null);
+  settingsRef.current = settings;
   const [snapshot, setSnapshot] = useState<ChatStateSnapshot | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [inspectorOpen, setInspectorOpen] = useInspectorOpen(workspace);
@@ -293,29 +296,42 @@ export function useWorkbench() {
     }
   }, []);
 
-  const openEditor = useCallback(
-    (path?: string, editor?: string, label?: string) => {
-      void openInExternalEditor(path, undefined, editor)
-        .then(() => toast.push(label ? `已在 ${label} 中打开` : '已在本地打开', 'success'))
-        .catch((err: unknown) =>
-          toast.push(err instanceof Error ? err.message : String(err), 'error')
-        );
-    },
-    [toast]
-  );
-
-  const saveCustomEditors = useCallback(
-    (custom_editors: CustomEditor[]) => {
-      if (!settings) {
+  const persistSettingsPatch = useCallback(
+    (patch: Partial<WebSettings>) => {
+      const current = settingsRef.current;
+      if (!current) {
         return;
       }
-      const updated: WebSettings = { ...settings, custom_editors };
+      const updated: WebSettings = { ...current, ...patch };
+      settingsRef.current = updated;
       setSettings(updated);
       void saveSettings(updated).catch((err: unknown) =>
         toast.push(err instanceof Error ? err.message : String(err), 'error')
       );
     },
-    [settings, toast]
+    [toast]
+  );
+
+  const openEditor = useCallback(
+    (path?: string, editor?: string, label?: string) => {
+      const current = settingsRef.current;
+      const chosen = editor || current?.external_editor;
+      const chosenLabel = label || resolveEditorLabel(chosen, current?.custom_editors ?? []);
+      if (editor && current && current.external_editor !== editor) {
+        persistSettingsPatch({ external_editor: editor });
+      }
+      void openInExternalEditor(path, undefined, chosen)
+        .then(() => toast.push(`已在 ${chosenLabel} 中打开`, 'success'))
+        .catch((err: unknown) =>
+          toast.push(err instanceof Error ? err.message : String(err), 'error')
+        );
+    },
+    [persistSettingsPatch, toast]
+  );
+
+  const saveCustomEditors = useCallback(
+    (custom_editors: CustomEditor[]) => persistSettingsPatch({ custom_editors }),
+    [persistSettingsPatch]
   );
 
   const handleRemoveTarget = useCallback(

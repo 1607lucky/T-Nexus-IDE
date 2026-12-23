@@ -2,7 +2,7 @@ import { ChatMessage, ToolTrace } from '../types';
 
 export function serializeHistory(history: ChatMessage[]): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
-  for (const m of history) {
+  for (const [msgIdx, m] of history.entries()) {
     const hasToolOutput = Boolean(m.tools?.some((t) => t.output !== undefined));
     if (m.role === 'assistant' && !m.content.trim() && m.error && !hasToolOutput) {
       continue;
@@ -17,16 +17,19 @@ export function serializeHistory(history: ChatMessage[]): Array<Record<string, u
       }
       out.push({
         role: 'assistant',
-        content: m.content,
+        content: '',
         ...(m.reasoning ? { reasoning_content: m.reasoning } : {}),
-        tool_calls: traces.map((t, idx) => toolCallFromTrace(t, idx)),
+        tool_calls: traces.map((t, idx) => toolCallFromTrace(t, msgIdx, idx)),
       });
       for (const [idx, tool] of traces.entries()) {
         out.push({
           role: 'tool',
           content: tool.output ?? '',
-          tool_call_id: tool.toolCallId || `call-${idx}`,
+          tool_call_id: tool.toolCallId || `call-${msgIdx}-${idx}`,
         });
+      }
+      if (m.content.trim()) {
+        out.push({ role: 'assistant', content: m.content });
       }
       continue;
     }
@@ -40,9 +43,9 @@ export function serializeHistory(history: ChatMessage[]): Array<Record<string, u
   return out;
 }
 
-function toolCallFromTrace(tool: ToolTrace, idx: number): Record<string, unknown> {
+function toolCallFromTrace(tool: ToolTrace, msgIdx: number, idx: number): Record<string, unknown> {
   return {
-    id: tool.toolCallId || `call-${idx}`,
+    id: tool.toolCallId || `call-${msgIdx}-${idx}`,
     type: 'function',
     function: { name: tool.toolName, arguments: tool.arguments || '{}' },
   };

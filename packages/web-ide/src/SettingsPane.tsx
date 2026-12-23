@@ -22,6 +22,7 @@ export interface SettingsTabData {
   toggleRule: (name: string, enabled: boolean) => void;
   toggleMcp: (name: string, enabled: boolean) => void;
   toggleSkill: (name: string, enabled: boolean) => void;
+  toggleSkillsBatch: (names: string[], enabled: boolean) => void;
   saveState: 'idle' | 'saving' | 'saved';
   onNotify?: (message: string, kind?: 'info' | 'success' | 'error') => void;
 }
@@ -63,6 +64,7 @@ export const SettingsPane: React.FC<{ tab: SettingsTabId; data: SettingsTabData 
         onToggleRule={data.toggleRule}
         onToggleMcp={data.toggleMcp}
         onToggleSkill={data.toggleSkill}
+        onToggleSkillsBatch={data.toggleSkillsBatch}
         onRulesChanged={data.setRules}
         onServersChanged={data.setServers}
         onError={data.setError}

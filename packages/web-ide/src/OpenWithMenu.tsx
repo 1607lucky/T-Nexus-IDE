@@ -2,10 +2,13 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CustomEditor, pickNativeDialog } from './api';
 import { EditorAppIcon, EXTERNAL_EDITOR_OPTIONS } from './EditorIcons';
-import { ChevronDownIcon, CloseIcon, ExternalIcon, PlusIcon } from './Icons';
+import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalIcon, PlusIcon } from './Icons';
 
 interface OpenWithMenuProps {
+  preferredEditor?: string;
   customEditors: CustomEditor[];
+  variant?: 'header' | 'split-mini';
+  onQuickOpen?: () => void;
   onOpen: (editor: string, label: string) => void;
   onSaveCustomEditors: (next: CustomEditor[]) => void;
 }
@@ -16,14 +19,42 @@ function appNameFromPath(raw: string): string {
   return base.replace(/\.(app|exe|cmd|bat)$/i, '') || base;
 }
 
+export function resolveEditorLabel(
+  editor: string | undefined,
+  customEditors: CustomEditor[]
+): string {
+  const key = (editor || '').trim();
+  if (!key) {
+    return '本地';
+  }
+  const builtIn = EXTERNAL_EDITOR_OPTIONS.find((item) => item.value === key);
+  if (builtIn) {
+    return builtIn.label;
+  }
+  const custom = customEditors.find((item) => item.command === key);
+  if (custom) {
+    return custom.name;
+  }
+  return appNameFromPath(key);
+}
+
+interface MenuPos {
+  top?: number;
+  bottom?: number;
+  right: number;
+}
+
 export const OpenWithMenu: React.FC<OpenWithMenuProps> = ({
+  preferredEditor,
   customEditors,
+  variant = 'header',
+  onQuickOpen,
   onOpen,
   onSaveCustomEditors,
 }) => {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const [pos, setPos] = useState<MenuPos | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -37,10 +68,13 @@ export const OpenWithMenu: React.FC<OpenWithMenuProps> = ({
       if (!rect) {
         return;
       }
-      setPos({
-        top: rect.bottom + 5,
-        right: Math.max(8, window.innerWidth - rect.right),
-      });
+      const right = Math.max(8, window.innerWidth - rect.right);
+      const flipUp = rect.bottom + 240 > window.innerHeight && rect.top > 200;
+      setPos(
+        flipUp
+          ? { bottom: window.innerHeight - rect.top + 5, right }
+          : { top: rect.bottom + 5, right }
+      );
     };
     update();
     window.addEventListener('resize', update);
@@ -84,7 +118,7 @@ export const OpenWithMenu: React.FC<OpenWithMenuProps> = ({
     setPicking(true);
     setOpen(false);
     try {
-      const res = await pickNativeDialog('app', '选择用于打开项目的应用');
+      const res = await pickNativeDialog('app', '选择用于打开的应用');
       if (res.cancelled || !res.path) {
         return;
       }
@@ -102,6 +136,8 @@ export const OpenWithMenu: React.FC<OpenWithMenuProps> = ({
     onSaveCustomEditors(customEditors.filter((item) => item.command !== cmd));
   };
 
+  const preferredLabel = resolveEditorLabel(preferredEditor, customEditors);
+
   const menu =
     open && pos
       ? createPortal(
@@ -109,61 +145,75 @@ export const OpenWithMenu: React.FC<OpenWithMenuProps> = ({
             ref={menuRef}
             className="tn-select-menu tn-open-with-menu"
             role="menu"
-            style={{ top: pos.top, right: pos.right, left: 'auto', width: 204 }}
+            style={{
+              top: pos.top,
+              bottom: pos.bottom,
+              right: pos.right,
+              left: 'auto',
+              width: 204,
+            }}
           >
             <div className="tn-select-list">
-              {EXTERNAL_EDITOR_OPTIONS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  role="menuitem"
-                  className="tn-select-option"
-                  onClick={() => {
-                    setOpen(false);
-                    onOpen(item.value, item.label);
-                  }}
-                >
-                  <span className="tn-select-option-label">
-                    <span className="tn-select-icon">
-                      <EditorAppIcon editor={item.value} size={14} />
-                    </span>
-                    <span>{item.label}</span>
-                  </span>
-                </button>
-              ))}
-
-              {customEditors.length > 0 && <div className="tn-open-with-sep" />}
-
-              {customEditors.map((item) => (
-                <div key={item.command} className="tn-open-with-custom-row">
+              {EXTERNAL_EDITOR_OPTIONS.map((item) => {
+                const active = preferredEditor === item.value;
+                return (
                   <button
+                    key={item.value}
                     type="button"
                     role="menuitem"
-                    className="tn-select-option"
-                    title={item.command}
+                    className={`tn-select-option${active ? ' selected' : ''}`}
                     onClick={() => {
                       setOpen(false);
-                      onOpen(item.command, item.name);
+                      onOpen(item.value, item.label);
                     }}
                   >
                     <span className="tn-select-option-label">
                       <span className="tn-select-icon">
-                        <EditorAppIcon editor={item.command} size={14} />
+                        <EditorAppIcon editor={item.value} size={14} />
                       </span>
-                      <span>{item.name}</span>
+                      <span>{item.label}</span>
                     </span>
+                    {active && <CheckIcon size={12} className="tn-open-with-check" />}
                   </button>
-                  <button
-                    type="button"
-                    className="tn-open-with-del"
-                    aria-label={`移除 ${item.name}`}
-                    title={`移除 ${item.name}`}
-                    onClick={() => removeCustom(item.command)}
-                  >
-                    <CloseIcon size={11} />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
+
+              {customEditors.length > 0 && <div className="tn-open-with-sep" />}
+
+              {customEditors.map((item) => {
+                const active = preferredEditor === item.command;
+                return (
+                  <div key={item.command} className="tn-open-with-custom-row">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`tn-select-option${active ? ' selected' : ''}`}
+                      title={item.command}
+                      onClick={() => {
+                        setOpen(false);
+                        onOpen(item.command, item.name);
+                      }}
+                    >
+                      <span className="tn-select-option-label">
+                        <span className="tn-select-icon">
+                          <EditorAppIcon editor={item.command} size={14} />
+                        </span>
+                        <span>{item.name}</span>
+                      </span>
+                      {active && <CheckIcon size={12} className="tn-open-with-check" />}
+                    </button>
+                    <button
+                      type="button"
+                      className="tn-open-with-del"
+                      aria-label={`移除 ${item.name}`}
+                      title={`移除 ${item.name}`}
+                      onClick={() => removeCustom(item.command)}
+                    >
+                      <CloseIcon size={11} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
 
             <div className="tn-open-with-foot">
@@ -184,6 +234,43 @@ export const OpenWithMenu: React.FC<OpenWithMenuProps> = ({
         )
       : null;
 
+  if (variant === 'split-mini') {
+    return (
+      <>
+        <div className={`tn-open-split${open ? ' open' : ''}`}>
+          <button
+            type="button"
+            className="tn-mini-btn tn-open-split-main"
+            title={`使用 ${preferredLabel} 打开`}
+            onClick={() =>
+              onQuickOpen ? onQuickOpen() : onOpen(preferredEditor || 'open', preferredLabel)
+            }
+          >
+            {preferredEditor ? (
+              <EditorAppIcon editor={preferredEditor} size={11} />
+            ) : (
+              <ExternalIcon size={11} />
+            )}
+            <span>打开</span>
+          </button>
+          <button
+            ref={triggerRef}
+            type="button"
+            className="tn-mini-btn tn-open-split-caret"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-label="选择打开客户端"
+            title={`切换打开客户端（当前：${preferredLabel}）`}
+            onClick={() => setOpen((prev) => !prev)}
+          >
+            <ChevronDownIcon size={10} />
+          </button>
+        </div>
+        {menu}
+      </>
+    );
+  }
+
   return (
     <>
       <button
@@ -192,7 +279,7 @@ export const OpenWithMenu: React.FC<OpenWithMenuProps> = ({
         className={`tn-btn-subtle tn-open-with-btn${open ? ' open' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="选择打开方式"
+        title={`选择打开方式（当前默认：${preferredLabel}）`}
         onClick={() => setOpen((prev) => !prev)}
       >
         <ExternalIcon size={13} />

@@ -15,6 +15,7 @@ import { RunningTasksPill } from './RunningTasksPill';
 interface ContextHeaderProps {
   title: string;
   workspace: WorkspaceState | null;
+  preferredEditor?: string;
   customEditors: CustomEditor[];
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
@@ -161,6 +162,7 @@ export const ContextHeader: React.FC<ContextHeaderProps> = (p) => {
         <RunningTasksPill runningSessions={p.runningSessions} onSelectSession={p.onSelectSession} />
         {fullPath && (
           <OpenWithMenu
+            preferredEditor={p.preferredEditor}
             customEditors={p.customEditors}
             onOpen={p.onOpenInEditor}
             onSaveCustomEditors={p.onSaveCustomEditors}

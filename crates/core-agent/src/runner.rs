@@ -291,13 +291,41 @@ async fn prepare_tools(
             crate::tools::unbound_tool_definitions(read_only),
         );
     }
+    let has_skills = !crate::skills::load_skills(workspace_root, None)
+        .1
+        .is_empty();
     if read_only {
-        return (McpToolManager::default(), read_only_tool_definitions());
+        let tools = filter_inactive_tools(read_only_tool_definitions(), false, has_skills);
+        return (McpToolManager::default(), tools);
     }
     let mcp = McpToolManager::connect_workspace(workspace_root, cancel).await;
-    let mut tools = tool_definitions();
+    let mut tools =
+        filter_inactive_tools(tool_definitions(), mcp.has_connected_servers(), has_skills);
     tools.extend(mcp.tool_definitions());
     (mcp, tools)
+}
+
+fn filter_inactive_tools(tools: Vec<Value>, has_mcp: bool, has_skills: bool) -> Vec<Value> {
+    if has_mcp && has_skills {
+        return tools;
+    }
+    tools
+        .into_iter()
+        .filter(|def| {
+            let name = def
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let drop_mcp = !has_mcp
+                && matches!(
+                    name,
+                    "mcp_list_resources" | "mcp_read_resource" | "mcp_list_prompts"
+                );
+            let drop_skill = !has_skills && name == "read_skill";
+            !drop_mcp && !drop_skill
+        })
+        .collect()
 }
 
 pub(crate) fn emit_cancelled<F: FnMut(AgentEventKind)>(emit: &mut F) {

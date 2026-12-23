@@ -185,8 +185,22 @@ pub async fn get_skills() -> Json<Value> {
     Json(json!({ "skills": crate::skills_extra::list_global_skills() }))
 }
 
+#[derive(Deserialize)]
+pub struct ToggleBatchBody {
+    pub names: Vec<String>,
+    pub enabled: bool,
+}
+
 pub async fn toggle_skill(Json(body): Json<ToggleBody>) -> Result<Json<Value>, AppError> {
     Ok(Json(json!({
         "skills": crate::skills_extra::toggle_global_skill(&body.name, body.enabled)?
+    })))
+}
+
+pub async fn toggle_skills_batch(
+    Json(body): Json<ToggleBatchBody>,
+) -> Result<Json<Value>, AppError> {
+    Ok(Json(json!({
+        "skills": crate::skills_extra::toggle_global_skills_batch(&body.names, body.enabled)?
     })))
 }

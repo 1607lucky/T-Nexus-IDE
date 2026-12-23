@@ -9,6 +9,8 @@ mod retry;
 mod stream_guard;
 mod stream_tools;
 
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -49,6 +51,7 @@ pub(crate) fn estimate_usage(content: &str, messages: &[ChatMessage]) -> (u32, u
 /// OpenAI-compatible LLM client (works with OpenAI, DeepSeek, Ollama, vLLM, etc.)
 pub struct LlmClient {
     pub(crate) http: Client,
+    pub(crate) thinking_sigs: Mutex<HashMap<String, String>>,
 }
 
 impl Default for LlmClient {
@@ -63,7 +66,29 @@ impl LlmClient {
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
             .unwrap_or_default();
-        Self { http }
+        Self {
+            http,
+            thinking_sigs: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub(crate) fn remember_thinking_sig(&self, tool_call_id: &str, signature: &str) {
+        if tool_call_id.is_empty() || signature.is_empty() {
+            return;
+        }
+        if let Ok(mut map) = self.thinking_sigs.lock() {
+            if map.len() >= 256 {
+                map.clear();
+            }
+            map.insert(tool_call_id.to_string(), signature.to_string());
+        }
+    }
+
+    pub(crate) fn snapshot_thinking_sigs(&self) -> HashMap<String, String> {
+        self.thinking_sigs
+            .lock()
+            .map(|m| m.clone())
+            .unwrap_or_default()
     }
 
     pub async fn embed_texts(&self, config: &LlmConfig, texts: &[String]) -> Result<Vec<Vec<f32>>> {

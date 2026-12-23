@@ -82,7 +82,7 @@ fn parse_ddg_results(html: &str) -> Vec<String> {
             .unwrap_or_default();
 
         if !title.is_empty() {
-            let clean_url = decode_entities(&href);
+            let clean_url = unwrap_ddg_url(&decode_entities(&href));
             let clean_title = decode_entities(&title);
             let clean_snip = decode_entities(&snippet);
             results.push(format!(
@@ -122,6 +122,21 @@ fn strip_tags(raw: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn unwrap_ddg_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let normalized = if trimmed.starts_with("//") {
+        format!("https:{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+    if let Ok(parsed) = reqwest::Url::parse(&normalized) {
+        if let Some((_, target)) = parsed.query_pairs().find(|(k, _)| k == "uddg") {
+            return target.into_owned();
+        }
+    }
+    normalized
 }
 
 fn decode_entities(s: &str) -> String {

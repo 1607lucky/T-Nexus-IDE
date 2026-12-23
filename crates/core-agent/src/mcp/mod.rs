@@ -193,6 +193,10 @@ impl McpToolManager {
         self.tools.contains_key(tool_name)
     }
 
+    pub fn has_connected_servers(&self) -> bool {
+        !self.clients.is_empty()
+    }
+
     pub async fn call_tool(
         &mut self,
         qualified_name: &str,

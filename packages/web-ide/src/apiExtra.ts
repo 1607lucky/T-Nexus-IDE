@@ -1,4 +1,4 @@
-import { apiRequest as req, type McpServerItem, type RuleItem } from './api';
+import { apiRequest as req, type McpServerItem, type RuleItem, type SkillItem } from './api';
 
 export interface GitFileChange {
   path: string;
@@ -28,8 +28,11 @@ export interface QuickExecResult {
 
 export interface McpProbeServer {
   name: string;
-  online: boolean;
+  transport?: string;
+  disabled?: boolean;
+  connected: boolean;
   tool_count: number;
+  tools?: string[];
   error?: string | null;
 }
 
@@ -106,6 +109,12 @@ export const deleteMcpServer = (name: string): Promise<{ servers: McpServerItem[
 
 export const probeMcpServers = (): Promise<{ servers: McpProbeServer[] }> =>
   req<{ servers: McpProbeServer[] }>('/api/mcp/probe', jsonInit({}));
+
+export const toggleSkillsBatch = (
+  names: string[],
+  enabled: boolean
+): Promise<{ skills: SkillItem[] }> =>
+  req<{ skills: SkillItem[] }>('/api/skills/toggle-batch', jsonInit({ names, enabled }));
 
 export const listBackgroundJobs = (): Promise<{ jobs: BackgroundJob[] }> =>
   req<{ jobs: BackgroundJob[] }>('/api/jobs');

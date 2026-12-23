@@ -29,7 +29,7 @@ pub struct OpenAiChatRequest<'a> {
 pub fn openai_extras(config: &LlmConfig) -> (Option<f32>, Option<u32>, Option<&str>) {
     let max_tokens = config.max_tokens.or_else(|| {
         if config.max_mode == Some(true) {
-            Some(16_384)
+            Some(32_768)
         } else {
             None
         }

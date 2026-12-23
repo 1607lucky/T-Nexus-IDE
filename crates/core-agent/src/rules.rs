@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const MAX_RULES_BYTES: usize = 12_000;
+const MAX_RULES_BYTES: usize = 24_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RuleApply {

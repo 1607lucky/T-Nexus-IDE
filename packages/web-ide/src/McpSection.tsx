@@ -14,7 +14,12 @@ interface McpSectionProps {
 
 export const McpSection: React.FC<McpSectionProps> = (p) => {
   const [draft, setDraft] = useState<McpDraft | null>(null);
-  const { probing, probeMap, saving, save, remove, probe } = useMcpActions(p.onChanged, p.onError);
+  const { probing, probeMap, saving, save, remove, probe } = useMcpActions(
+    p.servers,
+    p.onChanged,
+    p.onError
+  );
+  const hasEnabled = p.servers.some((s) => s.enabled);
 
   const openDraft = (srv?: McpServerItem) =>
     setDraft(srv ? draftFromServer(srv) : { ...EMPTY_MCP_DRAFT });
@@ -30,11 +35,11 @@ export const McpSection: React.FC<McpSectionProps> = (p) => {
           <button
             type="button"
             className="tn-btn-subtle"
-            disabled={probing}
+            disabled={probing || !hasEnabled}
             onClick={() => void probe()}
           >
             <RefreshIcon size={13} />
-            <span>{probing ? '探测中...' : '探测状态'}</span>
+            <span>{probing ? '检测中...' : '立即检测'}</span>
           </button>
           <button type="button" className="tn-btn-subtle" onClick={() => openDraft()}>
             <PlusIcon size={13} />
@@ -64,6 +69,7 @@ export const McpSection: React.FC<McpSectionProps> = (p) => {
               key={srv.name}
               server={srv}
               probe={probeMap[srv.name]}
+              probing={probing && !probeMap[srv.name]}
               onEdit={() => openDraft(srv)}
               onDelete={() => void remove(srv.name)}
               onToggle={(enabled) => p.onToggle(srv.name, enabled)}
