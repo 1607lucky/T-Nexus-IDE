@@ -74,7 +74,7 @@ pub fn inject_steers(steers: &SteerRegistry, request_id: &str, history: &mut Vec
     }
 }
 
-fn runtime_env_note(root: &std::path::Path) -> String {
+pub(crate) fn runtime_env_note(root: &std::path::Path) -> String {
     if crate::sandbox::is_unbound_workspace(root) {
         return format!(
             "\n\n<environment>\nos: {}\nworkspace: none (unbound)\n</environment>",

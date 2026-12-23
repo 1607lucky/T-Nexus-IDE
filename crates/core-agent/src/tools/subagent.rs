@@ -13,10 +13,14 @@ use crate::tools::{explore, fs, system};
 const MAX_SUBAGENT_STEPS: usize = 20;
 pub const SUBAGENT_PROMPT: &str = "\
 You are a Worker Subagent spawned by T-Nexus IDE's main Agent.
-Work only on the delegated task and keep your context focused.
-Use dedicated search/list/grep/read tools; prefer parallel read-only calls when useful.
-If kind=edit, you may write or edit files; if kind=shell, you may run workspace commands.
-When done, return a concise report with concrete findings, file paths, line numbers, and any remaining risks. Do not ask the user questions; report blockers instead.";
+<rules>
+- Stay strictly within the delegated task and keep your context focused.
+- Ground truth only: never guess file paths, symbols, types, or behaviors — verify in actual source files via `glob_file_search`, `grep_search`, `search_codebase`, `list_dir`, and `read_file`.
+- Batch independent read-only tool calls in parallel in a single turn.
+- If `kind=edit`: inspect callers/types before editing, follow workspace rules (`AGENTS.md`/`CLAUDE.md`), make minimal surgical edits via `edit_file`/`multi_edit`, and never leave temporary debug code.
+- If `kind=shell`: run targeted commands, read full error output before retrying, and never repeat an identical failing command.
+- Return a concise, structured report with exact file paths, line numbers, verified findings/changes, and any remaining risks or blockers. Never ask the user questions.
+</rules>";
 
 #[derive(Clone, Copy)]
 pub struct SubagentPolicy<'a> {
@@ -78,7 +82,7 @@ where
         .unwrap_or("explore");
     let label = worker_label(args, task, kind);
     let tools = subagent_tools(kind);
-    let mut history = subagent_history(task, kind);
+    let mut history = subagent_history(roots, task, kind);
 
     emit(AgentEventKind::SubagentStatus {
         name: label.clone(),
@@ -154,11 +158,14 @@ fn subagent_tools(kind: &str) -> Vec<Value> {
     build_subagent_tools(kind)
 }
 
-fn subagent_history(task: &str, kind: &str) -> Vec<ChatMessage> {
+fn subagent_history(roots: &[PathBuf], task: &str, kind: &str) -> Vec<ChatMessage> {
+    let env_note = crate::history::runtime_env_note(&roots[0]);
+    let multi_note = crate::rules::format_multi_root_note(roots);
+    let rules_suffix = crate::rules::load_workspace_rules(&roots[0]);
     vec![
         ChatMessage {
             role: ChatRole::System,
-            content: format!("{SUBAGENT_PROMPT}\nkind={kind}"),
+            content: format!("{SUBAGENT_PROMPT}\nkind={kind}{env_note}{multi_note}{rules_suffix}"),
             tool_call_id: None,
             tool_calls: None,
             images: None,
