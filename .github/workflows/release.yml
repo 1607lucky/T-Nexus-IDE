@@ -59,7 +59,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             platform: darwin
             targets: aarch64-apple-darwin,x86_64-apple-darwin
             bin: tnexus-daemon
