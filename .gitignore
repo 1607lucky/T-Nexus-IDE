@@ -18,5 +18,3 @@ out/
 
 # Local index & runtime cache
 .t-nexus/
-dist-release/
-release-stage/

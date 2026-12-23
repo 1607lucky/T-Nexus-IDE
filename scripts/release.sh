@@ -5,17 +5,13 @@
 #   ./scripts/release.sh patch|minor|major # auto-bump semver segment from latest tag/package.json
 #   ./scripts/release.sh 0.2.0            # set explicit version (with or without leading 'v')
 #   ./scripts/release.sh [arg] --dry-run  # preview without mutating files, git, or pushing
-#   ./scripts/release.sh [arg] --local-mac # also build & upload macOS bundle from this Mac
 set -euo pipefail
 
 ARG=""
 DRY_RUN=0
-LOCAL_MAC=0
 for token in "$@"; do
   if [ "$token" = "--dry-run" ]; then
     DRY_RUN=1
-  elif [ "$token" = "--local-mac" ]; then
-    LOCAL_MAC=1
   elif [ -z "$ARG" ]; then
     ARG="$token"
   fi
@@ -154,10 +150,6 @@ if git remote get-url origin >/dev/null 2>&1; then
   git push origin HEAD
   git push origin "$TAG"
   echo "==> Release $TAG pushed! Watch GitHub Actions for multi-platform builds."
-  if [ "$LOCAL_MAC" = "1" ] && [ "$(uname -s)" = "Darwin" ]; then
-    echo "==> Building & uploading local macOS bundle for $TAG"
-    ./scripts/release-mac-local.sh --tag "$TAG" --upload || true
-  fi
 else
   echo "Warning: No 'origin' remote configured. Tag '$TAG' created locally."
   echo "Run: git remote add origin <repo-url> && git push -u origin HEAD && git push origin $TAG"
