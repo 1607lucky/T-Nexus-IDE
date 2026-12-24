@@ -210,10 +210,11 @@ export const InspectorChangesTab: React.FC<InspectorChangesTabProps> = ({
                     className="tn-change-file"
                     title={`${group.filePath}（点击查看 Diff）`}
                     onClick={() => {
-                      if (group.latest.filePath) {
+                      const baseline = group.checkpoints[0] ?? group.latest;
+                      if (baseline.filePath) {
                         postToHost('checkpoint/diff', {
-                          checkpointId: group.latest.checkpointId,
-                          filePath: group.latest.filePath,
+                          checkpointId: baseline.checkpointId,
+                          filePath: baseline.filePath,
                         });
                       }
                     }}

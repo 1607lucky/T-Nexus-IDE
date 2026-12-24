@@ -11,6 +11,7 @@ import { useAutoScroll } from './hooks/useAutoScroll';
 import { useChatActionBridge } from './hooks/useChatActionBridge';
 import { useConversationFind } from './hooks/useConversationFind';
 import { useDocumentTitleStatus } from './hooks/useDocumentTitleStatus';
+import { useEffectiveCheckpoints } from './hooks/useEffectiveCheckpoints';
 import { estimateConversationTokens } from './hooks/estimateTokens';
 import { useNexusSession } from './hooks/useNexusSession';
 import { postToHost, setActiveTargetPath } from './services/host';
@@ -74,11 +75,12 @@ export const App: React.FC<ChatAppProps> = ({
   );
   const snapshotRef = useRef<ChatStateSnapshot | null>(null);
   const snapshotTimerRef = useRef<number | null>(null);
-  const reviewItems = useMemo(
+  const rawReviewItems = useMemo(
     () =>
       session.messages.flatMap((m) => m.checkpoints || []).filter((cp) => !cp.restored && !cp.kept),
     [session.messages]
   );
+  const reviewItems = useEffectiveCheckpoints(rawReviewItems, session.busy, session.target?.path);
   const pendingApprovals = useMemo(
     () => session.messages.flatMap((m) => m.approvals || []).filter((a) => !a.decision),
     [session.messages]
@@ -300,7 +302,7 @@ export const App: React.FC<ChatAppProps> = ({
         <ReviewBar
           items={reviewItems}
           onUndo={session.restoreCheckpoint}
-          onKeepAll={() => reviewItems.forEach((i) => session.keepCheckpoint(i.checkpointId))}
+          onKeepAll={() => rawReviewItems.forEach((i) => session.keepCheckpoint(i.checkpointId))}
           onFindIssues={() => postToHost('review/findIssues')}
         />
 

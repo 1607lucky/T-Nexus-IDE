@@ -1,4 +1,5 @@
 mod active_requests;
+mod checkpoint_stats;
 mod context;
 mod daemon;
 mod diagnostics;
