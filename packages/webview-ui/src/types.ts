@@ -63,6 +63,7 @@ export interface PendingApproval {
   command: string;
   dangerous: boolean;
   cwd?: string;
+  summary?: string;
   preview?: string;
   riskReason?: string;
   suggestManaged?: boolean;
@@ -113,6 +114,7 @@ export interface ChatMessage {
 }
 
 export type SessionMode = 'agent' | 'ask' | 'plan' | 'debug' | 'manual' | 'chat' | 'custom';
+export type PermissionMode = 'ask' | 'auto' | 'always';
 
 export interface SessionTarget {
   kind: 'project' | 'workspace';
@@ -140,6 +142,7 @@ export interface SavedSession {
   pinned?: boolean;
   model?: string;
   target?: SessionTarget;
+  permissionMode?: PermissionMode;
 }
 
 export interface SlashCommandItem {
@@ -164,6 +167,7 @@ export interface OpenChatTab {
   activeRequestId?: string | null;
   unread?: boolean;
   target?: SessionTarget;
+  permissionMode?: PermissionMode;
 }
 
 export interface ContextCategory {

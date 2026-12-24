@@ -20,6 +20,7 @@ use crate::runner::{emit_cancelled, emit_llm_failure, finish_text_turn, AgentRun
 use crate::tool_loop::{run_tool_calls, ToolContext, ToolRunOutcome};
 
 const MAX_LENGTH_CONTINUATIONS: usize = 2;
+const MAX_EMPTY_RETRIES: usize = 1;
 
 /// Mutable state carried across agent-loop steps.
 pub struct RunLoopState {
@@ -28,6 +29,7 @@ pub struct RunLoopState {
     pub last_prompt_tokens: Option<u64>,
     pub effective_window_tokens: Option<u64>,
     pub length_continuations: usize,
+    pub empty_retries: usize,
 }
 
 impl RunLoopState {
@@ -37,12 +39,14 @@ impl RunLoopState {
             .context_window_tokens
             .or(params.context_window_tokens)
             .or_else(|| Some(resolve_context_window(&params.config.model, None, None).tokens));
+        let unbound = crate::sandbox::is_unbound_workspace(&workspace_roots[0]);
         Self {
             history: build_initial_history(workspace_roots, params),
-            loop_guard: ToolLoopGuard::new(),
+            loop_guard: ToolLoopGuard::with_unbound(unbound),
             last_prompt_tokens: None,
             effective_window_tokens: initial_window,
             length_continuations: 0,
+            empty_retries: 0,
         }
     }
 
@@ -85,13 +89,10 @@ impl RunLoopState {
         }
         self.length_continuations = 0;
         if response.tool_calls.is_empty() || tools.is_empty() {
-            if response.content.trim().is_empty() && !response.reasoning_content.trim().is_empty() {
-                emit(AgentEventKind::Error {
-                    message: "模型在思考后意外中止，未输出最终回复，可点击重试。".to_string(),
-                });
-                emit(AgentEventKind::Done);
-                return false;
+            if response.content.trim().is_empty() {
+                return self.handle_empty_response(&response, cancel, emit);
             }
+            self.empty_retries = 0;
             if !tools.is_empty()
                 && !cancel.is_cancelled()
                 && self.absorb_pending_steers(runner, &params.request_id, &response)
@@ -109,6 +110,7 @@ impl RunLoopState {
             .await;
             return false;
         }
+        self.empty_retries = 0;
         if let Some(reason) = self.loop_guard.observe_step(&response.tool_calls) {
             emit(AgentEventKind::Error { message: reason });
             emit(AgentEventKind::Done);
@@ -131,6 +133,43 @@ impl RunLoopState {
             tools.clear();
         }
         true
+    }
+
+    fn handle_empty_response<F: FnMut(AgentEventKind)>(
+        &mut self,
+        response: &tnexus_llm::LlmToolResponse,
+        cancel: &CancellationToken,
+        emit: &mut F,
+    ) -> bool {
+        if response.reasoning_content.trim().is_empty()
+            && self.empty_retries < MAX_EMPTY_RETRIES
+            && !cancel.is_cancelled()
+        {
+            self.empty_retries += 1;
+            tracing::warn!(
+                "agent received empty LLM response (retry {}/{MAX_EMPTY_RETRIES})",
+                self.empty_retries
+            );
+            emit(AgentEventKind::Status {
+                phase: "模型返回空响应，正在自动重试…".to_string(),
+            });
+            return true;
+        }
+        tracing::warn!(
+            "agent terminating on empty LLM content (had_reasoning={}, retries={})",
+            !response.reasoning_content.trim().is_empty(),
+            self.empty_retries
+        );
+        let message = if !response.reasoning_content.trim().is_empty() {
+            "模型在思考后意外中止，未输出最终回复，可点击重试。"
+        } else {
+            "模型返回空响应并提前结束，可点击继续或重试。"
+        };
+        emit(AgentEventKind::Error {
+            message: message.to_string(),
+        });
+        emit(AgentEventKind::Done);
+        false
     }
 
     fn handle_length_truncation<F: FnMut(AgentEventKind)>(

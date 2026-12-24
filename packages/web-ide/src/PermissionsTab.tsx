@@ -40,8 +40,8 @@ export const PermissionsTab: React.FC<{
     <div className="tn-settings-pane">
       <SettingsSection title="权限审批">
         <SettingsRow
-          title="审批档位"
-          description="控制命令与文件写入的确认程度（只读模式 Ask/Plan/Chat 无需审批）"
+          title="默认审批档位"
+          description="新建会话的默认权限模式；各会话可在输入框工具栏单独切换，互不影响（只读模式无需审批）"
           stacked
         >
           <div className="tn-segment-cards" role="radiogroup" aria-label="审批档位">

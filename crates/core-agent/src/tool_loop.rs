@@ -69,8 +69,10 @@ where
     if blocked_in_readonly(ctx, tool_name) {
         anyhow::bail!("Tool `{tool_name}` is disabled in read-only mode");
     }
+    let read_only = ctx.plan_only || ctx.ask_only;
     if crate::sandbox::is_unbound_workspace(&ctx.workspace_roots[0])
-        && !crate::tools::is_allowed_in_unbound(tool_name, ctx.plan_only || ctx.ask_only)
+        && !(!read_only && ctx.mcp.is_mcp_tool(tool_name))
+        && !crate::tools::is_allowed_in_unbound(tool_name, read_only)
     {
         anyhow::bail!("Tool `{tool_name}` is disabled when no project workspace is bound");
     }
@@ -99,7 +101,10 @@ where
             .get("input")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let stdin_args = json!({ "command": input });
+        let stdin_args = json!({
+            "command": input,
+            "_summary": "向运行中的后台任务发送标准输入"
+        });
         crate::approval::gate_shell_tool(ctx, tool_call_id, &stdin_args, emit, None).await?;
     }
     if let Some(out) =
@@ -190,7 +195,7 @@ where
                 .await
         }
         _ if ctx.mcp.is_mcp_tool(tool_name) => {
-            gate_mcp_tool(ctx, tool_call_id, tool_name, emit).await?;
+            gate_mcp_tool(ctx, tool_call_id, tool_name, parsed_args, emit).await?;
             Ok(Some(
                 ctx.mcp
                     .call_tool(tool_name, parsed_args, ctx.cancel)

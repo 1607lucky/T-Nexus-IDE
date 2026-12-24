@@ -98,6 +98,9 @@ const UNBOUND_READ_TOOLS: &[&str] = &[
     "todo_write",
     "todo_read",
     "read_skill",
+    "mcp_list_resources",
+    "mcp_read_resource",
+    "mcp_list_prompts",
     "browser_navigate",
     "browser_snapshot",
 ];
@@ -117,7 +120,7 @@ pub(crate) fn is_allowed_in_unbound(tool_name: &str, read_only: bool) -> bool {
         || (!read_only && UNBOUND_EXEC_TOOLS.contains(&tool_name))
 }
 
-/// Returns the trimmed tool set for unbound sessions (no codebase or MCP tools).
+/// Returns the trimmed tool set for unbound sessions (no codebase tools; global skills & MCP allowed).
 pub fn unbound_tool_definitions(read_only: bool) -> Vec<Value> {
     let all = if read_only {
         read_only_tool_definitions()
@@ -275,6 +278,7 @@ fn write_tool_definitions() -> Vec<Value> {
                     "type": "object",
                     "properties": {
                         "command": { "type": "string", "description": "Shell command to execute" },
+                        "description": { "type": "string", "description": "Concise human-readable explanation (in the user's language) of what this command does, shown in the approval prompt" },
                         "stdin_input": { "type": "string", "description": "Optional text piped to stdin for interactive prompts (e.g. 'y\\n')" },
                         "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 60)" }
                     },

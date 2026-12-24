@@ -3,7 +3,7 @@ import { createAttachmentId, createMessageId, createRequestId, createSessionId }
 import { postToHost } from '../services/host';
 import { finalizeStreamingMessages } from './finalizeMessage';
 import { serializeHistory } from './serializeHistory';
-import { ChatMessage, ContextAttachment, SessionMode } from '../types';
+import { ChatMessage, ContextAttachment, PermissionMode, SessionMode } from '../types';
 import { extractTypedMentions, mentionKind } from '../mentions';
 import { formatSessionMarkdown, markApprovalDecision } from './sessionFormatters';
 
@@ -18,6 +18,7 @@ export interface ActionDeps {
   messages: ChatMessage[];
   attachments: ContextAttachment[];
   autoRun: boolean;
+  permissionMode?: PermissionMode;
   maxMode?: boolean;
   reasoning?: string;
   customPrompt?: string;
@@ -65,13 +66,21 @@ export function createSessionActions(d: ActionDeps) {
         finalizeStreamingMessages(prev, finishedAt, errorText, reqId ? new Set([reqId]) : undefined)
       );
     },
-    addFileAttachment: (filePath: string) => {
-      const kind = resolveAttachmentKind(filePath);
-      d.setAttachments((prev) =>
-        prev.some((a) => a.kind === kind && a.filePath === filePath)
-          ? prev
-          : [...prev, { id: createAttachmentId(), kind, filePath }]
-      );
+    addFileAttachment: (filePath: string, content?: string) => {
+      const kind = content !== undefined ? 'file' : resolveAttachmentKind(filePath);
+      d.setAttachments((prev) => {
+        const nextItem = {
+          id: createAttachmentId(),
+          kind,
+          filePath,
+          ...(content !== undefined ? { content } : {}),
+        };
+        const idx = prev.findIndex((a) => a.kind === kind && a.filePath === filePath);
+        if (idx >= 0) {
+          return content !== undefined ? prev.map((a, i) => (i === idx ? nextItem : a)) : prev;
+        }
+        return [...prev, nextItem];
+      });
     },
     addPasteAttachment: (content: string) => {
       d.setAttachments((prev) => [
@@ -180,6 +189,7 @@ function runHistoryTurn(
     nextHistory,
     attachments,
     d.autoRun,
+    d.permissionMode,
     d.maxMode,
     d.reasoning,
     d.customPrompt,
@@ -203,8 +213,8 @@ function sendUserPrompt(d: ActionDeps, text: string, queued?: ContextAttachment[
   const images = currentAttachments
     .filter((a) => a.kind === 'image' && a.dataUrl)
     .map((a) => a.dataUrl as string);
-  const hasPaste = currentAttachments.some((a) => a.kind === 'snippet' && a.content);
-  if (!trimmed && images.length === 0 && !hasPaste) {
+  const hasContent = currentAttachments.some((a) => Boolean(a.content));
+  if (!trimmed && images.length === 0 && !hasContent) {
     return;
   }
   const nextHistory: ChatMessage[] = [
@@ -212,7 +222,8 @@ function sendUserPrompt(d: ActionDeps, text: string, queued?: ContextAttachment[
     {
       id: createMessageId(),
       role: 'user',
-      content: trimmed || (hasPaste ? 'Use the pasted context.' : 'Inspect the attached image(s).'),
+      content:
+        trimmed || (hasContent ? '请查看附加的文件内容。' : 'Inspect the attached image(s).'),
       attachments: currentAttachments,
       images: images.length > 0 ? images : undefined,
     },
@@ -324,6 +335,7 @@ function dispatchPrompt(
   history: ChatMessage[],
   attachments: ContextAttachment[],
   autoRun: boolean,
+  permissionMode?: PermissionMode,
   maxMode?: boolean,
   reasoning?: string,
   customPrompt?: string,
@@ -342,6 +354,7 @@ function dispatchPrompt(
     askOnly: mode === 'ask' || mode === 'chat',
     manualMode: mode === 'manual',
     autoRun,
+    permissionMode,
     customPrompt: mode === 'custom' ? customPrompt : undefined,
     pinnedSkill: pinnedSkill || undefined,
   });

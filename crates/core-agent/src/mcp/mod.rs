@@ -193,6 +193,11 @@ impl McpToolManager {
         self.tools.contains_key(tool_name)
     }
 
+    pub fn describe_tool(&self, qualified_name: &str) -> Option<(&str, &str, &str)> {
+        let entry = self.tools.get(qualified_name)?;
+        Some((&entry.server_name, &entry.raw_name, &entry.info.description))
+    }
+
     pub fn has_connected_servers(&self) -> bool {
         !self.clients.is_empty()
     }

@@ -181,8 +181,8 @@ const SKIP_DIRS: &[&str] = &[
 ];
 const MAX_SCAN: usize = 2000;
 const MAX_RESULTS: usize = 40;
-const MAX_FILE_CHARS: usize = 16_000;
-const MAX_TOTAL_CHARS: usize = 48_000;
+const MAX_FILE_CHARS: usize = 32_000;
+const MAX_TOTAL_CHARS: usize = 64_000;
 
 pub fn collect_workspace_files(workspace: &WorkspaceState, query: &str) -> Vec<String> {
     let Some(primary) = workspace.primary.as_deref() else {
@@ -247,19 +247,23 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut Vec<String>) {
 pub fn prepare_unbound_messages(raw: Value) -> Value {
     let mut out = vec![json!({
         "role": "system",
-        "content": "当前会话未绑定任何本地项目或工作空间。你可以正常对话；如果用户询问当前有哪些项目或文件，请直接如实说明当前未绑定任何本地项目并提示用户先打开/绑定项目，不要主动调用 run_command 去探测本机环境变量、安装目录或第三方 CLI/云端账号。仅当用户明确要求执行具体的本机操作或终端命令（例如查看系统信息、安装/卸载软件、运行某条命令）时，才调用 run_command 发起请求。文件读写/搜索工具仅限空的工作目录 ~/.t-nexus/unbound，不能直接访问用户的本地项目文件；不要虚构已执行的操作。"
+        "content": "当前会话未绑定任何本地项目或工作空间。你可以正常对话，也可在符合用户需求时调用已安装的全局 Skill 与 MCP 工具；如果用户询问当前有哪些项目或文件，请直接如实说明当前未绑定任何本地项目并提示用户先打开/绑定项目，不要主动调用 run_command 去探测本机环境变量、安装目录或第三方 CLI/云端账号。仅当用户明确要求执行具体的本机操作或终端命令（例如查看系统信息、安装/卸载软件、运行某条命令）时，才调用 run_command 发起请求。文件读写/搜索工具仅限空的工作目录 ~/.t-nexus/unbound，不能直接访问用户的本地项目文件；不要虚构已执行的操作。"
     })];
     if let Some(items) = raw.as_array() {
         for item in items {
             let role = item.get("role").and_then(Value::as_str).unwrap_or("");
-            if role == "tool" || role == "system" {
+            if role == "system" || role.is_empty() {
                 continue;
             }
             let content = item.get("content").and_then(Value::as_str).unwrap_or("");
-            if role == "assistant" && content.trim().is_empty() {
+            let has_tools = item
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .is_some_and(|calls| !calls.is_empty());
+            if role == "assistant" && content.trim().is_empty() && !has_tools {
                 continue;
             }
-            out.push(json!({ "role": role, "content": content }));
+            out.push(item.clone());
         }
     }
     Value::Array(out)

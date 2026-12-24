@@ -114,6 +114,7 @@ function applyAgentEventInner(msg: ChatMessage, ev: AgentEventKind): ChatMessage
               command: ev.command,
               dangerous: ev.dangerous,
               cwd: ev.cwd,
+              summary: ev.summary,
               preview: ev.preview,
               riskReason: ev.risk_reason,
               suggestManaged: ev.suggest_managed,

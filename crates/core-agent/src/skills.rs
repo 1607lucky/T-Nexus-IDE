@@ -43,9 +43,7 @@ pub fn load_skills(workspace_root: &Path, pinned: Option<&str>) -> (String, Vec<
         return (String::new(), names);
     }
 
-    // In unbound sessions (no project attached), do not inject ambient global skills
-    // into the system prompt so unrelated CLI/tool skills never hijack general questions.
-    if crate::sandbox::is_unbound_workspace(workspace_root) || entries.is_empty() {
+    if entries.is_empty() {
         return (String::new(), names);
     }
 
@@ -346,14 +344,22 @@ mod tests {
     }
 
     #[test]
-    fn skips_ambient_skills_in_unbound_workspace() {
+    fn loads_skills_in_unbound_workspace() {
         let base = std::env::temp_dir().join(format!("tnexus-unbound-{}", std::process::id()));
         let unbound = base.join(".t-nexus/unbound");
         let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&unbound).unwrap();
+        let skill = unbound.join(".t-nexus/skills/unbound-demo");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: unbound-demo\ndescription: Demo skill for unbound chat.\n---\nBody",
+        )
+        .unwrap();
 
-        let (body, _names) = load_skills(&unbound, None);
-        assert!(body.is_empty());
+        let (body, names) = load_skills(&unbound, None);
+        assert!(names.iter().any(|n| n == "unbound-demo"));
+        assert!(body.contains("<available_skills>"));
+        assert!(body.contains("unbound-demo: Demo skill for unbound chat."));
 
         let _ = fs::remove_dir_all(&base);
     }

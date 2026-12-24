@@ -248,6 +248,7 @@ where
         emit_cancelled(emit);
         return;
     }
+    tracing::warn!("agent LLM step failed: {err:#}");
     emit(AgentEventKind::Error {
         message: format!("LLM call failed: {err:#}"),
     });
@@ -285,24 +286,25 @@ async fn prepare_tools(
     read_only: bool,
     cancel: &CancellationToken,
 ) -> (McpToolManager, Vec<Value>) {
-    if crate::sandbox::is_unbound_workspace(workspace_root) {
-        return (
-            McpToolManager::default(),
-            crate::tools::unbound_tool_definitions(read_only),
-        );
-    }
+    let unbound = crate::sandbox::is_unbound_workspace(workspace_root);
     let has_skills = !crate::skills::load_skills(workspace_root, None)
         .1
         .is_empty();
     let has_host_ui = crate::host_bridge::host_ui_enabled();
+    let base_tools = if unbound {
+        crate::tools::unbound_tool_definitions(read_only)
+    } else if read_only {
+        read_only_tool_definitions()
+    } else {
+        tool_definitions()
+    };
     if read_only {
-        let tools =
-            filter_inactive_tools(read_only_tool_definitions(), false, has_skills, has_host_ui);
+        let tools = filter_inactive_tools(base_tools, false, has_skills, has_host_ui);
         return (McpToolManager::default(), tools);
     }
     let mcp = McpToolManager::connect_workspace(workspace_root, cancel).await;
     let mut tools = filter_inactive_tools(
-        tool_definitions(),
+        base_tools,
         mcp.has_connected_servers(),
         has_skills,
         has_host_ui,

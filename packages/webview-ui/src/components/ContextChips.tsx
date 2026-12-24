@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { postToHost } from '../services/host';
-import { ContextAttachment, QueuedPrompt, SlashCommandItem } from '../types';
+import { ContextAttachment, SlashCommandItem } from '../types';
+import { ingestFiles } from './fileIngest';
+export { QueuedStrip } from './QueuedStrip';
 
 function postOpen(att: ContextAttachment): void {
   postToHost('editor/openFile', {
@@ -10,130 +12,27 @@ function postOpen(att: ContextAttachment): void {
   });
 }
 
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-const MAX_TEXT_FILE_BYTES = 256 * 1024;
-
-export function readImageFiles(
-  files: FileList | File[],
-  onAddImage: (name: string, dataUrl: string) => void
-): void {
-  for (const file of Array.from(files)) {
-    if (!file.type.startsWith('image/') || file.size > MAX_IMAGE_BYTES) {
-      continue;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onAddImage(file.name || 'pasted-image.png', reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-  }
-}
-
-export function handlePasteImages(
+export function handlePasteFiles(
   e: React.ClipboardEvent<HTMLTextAreaElement>,
-  onAddImage: (name: string, dataUrl: string) => void
-): void {
-  const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
-  if (imgs.length > 0) {
-    e.preventDefault();
-    readImageFiles(imgs, onAddImage);
+  onAddImage: (name: string, dataUrl: string) => void,
+  onAddFile: (path: string, content?: string) => void
+): boolean {
+  const files = Array.from(e.clipboardData.files);
+  if (files.length === 0) {
+    return false;
   }
-}
-
-export function handleDropImages(
-  e: React.DragEvent<HTMLElement>,
-  onAddImage: (name: string, dataUrl: string) => void
-): void {
-  handleDropFiles(e, onAddImage, () => undefined);
+  e.preventDefault();
+  return ingestFiles(files, { onAddImage, onAddFile });
 }
 
 export function handleDropFiles(
   e: React.DragEvent<HTMLElement>,
   onAddImage: (name: string, dataUrl: string) => void,
-  onAddFile: (path: string) => void,
-  onAddPaste?: (content: string) => void
+  onAddFile: (path: string, content?: string) => void
 ): void {
   e.preventDefault();
-  const files = Array.from(e.dataTransfer.files);
-  readImageFiles(files, onAddImage);
-  for (const file of files) {
-    if (file.type.startsWith('image/')) {
-      continue;
-    }
-    const nativePath = (file as File & { path?: string }).path;
-    if (nativePath) {
-      onAddFile(nativePath);
-      continue;
-    }
-    if (onAddPaste && file.size <= MAX_TEXT_FILE_BYTES) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string' && reader.result.trim()) {
-          onAddPaste(`// ${file.name}\n${reader.result}`);
-        }
-      };
-      reader.readAsText(file);
-    } else if (file.name) {
-      onAddFile(file.name);
-    }
-  }
+  ingestFiles(e.dataTransfer.files, { onAddImage, onAddFile });
 }
-
-export const QueuedStrip: React.FC<{
-  items: QueuedPrompt[];
-  onRemove: (idx: number) => void;
-  onEdit: (idx: number, text: string) => void;
-  onMove: (from: number, to: number) => void;
-  onSteer?: (idx: number) => void;
-}> = ({ items, onRemove, onEdit, onMove, onSteer }) => {
-  const t = useT();
-  return (
-    <div className="tnexus-queue-strip">
-      {items.map((q, idx) => (
-        <div
-          key={`${idx}-${q.text.slice(0, 12)}`}
-          className="tnexus-queue-item"
-          draggable
-          onDragStart={(e) => e.dataTransfer.setData('text/plain', String(idx))}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            const from = Number(e.dataTransfer.getData('text/plain'));
-            if (!Number.isNaN(from)) {
-              onMove(from, idx);
-            }
-          }}
-        >
-          <input
-            className="tnexus-queue-text"
-            value={q.text}
-            onChange={(e) => onEdit(idx, e.target.value)}
-          />
-          {onSteer && q.text.trim() && (
-            <button
-              type="button"
-              className="tnexus-queue-steer"
-              onClick={() => onSteer(idx)}
-              title={t('steerNow')}
-            >
-              {t('steerNow')}
-            </button>
-          )}
-          <button
-            type="button"
-            className="tnexus-chip-rm"
-            aria-label="Remove queued message"
-            onClick={() => onRemove(idx)}
-          >
-            ×
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-};
 
 interface ContextChipsProps {
   attachments: ContextAttachment[];

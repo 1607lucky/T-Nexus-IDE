@@ -19,37 +19,32 @@ pub fn slash_commands(workspace: &WorkspaceState) -> Value {
         cmd("fix", "诊断并修复当前报错或异常", "请诊断并修复以下问题："),
     ];
 
-    let Some(root) = workspace.primary.as_deref() else {
-        return json!({
-            "type": "commands/listResult",
-            "payload": { "commands": commands }
-        });
-    };
-
-    commands.insert(
-        1,
-        cmd(
-            "review",
-            "审查当前未提交改动，排查 Bug 与遗漏测试",
-            "请审查当前工作区的所有未提交改动（git diff），指出潜在 Bug、边界条件和遗漏的测试。",
-        ),
-    );
-    commands.insert(
-        2,
-        cmd(
-            "commit",
-            "根据当前变更生成规范的 Commit 信息并提交",
-            "请查看当前 git status 与 git diff，总结变更并生成符合 Conventional Commits 规范的中文提交说明。",
-        ),
-    );
-    commands.insert(
-        3,
-        cmd(
-            "test",
-            "运行项目测试并定位修复失败项",
-            "请运行当前项目的测试套件；如有失败请定位根因并修复。",
-        ),
-    );
+    if workspace.primary.is_some() {
+        commands.insert(
+            1,
+            cmd(
+                "review",
+                "审查当前未提交改动，排查 Bug 与遗漏测试",
+                "请审查当前工作区的所有未提交改动（git diff），指出潜在 Bug、边界条件和遗漏的测试。",
+            ),
+        );
+        commands.insert(
+            2,
+            cmd(
+                "commit",
+                "根据当前变更生成规范的 Commit 信息并提交",
+                "请查看当前 git status 与 git diff，总结变更并生成符合 Conventional Commits 规范的中文提交说明。",
+            ),
+        );
+        commands.insert(
+            3,
+            cmd(
+                "test",
+                "运行项目测试并定位修复失败项",
+                "请运行当前项目的测试套件；如有失败请定位根因并修复。",
+            ),
+        );
+    }
 
     let mut seen: HashSet<String> = commands
         .iter()
@@ -57,12 +52,14 @@ pub fn slash_commands(workspace: &WorkspaceState) -> Value {
         .collect();
     let disabled = crate::skills_extra::read_disabled_set(&tnexus_home());
 
-    collect_skills(
-        &Path::new(root).join(".t-nexus").join("skills"),
-        &disabled,
-        &mut seen,
-        &mut commands,
-    );
+    if let Some(root) = workspace.primary.as_deref() {
+        collect_skills(
+            &Path::new(root).join(".t-nexus").join("skills"),
+            &disabled,
+            &mut seen,
+            &mut commands,
+        );
+    }
     for skill in crate::skills_extra::list_global_skills() {
         if !skill.enabled {
             continue;

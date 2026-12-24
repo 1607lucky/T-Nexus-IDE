@@ -10,7 +10,7 @@ import {
   ContextChips,
   flattenMentionFiles,
   handleDropFiles,
-  handlePasteImages,
+  handlePasteFiles,
   MentionMenu,
   QueuedStrip,
   SlashMenu,
@@ -53,7 +53,7 @@ interface ComposerProps {
   onReasoningChange: (val: string) => void;
   onCustomPromptChange: (val: string) => void;
   onPinnedSkillChange: (val: string) => void;
-  onAddFile: (filePath: string) => void;
+  onAddFile: (filePath: string, content?: string) => void;
   onAddImage: (name: string, dataUrl: string) => void;
   onAddPaste: (content: string) => void;
   onRemoveAttachment: (id: string) => void;
@@ -132,10 +132,8 @@ export const Composer: React.FC<ComposerProps> = (props) => {
   const handleSubmit = (steer = false) => {
     const trimmed = input.trim();
     const hasImages = props.attachments.some((a) => a.kind === 'image');
-    const hasPaste = props.attachments.some(
-      (a) => a.kind === 'snippet' && a.filePath === 'clipboard'
-    );
-    if (!trimmed && !hasImages && !hasPaste) {
+    const hasContent = props.attachments.some((a) => Boolean(a.content));
+    if (!trimmed && !hasImages && !hasContent) {
       return;
     }
     setMentionOpen(false);
@@ -218,8 +216,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
 
   const { dragging, onDragOver, onDragLeave, onDrop } = useComposerDrag(
     props.onAddImage,
-    props.onAddFile,
-    props.onAddPaste
+    props.onAddFile
   );
 
   return (
@@ -259,7 +256,9 @@ export const Composer: React.FC<ComposerProps> = (props) => {
           onPick={handlePickFile}
         />
       )}
-      <div className={`tnexus-composer-card${dragging ? ' dragging' : ''}`}>
+      <div
+        className={`tnexus-composer-card${dragging ? ' dragging' : ''}${props.busy ? ' busy' : ''}`}
+      >
         {dragging && <div className="tnexus-drop-overlay">松开以添加图片或文件到上下文</div>}
         {(props.mode === 'custom' || props.pinnedSkill) && (
           <div className="tnexus-composer-tools">
@@ -312,7 +311,9 @@ export const Composer: React.FC<ComposerProps> = (props) => {
           value={input}
           onChange={(e) => handleChange(e.target.value)}
           onPaste={(e) => {
-            handlePasteImages(e, props.onAddImage);
+            if (handlePasteFiles(e, props.onAddImage, props.onAddFile)) {
+              return;
+            }
             const asText = pasteAsText.current;
             pasteAsText.current = false;
             if (e.defaultPrevented || asText) {
@@ -346,8 +347,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
                   dataTransfer: { files: e.target.files },
                 } as React.DragEvent<HTMLElement>,
                 props.onAddImage,
-                props.onAddFile,
-                props.onAddPaste
+                props.onAddFile
               );
               e.target.value = '';
             }
@@ -368,7 +368,7 @@ export const Composer: React.FC<ComposerProps> = (props) => {
           usageLabel={props.usageLabel}
           canSend={
             Boolean(input.trim()) ||
-            props.attachments.some((a) => a.kind === 'image' || a.filePath === 'clipboard')
+            props.attachments.some((a) => a.kind === 'image' || Boolean(a.content))
           }
           recording={recording}
           modeMenuOpen={modeMenu}

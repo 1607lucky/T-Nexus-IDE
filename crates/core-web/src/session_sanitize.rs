@@ -252,6 +252,7 @@ mod tests {
             messages: json!([{ "id": "m1", "role": "user", "content": "hi" }]),
             pinned: false,
             target: None,
+            permission_mode: None,
         };
         let mut tabs = json!({
             "tabs": [

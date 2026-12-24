@@ -50,25 +50,28 @@ export const SendStopButtons: React.FC<{
   const t = useT();
   return busy ? (
     <>
-      {canSend && onSteer && (
-        <button
-          type="button"
-          className="tnexus-steer-btn"
-          onClick={onSteer}
-          title="立即插队纠偏（⌘Enter）"
-        >
-          插队
-        </button>
-      )}
       {canSend && (
-        <button
-          type="button"
-          className="tnexus-circle-btn"
-          onClick={onSubmit}
-          title={t('queueTitle')}
-        >
-          <QueueIcon size={13} />
-        </button>
+        <div className="tnexus-busy-actions" role="group" aria-label="会话进行中发送方式">
+          <button
+            type="button"
+            className="tnexus-busy-btn queue"
+            onClick={onSubmit}
+            title="加入待发送队列，本轮结束后自动发送（Enter）"
+          >
+            <QueueIcon size={12} />
+            <span>排队</span>
+          </button>
+          {onSteer && (
+            <button
+              type="button"
+              className="tnexus-busy-btn steer"
+              onClick={onSteer}
+              title="立即插队发送给当前进行中的任务（⌘Enter）"
+            >
+              <span>插队</span>
+            </button>
+          )}
+        </div>
       )}
       <button
         type="button"

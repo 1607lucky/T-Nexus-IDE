@@ -2668,7 +2668,9 @@ version = "0.1.16"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.22.1",
  "futures-util",
+ "pdf-extract",
  "reqwest",
  "serde",
  "serde_json",

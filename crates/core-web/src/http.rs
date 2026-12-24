@@ -37,9 +37,27 @@ pub async fn serve() -> Result<()> {
     write_pid_file();
     reconcile::spawn_forwarder(Arc::clone(&host));
     spawn_update_auto_check(app.clone());
-    let dist = web_dist();
+    let router = build_router(app, web_dist());
+    let addr = SocketAddr::from(([127, 0, 0, 1], web_port()));
+    info!("T-Nexus web IDE http://{addr}");
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .with_context(|| format!("bind {addr}"))?;
+    let server = axum::serve(listener, router)
+        .with_graceful_shutdown(crate::update_restart::wait_for_shutdown());
+    tokio::select! {
+        res = server => { res?; }
+        _ = crate::update_restart::wait_for_force_shutdown() => {
+            info!("Graceful shutdown timed out with active connections; proceeding with restart");
+        }
+    }
+    crate::update_restart::finish_restart_if_pending();
+    Ok(())
+}
+
+fn build_router(app: App, dist: PathBuf) -> Router {
     let index = dist.join("index.html");
-    let router = Router::new()
+    Router::new()
         .route("/api/health", get(health))
         .route("/api/workspace", get(get_workspace))
         .route("/api/workspace/open", post(open_workspace))
@@ -98,6 +116,11 @@ pub async fn serve() -> Result<()> {
             "/api/diagnostics/export",
             post(crate::diagnostics::post_export),
         )
+        .route(
+            "/api/attachments/extract",
+            post(crate::attachments::post_extract)
+                .layer(axum::extract::DefaultBodyLimit::max(24 * 1024 * 1024)),
+        )
         .route("/api/file/open", post(open_file))
         .route("/api/fs/browse", get(browse))
         .route("/api/fs/list", get(list_files))
@@ -111,22 +134,7 @@ pub async fn serve() -> Result<()> {
         .fallback_service(ServeDir::new(&dist).not_found_service(ServeFile::new(index)))
         .layer(axum::middleware::from_fn(crate::ws::localhost_guard))
         .layer(crate::ws::localhost_cors())
-        .with_state(app);
-    let addr = SocketAddr::from(([127, 0, 0, 1], web_port()));
-    info!("T-Nexus web IDE http://{addr}");
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .with_context(|| format!("bind {addr}"))?;
-    let server = axum::serve(listener, router)
-        .with_graceful_shutdown(crate::update_restart::wait_for_shutdown());
-    tokio::select! {
-        res = server => { res?; }
-        _ = crate::update_restart::wait_for_force_shutdown() => {
-            info!("Graceful shutdown timed out with active connections; proceeding with restart");
-        }
-    }
-    crate::update_restart::finish_restart_if_pending();
-    Ok(())
+        .with_state(app)
 }
 
 async fn health() -> Json<Value> {

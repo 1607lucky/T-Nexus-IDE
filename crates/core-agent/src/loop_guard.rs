@@ -33,11 +33,20 @@ pub struct ToolLoopGuard {
     last_step_signature: Option<String>,
     identical_steps: usize,
     consecutive_edit_failures: usize,
+    unbound: bool,
 }
 
 impl ToolLoopGuard {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_unbound(unbound: bool) -> Self {
+        Self {
+            unbound,
+            ..Self::default()
+        }
     }
 
     pub fn is_exploration_tool(tool_name: &str) -> bool {
@@ -102,7 +111,10 @@ impl ToolLoopGuard {
                 "\n\n[Hint] `{tool_name}` returned an empty result. Do not repeat the same call; verify the path/query or use a different tool."
             ));
         }
-        if tool_name == "run_command" && readonly_shell_command(arguments).is_some() {
+        if !self.unbound
+            && tool_name == "run_command"
+            && readonly_shell_command(arguments).is_some()
+        {
             output.push_str(
                 "\n\n[Hint] Prefer dedicated read_file / grep_search / glob_file_search / list_dir tools over shell cat/sed/grep for inspecting files.",
             );

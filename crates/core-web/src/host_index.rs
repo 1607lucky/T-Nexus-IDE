@@ -14,11 +14,13 @@ fn inflight_builds() -> &'static Mutex<HashSet<String>> {
 
 pub async fn context_report(state: &HostState, payload: &Value) -> Result<Vec<Value>> {
     let workspace = crate::context::resolve_payload_workspace(state, payload).await;
-    let Some(root) = workspace.primary.clone() else {
-        return Ok(vec![json!({
-            "type": "context/reportResult",
-            "payload": { "error": "No workspace folder open" }
-        })]);
+    let root = match workspace.primary.clone() {
+        Some(primary) => primary,
+        None => {
+            let unbound = crate::paths::tnexus_home().join("unbound");
+            let _ = std::fs::create_dir_all(&unbound);
+            unbound.display().to_string()
+        }
     };
     let settings = load_settings();
     let window = Some(crate::model_meta::effective_context_window(&settings).tokens);

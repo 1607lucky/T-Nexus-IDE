@@ -6,6 +6,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
+pub use crate::approval_desc::build_write_preview;
 pub use crate::safe_cmd::is_readonly_shell_command;
 
 const DANGEROUS_PATTERNS: &[(&str, &str)] = &[
@@ -50,6 +51,7 @@ pub struct ApprovalRequest<'a> {
     pub tool_call_id: Option<&'a str>,
     pub command: &'a str,
     pub cwd: Option<String>,
+    pub summary: Option<String>,
     pub preview: Option<String>,
     pub auto_run: bool,
     pub always_approve: bool,
@@ -68,46 +70,6 @@ pub fn dangerous_reason(command: &str) -> Option<&'static str> {
 /// Returns true if a shell command matches high-risk/destructive patterns.
 pub fn is_dangerous_command(command: &str) -> bool {
     dangerous_reason(command).is_some()
-}
-
-/// Builds a compact diff/content preview for file write/edit/delete approval prompts.
-pub fn build_write_preview(tool_name: &str, args: &Value) -> Option<String> {
-    match tool_name {
-        "edit_file" => {
-            let old = args
-                .get("search")
-                .or_else(|| args.get("old_str"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let new = args
-                .get("replace")
-                .or_else(|| args.get("new_str"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let lines: Vec<String> = old
-                .lines()
-                .take(6)
-                .map(|l| format!("- {l}"))
-                .chain(new.lines().take(6).map(|l| format!("+ {l}")))
-                .collect();
-            (!lines.is_empty()).then(|| lines.join("\n"))
-        }
-        "multi_edit" => {
-            let n = args
-                .get("edits")
-                .and_then(Value::as_array)
-                .map_or(0, Vec::len);
-            Some(format!("共 {n} 处局部替换（已自动创建回滚检查点）"))
-        }
-        "write_file" => {
-            let content = args.get("content").and_then(Value::as_str).unwrap_or("");
-            let total = content.lines().count();
-            let head: Vec<String> = content.lines().take(6).map(|l| format!("+ {l}")).collect();
-            Some(format!("共 {total} 行:\n{}", head.join("\n")))
-        }
-        "delete_file" => Some("将永久删除该文件（可通过检查点回滚）".into()),
-        _ => None,
-    }
 }
 
 pub fn matches_rule(command: &str, rules: &[String]) -> bool {
@@ -142,6 +104,7 @@ pub async fn gate_write_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
         tool_call_id: Some(tool_call_id),
         command: &key,
         cwd: Some(ctx.workspace_roots[0].display().to_string()),
+        summary: Some(crate::approval_desc::describe_write_tool(tool_name, args)),
         preview: build_write_preview(tool_name, args),
         auto_run: matches_rule(&key, ctx.allow_commands),
         always_approve: always,
@@ -178,17 +141,22 @@ pub async fn gate_shell_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
         Some(format!(
             "{reason}\n可选择「改用托管执行」要求 Agent 使用 run_background 重新发起；或选择「仍要脱离执行」继续（不会出现在任务面板，也无法从页面停止）。"
         ))
-    } else if let Some(reason) = sensitive_reason {
-        Some(format!("检测到敏感路径访问：{reason}，需手动确认后执行。"))
-    } else if unbound {
-        Some("当前会话未绑定项目，执行本机命令需手动确认。".to_string())
     } else {
-        None
+        sensitive_reason.map(|reason| format!("检测到敏感路径访问：{reason}，需手动确认后执行。"))
     };
+    let summary = args
+        .get("_summary")
+        .or_else(|| args.get("description"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| crate::approval_desc::describe_shell_command(cmd));
     let req = ApprovalRequest {
         tool_call_id: Some(tool_call_id),
         command: cmd,
         cwd: Some(ctx.workspace_roots[0].display().to_string()),
+        summary: Some(summary),
         preview,
         auto_run: ok && !ctx.manual_mode,
         always_approve: always,
@@ -204,6 +172,7 @@ pub async fn gate_mcp_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
     ctx: &crate::tool_loop::ToolContext<'_>,
     tool_call_id: &str,
     tool_name: &str,
+    args: &Value,
     emit: &mut F,
 ) -> anyhow::Result<()> {
     let key = format!("mcp:{tool_name}");
@@ -213,11 +182,19 @@ pub async fn gate_mcp_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
     let always_approve = ctx.permission_mode == "always" && !ctx.manual_mode;
     let pre_allowed = ((ctx.auto_run || ctx.permission_mode == "auto") && !ctx.manual_mode)
         || matches_rule(&key, ctx.allow_commands);
+    let (srv, raw, desc) = ctx
+        .mcp
+        .describe_tool(tool_name)
+        .map(|(s, r, d)| (Some(s), Some(r), Some(d)))
+        .unwrap_or((None, None, None));
+    let summary = crate::approval_desc::describe_mcp_tool(srv, raw, desc, tool_name);
+    let preview = crate::approval_desc::format_mcp_args_preview(args);
     let req = ApprovalRequest {
         tool_call_id: Some(tool_call_id),
         command: &key,
         cwd: Some(ctx.workspace_roots[0].display().to_string()),
-        preview: None,
+        summary: Some(summary),
+        preview,
         auto_run: pre_allowed,
         always_approve,
         suggest_managed: false,
@@ -327,6 +304,7 @@ impl ApprovalRegistry {
             dangerous,
             tool_call_id: req.tool_call_id.map(ToOwned::to_owned),
             cwd: req.cwd,
+            summary: req.summary,
             preview: req.preview,
             risk_reason: risk,
             suggest_managed: req.suggest_managed.then_some(true),

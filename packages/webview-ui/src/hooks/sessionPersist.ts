@@ -1,6 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { postToHost } from '../services/host';
-import { ChatMessage, OpenChatTab, SavedSession, SessionMode, SessionTarget } from '../types';
+import {
+  ChatMessage,
+  OpenChatTab,
+  PermissionMode,
+  SavedSession,
+  SessionMode,
+  SessionTarget,
+} from '../types';
 
 const BUSY_SESSION_SAVE_INTERVAL_MS = 4000;
 const IDLE_SAVE_INTERVAL_MS = 300;
@@ -11,7 +18,8 @@ export function useAutoSaveSession(
   mode: SessionMode,
   busy: boolean,
   messages: ChatMessage[],
-  target?: SessionTarget
+  target?: SessionTarget,
+  permissionMode?: PermissionMode
 ): void {
   const buildRef = useRef<() => unknown>(() => null);
   buildRef.current = () => {
@@ -26,6 +34,7 @@ export function useAutoSaveSession(
       updatedAt: Date.now(),
       messages,
       target,
+      ...(permissionMode ? { permissionMode } : {}),
     };
     return { session };
   };
@@ -70,7 +79,7 @@ export function useAutoSaveSession(
     if (timerRef.current === null) {
       timerRef.current = window.setTimeout(fire, wait);
     }
-  }, [busy, messages, mode, sessionId, target]);
+  }, [busy, messages, mode, permissionMode, sessionId, target]);
 
   useEffect(() => {
     const flush = () => {

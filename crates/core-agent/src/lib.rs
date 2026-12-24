@@ -2,6 +2,7 @@
 //! automatic shadow checkpoints, and safe workspace command execution.
 
 pub mod approval;
+pub mod approval_desc;
 pub mod buffers;
 mod context_budget;
 pub mod context_report;

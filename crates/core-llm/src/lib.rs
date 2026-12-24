@@ -26,6 +26,7 @@ use crate::stream_tools::consume_tool_sse_stream;
 pub use crate::stream_tools::StreamDelta;
 
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(90);
 pub(crate) const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 pub(crate) const BODY_TIMEOUT: Duration = Duration::from_secs(180);
@@ -64,6 +65,8 @@ impl LlmClient {
     pub fn new() -> Self {
         let http = Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
+            .pool_idle_timeout(POOL_IDLE_TIMEOUT)
+            .tcp_keepalive(POOL_IDLE_TIMEOUT)
             .build()
             .unwrap_or_default();
         Self {
@@ -275,7 +278,7 @@ impl LlmClient {
         messages: &[ChatMessage],
         tools: &[Value],
         cancel: CancellationToken,
-        on_delta: F,
+        mut on_delta: F,
     ) -> Result<LlmToolResponse>
     where
         F: FnMut(StreamDelta) + Send,
@@ -292,11 +295,56 @@ impl LlmClient {
             .await;
         }
 
-        let resp = match self
-            .send_chat_request(config, messages, true, tools_opt, &cancel)
+        for stream_attempt in 0..=1u8 {
+            let resp = self
+                .send_stream_request_with_fallback(config, messages, tools_opt, &cancel)
+                .await?;
+            let mut saw_delta = false;
+            match consume_tool_sse_stream(resp, &cancel, |delta| {
+                saw_delta = true;
+                on_delta(delta);
+            })
+            .await
+            {
+                Ok(result) => {
+                    let (prompt_tokens, completion_tokens) = result
+                        .usage
+                        .filter(|(p, c)| *p > 0 || *c > 0)
+                        .unwrap_or_else(|| estimate_usage(&result.content, messages));
+                    return Ok(LlmToolResponse {
+                        content: result.content,
+                        reasoning_content: result.reasoning_content,
+                        tool_calls: result.tool_calls,
+                        prompt_tokens,
+                        completion_tokens,
+                        finish_reason: result.finish_reason,
+                    });
+                }
+                Err(err) if !saw_delta && stream_attempt == 0 && !cancel.is_cancelled() => {
+                    warn!("LLM stream failed before first delta ({err:#}); retrying once");
+                    tokio::select! {
+                        _ = cancel.cancelled() => anyhow::bail!("Cancelled"),
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => continue,
+                    }
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        anyhow::bail!("LLM stream exhausted retries")
+    }
+
+    async fn send_stream_request_with_fallback(
+        &self,
+        config: &LlmConfig,
+        messages: &[ChatMessage],
+        tools_opt: Option<&[Value]>,
+        cancel: &CancellationToken,
+    ) -> Result<reqwest::Response> {
+        match self
+            .send_chat_request(config, messages, true, tools_opt, cancel)
             .await
         {
-            Ok(Some(r)) => r,
+            Ok(Some(r)) => Ok(r),
             Ok(None) => anyhow::bail!("Cancelled"),
             Err(err) => {
                 if cancel.is_cancelled() {
@@ -308,31 +356,17 @@ impl LlmClient {
                         config.model, fb.model
                     );
                     match self
-                        .send_chat_request(&fb, messages, true, tools_opt, &cancel)
+                        .send_chat_request(&fb, messages, true, tools_opt, cancel)
                         .await?
                     {
-                        Some(r) => r,
+                        Some(r) => Ok(r),
                         None => anyhow::bail!("Cancelled"),
                     }
                 } else {
-                    return Err(err);
+                    Err(err)
                 }
             }
-        };
-
-        let result = consume_tool_sse_stream(resp, &cancel, on_delta).await?;
-        let (prompt_tokens, completion_tokens) = result
-            .usage
-            .filter(|(p, c)| *p > 0 || *c > 0)
-            .unwrap_or_else(|| estimate_usage(&result.content, messages));
-        Ok(LlmToolResponse {
-            content: result.content,
-            reasoning_content: result.reasoning_content,
-            tool_calls: result.tool_calls,
-            prompt_tokens,
-            completion_tokens,
-            finish_reason: result.finish_reason,
-        })
+        }
     }
 
     pub(crate) async fn send_chat_request(

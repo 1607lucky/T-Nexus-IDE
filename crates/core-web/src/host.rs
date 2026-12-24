@@ -188,9 +188,12 @@ async fn run_agent(state: &HostState, payload: Value) -> Result<Vec<Value>> {
         let root = crate::paths::tnexus_home().join("unbound");
         std::fs::create_dir_all(&root)?;
         let root_str = root.display().to_string();
-        let messages = context::prepare_unbound_messages(
+        let raw_msgs = context::inject_attachments(
+            &WorkspaceState::default(),
             payload.get("messages").cloned().unwrap_or(json!([])),
+            payload.get("attachments"),
         );
+        let messages = context::prepare_unbound_messages(raw_msgs);
         let params = agent_params(
             &payload,
             &cfg,
@@ -225,6 +228,11 @@ fn agent_params(
     messages: Value,
     settings: &WebSettings,
 ) -> Value {
+    let permission_mode = payload
+        .get("permissionMode")
+        .and_then(|v| v.as_str())
+        .filter(|m| matches!(*m, "ask" | "auto" | "always"))
+        .unwrap_or(&settings.permission_mode);
     json!({
         "session_id": payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or(""),
         "request_id": payload.get("requestId").and_then(|v| v.as_str()).unwrap_or(""),
@@ -250,7 +258,7 @@ fn agent_params(
         "ask_only": payload.get("askOnly").and_then(|v| v.as_bool()).unwrap_or(false),
         "manual_mode": payload.get("manualMode").and_then(|v| v.as_bool()).unwrap_or(false),
         "auto_run": payload.get("autoRun").and_then(|v| v.as_bool()).unwrap_or(false),
-        "permission_mode": settings.permission_mode,
+        "permission_mode": permission_mode,
         "allow_commands": settings.allow_commands,
         "deny_commands": settings.deny_commands,
         "custom_prompt": payload.get("customPrompt"),

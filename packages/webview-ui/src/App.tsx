@@ -131,9 +131,36 @@ export const App: React.FC<ChatAppProps> = ({
   }, [onSessionTargetChange, session.tabsReady, session.target]);
 
   const latestTodos = useMemo(() => {
-    const rev = [...session.messages].reverse();
-    return rev.find((m) => m.todos && m.todos.length > 0)?.todos ?? [];
-  }, [session.messages]);
+    let todoIdx = -1;
+    for (let i = session.messages.length - 1; i >= 0; i -= 1) {
+      if (session.messages[i].todos && session.messages[i].todos!.length > 0) {
+        todoIdx = i;
+        break;
+      }
+    }
+    if (todoIdx < 0) {
+      return [];
+    }
+    let lastAssistantIdx = -1;
+    for (let i = session.messages.length - 1; i >= 0; i -= 1) {
+      if (session.messages[i].role === 'assistant') {
+        lastAssistantIdx = i;
+        break;
+      }
+    }
+    const lastAssistant = lastAssistantIdx >= 0 ? session.messages[lastAssistantIdx] : null;
+    if (
+      !session.busy &&
+      lastAssistant &&
+      !lastAssistant.streaming &&
+      !lastAssistant.error &&
+      lastAssistant.content.trim().length > 0 &&
+      todoIdx < lastAssistantIdx
+    ) {
+      return [];
+    }
+    return session.messages[todoIdx].todos ?? [];
+  }, [session.messages, session.busy]);
 
   const activeTitle = useMemo(() => {
     const tab = session.tabs.find((t) => t.id === session.sessionId);

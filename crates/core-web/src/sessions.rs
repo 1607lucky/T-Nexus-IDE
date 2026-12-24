@@ -42,6 +42,12 @@ pub struct SavedSession {
     pub pinned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<SessionTarget>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "permissionMode"
+    )]
+    pub permission_mode: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -303,6 +309,7 @@ mod tests {
                 messages: json!([]),
                 pinned: true,
                 target: None,
+                permission_mode: Some("auto".into()),
             }],
         )
         .expect("seed");
@@ -317,6 +324,7 @@ mod tests {
                 messages: json!([{ "id": "m1", "role": "user", "content": "hi" }]),
                 pinned: false,
                 target: None,
+                permission_mode: Some("always".into()),
             },
         )
         .expect("save");
@@ -324,5 +332,6 @@ mod tests {
         let saved: Vec<SavedSession> = read_json_in(dir.path(), "web-sessions.json").expect("read");
         assert!(saved[0].pinned);
         assert_eq!(saved[0].title, "My Custom Title");
+        assert_eq!(saved[0].permission_mode.as_deref(), Some("always"));
     }
 }

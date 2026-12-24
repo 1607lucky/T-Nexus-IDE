@@ -6,6 +6,7 @@ import {
   ChatMessage,
   ContextAttachment,
   OpenChatTab,
+  PermissionMode,
   SavedSessionSummary,
   QueuedPrompt,
   SessionMode,
@@ -32,8 +33,10 @@ function useSessionState() {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<SessionMode>('agent');
   const [useCodebase, setUseCodebase] = useState(true);
-  const [autoRun, setAutoRun] = useState(false);
-  const [permissionMode, setPermissionMode] = useState<'ask' | 'auto' | 'always'>('ask');
+  const [defaultPermission, setDefaultPermission] = useState<PermissionMode>('ask');
+  const [sessionPermission, setSessionPermission] = useState<PermissionMode | undefined>(undefined);
+  const permissionMode = sessionPermission ?? defaultPermission;
+  const autoRun = permissionMode !== 'ask';
   const [maxMode, setMaxMode] = useState(false);
   const [reasoning, setReasoning] = useState('medium');
   const [customPrompt, setCustomPrompt] = useState('');
@@ -82,8 +85,8 @@ function useSessionState() {
     setTabs,
     setTabsReady,
     setTarget,
-    setAutoRun,
-    setPermissionMode,
+    setDefaultPermission,
+    setSessionPermission,
   };
   return {
     state: {
@@ -95,9 +98,9 @@ function useSessionState() {
       useCodebase,
       setUseCodebase,
       autoRun,
-      setAutoRun,
       permissionMode,
-      setPermissionMode,
+      sessionPermission,
+      setSessionPermission,
       maxMode,
       setMaxMode,
       reasoning,
@@ -133,7 +136,14 @@ function useSessionState() {
 export function useNexusSession() {
   const { state, setters } = useSessionState();
   useHostSync(setters);
-  useAutoSaveSession(state.sessionId, state.mode, state.busy, state.messages, state.target);
+  useAutoSaveSession(
+    state.sessionId,
+    state.mode,
+    state.busy,
+    state.messages,
+    state.target,
+    state.sessionPermission
+  );
   usePersistTabs(state.tabs, state.sessionId, state.tabsReady);
   useAutoCompact(state.busy, state.messages, () => {
     postToHost('chat/compact', { messages: serializeHistory(state.messages) });
@@ -149,6 +159,7 @@ export function useNexusSession() {
     messages: state.messages,
     attachments: state.attachments,
     autoRun: state.autoRun,
+    permissionMode: state.permissionMode,
     maxMode: state.maxMode,
     reasoning: state.reasoning,
     customPrompt: state.customPrompt,
@@ -213,6 +224,8 @@ export function useNexusSession() {
     messages: state.messages,
     attachments: state.attachments,
     target: state.target,
+    sessionPermission: state.sessionPermission,
+    setSessionPermission: state.setSessionPermission,
     busy: state.busy,
     clearQueue: queue.clearQueue,
   });
@@ -265,16 +278,8 @@ export function useNexusSession() {
       setters.setActiveModel(model);
       postToHost('config/setModel', { model });
     },
-    setAutoRun: (next: boolean) => {
-      state.setAutoRun(next);
-      state.setPermissionMode(next ? 'auto' : 'ask');
-      postToHost('config/setPermissionMode', { mode: next ? 'auto' : 'ask' });
-    },
-    selectPermissionMode: (mode: 'ask' | 'auto' | 'always') => {
-      state.setPermissionMode(mode);
-      state.setAutoRun(mode !== 'ask');
-      postToHost('config/setPermissionMode', { mode });
-    },
+    setAutoRun: (next: boolean) => state.setSessionPermission(next ? 'auto' : 'ask'),
+    selectPermissionMode: (mode: PermissionMode) => state.setSessionPermission(mode),
     bindTarget: (nextTarget: SessionTarget | undefined) => {
       setters.setTarget(nextTarget);
       setters.setTabs((prev) =>

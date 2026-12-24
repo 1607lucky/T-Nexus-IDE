@@ -79,6 +79,11 @@ export const ApprovalDock: React.FC<{
   }
 
   const kind = approvalKind(current.command);
+  const summaryText = current.summary || fallbackSummary(kind, current.command);
+  const isUnbound = Boolean(
+    current.cwd && /(?:^|[\\/])\.t-nexus[\\/]unbound$/.test(current.cwd.trim())
+  );
+  const displayCwd = current.cwd && !isUnbound ? current.cwd : null;
 
   return (
     <div
@@ -87,22 +92,25 @@ export const ApprovalDock: React.FC<{
       aria-label="待审核操作"
     >
       <div className="tnexus-dock-head">
-        <span className="tnexus-dock-title">
+        <div className="tnexus-dock-headline">
           <span className="tnexus-dock-dot" />
-          <span>{cardTitle(kind, false, false, t)}</span>
+          <span className="tnexus-dock-purpose">{summaryText}</span>
+        </div>
+        <div className="tnexus-dock-badges">
           <span className="tnexus-dock-badge">{kindBadge(kind)}</span>
+          {isUnbound && <span className="tnexus-dock-badge warn">未绑定项目</span>}
           {current.dangerous && (
             <span className="tnexus-dock-risk">{current.riskReason || t('highRiskCmd')}</span>
           )}
           {current.suggestManaged && <span className="tnexus-dock-risk">无法纳入任务面板</span>}
-        </span>
-        {approvals.length > 1 && (
-          <span className="tnexus-dock-count">待审核 1 / {approvals.length}</span>
-        )}
+          {approvals.length > 1 && (
+            <span className="tnexus-dock-count">1 / {approvals.length}</span>
+          )}
+        </div>
       </div>
 
       <div className="tnexus-dock-body">
-        {current.cwd && <div className="tnexus-dock-meta">目录：{current.cwd}</div>}
+        {displayCwd && <div className="tnexus-dock-meta">{displayCwd}</div>}
 
         <pre className="tnexus-dock-cmd">
           <span className="tnexus-cmd-prompt">{kind === 'command' ? '$' : '›'}</span>{' '}
@@ -171,33 +179,41 @@ export const ApprovalDock: React.FC<{
         </div>
       ) : (
         <div className="tnexus-dock-actions">
-          <button
-            type="button"
-            className="tnexus-dock-btn primary"
-            onClick={() => onApprove(current.approvalId, true)}
-          >
-            {kind === 'command' ? '允许运行' : '允许'}
-          </button>
-          <button
-            type="button"
-            className="tnexus-dock-btn"
-            onClick={() => {
-              postToHost('config/allowCommand', { command: current.command });
-              onApprove(current.approvalId, true);
-            }}
-          >
-            {t('allowAlways')}
-          </button>
-          <button
-            type="button"
-            className="tnexus-dock-btn danger"
-            onClick={() => onApprove(current.approvalId, false)}
-          >
-            {t('reject')}
-          </button>
-          <button type="button" className="tnexus-dock-btn" onClick={() => setRejectOpen(true)}>
-            附带原因拒绝
-          </button>
+          <div className="tnexus-dock-actions-group">
+            <button
+              type="button"
+              className="tnexus-dock-btn primary"
+              onClick={() => onApprove(current.approvalId, true)}
+            >
+              {kind === 'command' ? '允许运行' : '允许'}
+            </button>
+            <button
+              type="button"
+              className="tnexus-dock-btn"
+              onClick={() => {
+                postToHost('config/allowCommand', { command: current.command });
+                onApprove(current.approvalId, true);
+              }}
+            >
+              {t('allowAlways')}
+            </button>
+          </div>
+          <div className="tnexus-dock-actions-group">
+            <button
+              type="button"
+              className="tnexus-dock-btn ghost"
+              onClick={() => setRejectOpen(true)}
+            >
+              附带原因
+            </button>
+            <button
+              type="button"
+              className="tnexus-dock-btn danger"
+              onClick={() => onApprove(current.approvalId, false)}
+            >
+              {t('reject')}
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -262,6 +278,7 @@ const ReviewCard: React.FC<{
           {copied ? '✓' : t('copy')}
         </button>
       </div>
+      {approval.summary && <div className="tnexus-cmd-summary">{approval.summary}</div>}
       <pre className="tnexus-cmd-pre">
         <span className="tnexus-cmd-prompt">{kind === 'command' ? '$' : '›'}</span>{' '}
         {displayCommand(approval.command)}
@@ -328,9 +345,21 @@ function displayCommand(command: string): string {
     return `${parts[1] || 'write'} ${parts.slice(2).join(':')}`;
   }
   if (command.startsWith('mcp:')) {
-    return command.slice(4);
+    const raw = command.slice(4);
+    const match = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(raw);
+    return match ? `${match[1]} / ${match[2]}` : raw;
   }
   return command;
+}
+
+function fallbackSummary(kind: 'command' | 'write' | 'mcp', command: string): string {
+  if (kind === 'write') {
+    return `修改本地文件：${displayCommand(command)}`;
+  }
+  if (kind === 'mcp') {
+    return `调用外部 MCP 工具：${displayCommand(command)}`;
+  }
+  return '在终端中执行以下 Shell 命令';
 }
 
 function cardTitle(

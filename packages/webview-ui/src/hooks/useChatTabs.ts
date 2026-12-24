@@ -1,7 +1,14 @@
 import React, { useEffect } from 'react';
 import { createSessionId } from '../ids';
 import { postToHost } from '../services/host';
-import { ChatMessage, ContextAttachment, OpenChatTab, SessionMode, SessionTarget } from '../types';
+import {
+  ChatMessage,
+  ContextAttachment,
+  OpenChatTab,
+  PermissionMode,
+  SessionMode,
+  SessionTarget,
+} from '../types';
 
 export function deriveTabTitle(
   messages: ChatMessage[],
@@ -29,6 +36,7 @@ interface TabSyncDeps {
   messages: ChatMessage[];
   attachments: ContextAttachment[];
   target?: SessionTarget;
+  sessionPermission?: PermissionMode;
   busy: boolean;
   activeReqIdRef: React.MutableRefObject<string | null>;
   setSessionId: React.Dispatch<React.SetStateAction<string>>;
@@ -36,6 +44,7 @@ interface TabSyncDeps {
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   setAttachments: React.Dispatch<React.SetStateAction<ContextAttachment[]>>;
   setTarget: React.Dispatch<React.SetStateAction<SessionTarget | undefined>>;
+  setSessionPermission: React.Dispatch<React.SetStateAction<PermissionMode | undefined>>;
   setBusy: React.Dispatch<React.SetStateAction<boolean>>;
   setHistoryOpen: React.Dispatch<React.SetStateAction<boolean>>;
   clearQueue: () => void;
@@ -50,6 +59,7 @@ function applyTabState(d: TabSyncDeps, target: OpenChatTab): void {
   d.setMessages(target.messages);
   d.setAttachments(target.attachments);
   d.setTarget(target.target);
+  d.setSessionPermission(target.permissionMode);
 }
 
 function makeFreshTab(mode: SessionMode, title?: string, target?: SessionTarget): OpenChatTab {
@@ -79,6 +89,7 @@ export function useChatTabs(d: TabSyncDeps) {
         busy: d.busy,
         activeRequestId: d.activeReqIdRef.current,
         target: d.target,
+        ...(d.sessionPermission ? { permissionMode: d.sessionPermission } : {}),
       };
       if (idx < 0) {
         return [...prev, updated];
@@ -93,6 +104,7 @@ export function useChatTabs(d: TabSyncDeps) {
     d.messages,
     d.attachments,
     d.target,
+    d.sessionPermission,
     d.busy,
     d.activeReqIdRef,
     d.setTabs,

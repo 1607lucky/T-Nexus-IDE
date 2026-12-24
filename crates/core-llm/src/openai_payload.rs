@@ -87,6 +87,8 @@ pub fn client_for_config(default: &Client, config: &LlmConfig) -> Result<Client>
         .with_context(|| format!("Invalid proxy_url: {proxy_url}"))?;
     Client::builder()
         .connect_timeout(crate::CONNECT_TIMEOUT)
+        .pool_idle_timeout(crate::POOL_IDLE_TIMEOUT)
+        .tcp_keepalive(crate::POOL_IDLE_TIMEOUT)
         .proxy(proxy)
         .build()
         .context("Failed to build proxied HTTP client")

@@ -10,6 +10,7 @@ import {
   ContextReport,
   ContextAttachment,
   OpenChatTab,
+  PermissionMode,
   SavedSession,
   SavedSessionSummary,
   SessionMode,
@@ -50,13 +51,10 @@ export interface RouterSetters {
   setTabs: React.Dispatch<React.SetStateAction<OpenChatTab[]>>;
   setTabsReady?: React.Dispatch<React.SetStateAction<boolean>>;
   setTarget: React.Dispatch<React.SetStateAction<SessionTarget | undefined>>;
-  setAutoRun?: React.Dispatch<React.SetStateAction<boolean>>;
-  setPermissionMode?: React.Dispatch<React.SetStateAction<'ask' | 'auto' | 'always'>>;
-  /** Last seen agent-event seq per session for gap detection. */
+  setSessionPermission?: React.Dispatch<React.SetStateAction<PermissionMode | undefined>>;
+  setDefaultPermission?: React.Dispatch<React.SetStateAction<PermissionMode>>;
   lastSeqRef?: React.MutableRefObject<Record<string, number>>;
-  /** Re-pull the authoritative session snapshot after a detected gap. */
   requestResync?: () => void;
-  /** Finalize a streaming request that the daemon reports as no longer active. */
   reconcileActive?: (requestId: string, active: boolean) => void;
 }
 
@@ -175,6 +173,7 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     s.setMessages(restoredMsgs);
     s.setAttachments(active.attachments);
     s.setTarget(active.target);
+    s.setSessionPermission?.(active.permissionMode);
     s.setBusy(Boolean(active.busy));
     s.activeReqIdRef.current = active.busy ? (active.activeRequestId ?? null) : null;
   },
@@ -224,6 +223,7 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     s.setBusy(false);
     s.activeReqIdRef.current = null;
     s.setTarget(target);
+    s.setSessionPermission?.(undefined);
     s.setSessionId(nextId);
     s.setTabs((prev) => [
       ...prev.filter((t) => t.messages.length > 0 || t.busy),
@@ -262,6 +262,7 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
       s.setMessages(selected.messages);
       s.setAttachments(selected.attachments);
       s.setTarget(selected.target);
+      s.setSessionPermission?.(selected.permissionMode);
       s.setHistoryOpen(false);
     });
   },
@@ -289,6 +290,7 @@ const MESSAGE_HANDLERS: Record<string, MessageHandler> = {
     s.setMessages(loaded.messages);
     s.setAttachments([]);
     s.setTarget(loaded.target);
+    s.setSessionPermission?.(loaded.permissionMode);
     s.setBusy(Boolean(activeMsg));
     s.activeReqIdRef.current = activeMsg?.id ?? null;
     s.setHistoryOpen(false);
@@ -318,8 +320,7 @@ function applyLanguageAndPermission(p: Record<string, unknown>, s: RouterSetters
     s.setLanguage(p.language);
   }
   if (p.permissionMode === 'ask' || p.permissionMode === 'auto' || p.permissionMode === 'always') {
-    s.setPermissionMode?.(p.permissionMode);
-    s.setAutoRun?.(p.permissionMode !== 'ask');
+    s.setDefaultPermission?.(p.permissionMode);
   }
 }
 
@@ -378,6 +379,7 @@ export function applyAgentPayload(
           updatedAt: Date.now(),
           messages: nextMessages,
           target: tab.target,
+          permissionMode: tab.permissionMode,
         };
       }
       return {

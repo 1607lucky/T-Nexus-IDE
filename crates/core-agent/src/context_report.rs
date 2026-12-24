@@ -61,11 +61,7 @@ pub fn build_context_report(
     let (skills_body, _) = load_skills(workspace_root, None);
     let skills_tokens = estimate_tokens(&skills_body);
 
-    let mcp_tokens = if unbound {
-        0
-    } else {
-        estimate_mcp_tokens(workspace_root)
-    };
+    let mcp_tokens = estimate_mcp_tokens(workspace_root);
 
     let subagent_tokens = estimate_tokens(subagent_prompt())
         + subagent_tool_definitions()
