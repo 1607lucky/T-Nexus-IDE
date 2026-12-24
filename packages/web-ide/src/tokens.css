@@ -1,5 +1,6 @@
 :root,
 [data-theme='dark'] {
+  color-scheme: dark;
   /* JetBrains New UI Dark palette */
   --bg-sidebar: #2b2d30;
   --bg-main: #1e1f22;
@@ -7,6 +8,12 @@
   --bg-surface-hover: #393b40;
   --bg-surface-active: #43454a;
   --bg-input: #1e1f22;
+  --segment-track: rgba(0, 0, 0, 0.28);
+  --segment-thumb: #393b40;
+  --segment-thumb-border: rgba(255, 255, 255, 0.14);
+  --segment-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.15);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
   --border-subtle: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.17);
   --text-primary: #dfe1e5;
@@ -62,6 +69,10 @@
   --tnexus-pane: var(--bg-main);
   --tnexus-surface: var(--bg-surface);
   --tnexus-surface-raised: var(--bg-surface-hover);
+  --tnexus-segment-track: var(--segment-track);
+  --tnexus-segment-thumb: var(--segment-thumb);
+  --tnexus-segment-thumb-border: var(--segment-thumb-border);
+  --tnexus-segment-thumb-shadow: var(--segment-thumb-shadow);
   --tnexus-code-bg: #1e1f22;
   --tnexus-text: var(--text-primary);
   --tnexus-text-secondary: var(--text-secondary);
@@ -78,6 +89,7 @@
 }
 
 [data-theme='light'] {
+  color-scheme: light;
   /* JetBrains New UI Light palette */
   --bg-sidebar: #f7f8fa;
   --bg-main: #ffffff;
@@ -85,6 +97,12 @@
   --bg-surface-hover: #e9ebee;
   --bg-surface-active: #dde0e4;
   --bg-input: #ffffff;
+  --segment-track: #eceef2;
+  --segment-thumb: #ffffff;
+  --segment-thumb-border: rgba(31, 35, 40, 0.1);
+  --segment-thumb-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0.5px 1px rgba(15, 23, 42, 0.05);
+  --scrollbar-thumb: rgba(31, 35, 40, 0.16);
+  --scrollbar-thumb-hover: rgba(31, 35, 40, 0.3);
   --border-subtle: rgba(31, 35, 40, 0.13);
   --border-strong: rgba(31, 35, 40, 0.24);
   --text-primary: #1f2328;
@@ -126,6 +144,10 @@
   --tnexus-pane: var(--bg-main);
   --tnexus-surface: #f7f8fa;
   --tnexus-surface-raised: #ffffff;
+  --tnexus-segment-track: var(--segment-track);
+  --tnexus-segment-thumb: var(--segment-thumb);
+  --tnexus-segment-thumb-border: var(--segment-thumb-border);
+  --tnexus-segment-thumb-shadow: var(--segment-thumb-shadow);
   --tnexus-code-bg: #f3f4f6;
   --tnexus-text: var(--text-primary);
   --tnexus-text-secondary: var(--text-secondary);
@@ -143,6 +165,33 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Unified thin scrollbars with transparent track — prevents macOS hover white bar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 html,

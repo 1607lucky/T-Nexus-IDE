@@ -44,18 +44,26 @@ export const PermissionsTab: React.FC<{
           description="控制命令与文件写入的确认程度（只读模式 Ask/Plan/Chat 无需审批）"
           stacked
         >
-          <div className="tn-segment-cards">
-            {MODES.map((mode) => (
-              <button
-                key={mode.value}
-                type="button"
-                className={`tn-segment-card${form.permission_mode === mode.value ? ' active' : ''}`}
-                onClick={() => onPatch({ permission_mode: mode.value })}
-              >
-                <span className="tn-segment-card-title">{mode.label}</span>
-                <span className="tn-segment-card-desc">{mode.desc}</span>
-              </button>
-            ))}
+          <div className="tn-segment-cards" role="radiogroup" aria-label="审批档位">
+            {MODES.map((mode) => {
+              const active = form.permission_mode === mode.value;
+              return (
+                <button
+                  key={mode.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`tn-segment-card${active ? ' active' : ''}`}
+                  onClick={() => onPatch({ permission_mode: mode.value })}
+                >
+                  <span className="tn-segment-card-head">
+                    <span className="tn-segment-card-title">{mode.label}</span>
+                    <span className="tn-radio-dot" aria-hidden="true" />
+                  </span>
+                  <span className="tn-segment-card-desc">{mode.desc}</span>
+                </button>
+              );
+            })}
           </div>
         </SettingsRow>
         <SettingsRow title="允许联网搜索" description="开启后 Agent 可使用 web_search / web_fetch">

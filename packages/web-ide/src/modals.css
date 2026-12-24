@@ -1553,31 +1553,50 @@ textarea.tn-input {
 .tn-segment-card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   padding: 10px 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--bg-main);
   color: var(--text-secondary);
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition:
-    border-color 120ms var(--ease-out),
-    background-color 120ms var(--ease-out);
+    border-color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out),
+    box-shadow 140ms var(--ease-out),
+    transform 100ms var(--ease-out);
 }
 
-.tn-segment-card:hover {
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .tn-segment-card:hover:not(.active) {
+    border-color: var(--border-strong);
+    background: var(--bg-surface);
+  }
 }
 
 .tn-segment-card:active {
-  transform: scale(0.99);
+  transform: scale(0.97);
+}
+
+.tn-segment-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .tn-segment-card.active {
   border-color: var(--accent);
   background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+.tn-segment-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
 }
 
 .tn-segment-card-title {
@@ -1588,6 +1607,52 @@ textarea.tn-input {
 
 .tn-segment-card.active .tn-segment-card-title {
   color: var(--accent);
+}
+
+.tn-radio-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  transition:
+    border-color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out);
+}
+
+.tn-radio-dot::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: #ffffff;
+  opacity: 0;
+  transform: scale(0.5);
+  transition:
+    opacity 120ms var(--ease-out),
+    transform 140ms var(--ease-out);
+}
+
+.tn-segment-card.active .tn-radio-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.tn-segment-card.active .tn-radio-dot::after {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tn-segment-card:active {
+    transform: none;
+  }
+  .tn-radio-dot::after {
+    transform: scale(1);
+    transition: opacity 120ms var(--ease-out);
+  }
 }
 
 .tn-segment-card-desc {
