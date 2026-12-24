@@ -14,7 +14,9 @@ use crate::loop_guard::ToolLoopGuard;
 use crate::mcp::McpToolManager;
 use crate::questions::QuestionRegistry;
 use crate::todos::TodoStore;
-use crate::tool_parallel::{blocked_in_readonly, can_parallelize, run_readonly_parallel};
+use crate::tool_parallel::{
+    blocked_in_readonly, is_parallel_call, run_readonly_parallel, take_matching,
+};
 pub use crate::tool_support::is_read_only_tool;
 use crate::tool_support::{
     count_recent_failures, handle_shell_detached, is_network_tool, is_write_tool, parse_tool_args,
@@ -176,7 +178,9 @@ where
             )
             .await?,
         )),
-        "read_lints" => Ok(Some(read_lints(ctx, parsed_args, emit).await)),
+        "read_lints" => Ok(Some(
+            crate::host_tools::read_lints(ctx, parsed_args, emit).await,
+        )),
         "mcp_list_resources" => Ok(Some(ctx.mcp.list_all_resources(ctx.cancel).await?)),
         "mcp_read_resource" => Ok(Some(ctx.mcp.read_resource(parsed_args, ctx.cancel).await?)),
         "mcp_list_prompts" => Ok(Some(ctx.mcp.list_all_prompts(ctx.cancel).await?)),
@@ -195,20 +199,6 @@ where
         }
         _ => Ok(None),
     }
-}
-
-async fn read_lints<F>(ctx: &ToolContext<'_>, parsed_args: &Value, emit: &mut F) -> String
-where
-    F: FnMut(AgentEventKind),
-{
-    let path = parsed_args
-        .get("path")
-        .and_then(Value::as_str)
-        .unwrap_or(".");
-    ctx.diagnostics
-        .request_file_diagnostics(path, ctx.cancel, emit)
-        .await
-        .unwrap_or_else(|| "No diagnostics returned.".to_string())
 }
 
 async fn ask_user<F>(ctx: &ToolContext<'_>, args: &Value, emit: &mut F) -> anyhow::Result<String>
@@ -251,24 +241,41 @@ where
     F: FnMut(AgentEventKind),
 {
     let unbound = crate::sandbox::is_unbound_workspace(&ctx.workspace_roots[0]);
-    if !unbound && crate::subagent_pool::can_run_parallel_delegates(&tool_calls) {
-        return crate::subagent_pool::run_parallel_delegates(
-            ctx, tool_calls, history, loop_guard, emit,
-        )
-        .await;
-    }
-    if !unbound && can_parallelize(&tool_calls) {
-        return if run_readonly_parallel(ctx, tool_calls, history, loop_guard, emit).await {
-            ToolRunOutcome::Completed
-        } else {
-            ToolRunOutcome::Cancelled
-        };
-    }
-    let mut remaining = tool_calls.into_iter();
-    while let Some(tc) = remaining.next() {
+    let mut remaining = tool_calls.into_iter().peekable();
+    while remaining.peek().is_some() {
         if ctx.cancel.is_cancelled() {
             return ToolRunOutcome::Cancelled;
         }
+        let next_tc = if !unbound
+            && remaining
+                .peek()
+                .is_some_and(crate::subagent_pool::is_delegate_call)
+        {
+            let mut batch = take_matching(&mut remaining, crate::subagent_pool::is_delegate_call);
+            if batch.len() > 1 {
+                let outcome = crate::subagent_pool::run_parallel_delegates(
+                    ctx, batch, history, loop_guard, emit,
+                )
+                .await;
+                if outcome != ToolRunOutcome::Completed {
+                    return outcome;
+                }
+                continue;
+            }
+            batch.pop()
+        } else if !unbound && remaining.peek().is_some_and(is_parallel_call) {
+            let mut batch = take_matching(&mut remaining, is_parallel_call);
+            if batch.len() > 1 {
+                if !run_readonly_parallel(ctx, batch, history, loop_guard, emit).await {
+                    return ToolRunOutcome::Cancelled;
+                }
+                continue;
+            }
+            batch.pop()
+        } else {
+            remaining.next()
+        };
+        let Some(tc) = next_tc else { break };
         if run_single_tool(ctx, tc, history, loop_guard, emit).await {
             crate::tool_support::skip_remaining_tools(remaining, history);
             return ToolRunOutcome::Rejected;
@@ -328,7 +335,7 @@ where
             "edit_file" | "multi_edit" | "write_file"
         )
     {
-        append_edit_diagnostics(ctx, &parsed_args, &mut output, emit).await;
+        crate::host_tools::append_edit_diagnostics(ctx, &parsed_args, &mut output, emit).await;
     }
     loop_guard.annotate(&tool_name, &raw_args, success, repeats, &mut output);
     crate::hooks::run_hooks(&ctx.workspace_roots[0], "post_tool", &tool_name, ctx.cancel).await;
@@ -356,26 +363,4 @@ where
         reasoning_content: None,
     });
     rejected
-}
-
-async fn append_edit_diagnostics<F>(
-    ctx: &ToolContext<'_>,
-    parsed_args: &Value,
-    output: &mut String,
-    emit: &mut F,
-) where
-    F: FnMut(AgentEventKind),
-{
-    let Some(file_path) = parsed_args.get("path").and_then(Value::as_str) else {
-        return;
-    };
-    if let Some(diag) = ctx
-        .diagnostics
-        .request_file_diagnostics(file_path, ctx.cancel, emit)
-        .await
-    {
-        output.push_str("\n\n[LSP Diagnostics after edit]\n");
-        output.push_str(&diag);
-        output.push_str("\nPlease fix these diagnostics before finishing.");
-    }
 }

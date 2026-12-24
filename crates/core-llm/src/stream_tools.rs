@@ -93,11 +93,16 @@ impl ToolStreamAccumulator {
     /// historical cause of sessions stuck "streaming"). A fully empty stream
     /// stays benign: some providers close without `[DONE]` on empty bodies.
     pub fn premature_eof_error(&self) -> Option<String> {
-        if self.saw_done {
+        if self.saw_done || self.finish_reason.is_some() {
             return None;
         }
-        let partial = self.content.chars().count() + self.reasoning.chars().count();
-        (partial > 0).then(|| {
+        let tool_chars: usize = self
+            .calls
+            .values()
+            .map(|c| c.function.name.chars().count() + c.function.arguments.chars().count())
+            .sum();
+        let partial = self.content.chars().count() + self.reasoning.chars().count() + tool_chars;
+        (partial > 0 || !self.calls.is_empty()).then(|| {
             format!("LLM stream ended unexpectedly before [DONE] (partial {partial} chars)")
         })
     }
@@ -333,6 +338,16 @@ mod tests {
         assert!(!acc.drain_buffer(&mut buf, &mut |_| {}).done);
         let err = acc.premature_eof_error().expect("partial EOF must error");
         assert!(err.contains("before [DONE]"), "{err}");
+
+        let mut tc_acc = ToolStreamAccumulator::default();
+        let mut tc_buf = String::from(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"edit_file\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n",
+        );
+        assert!(!tc_acc.drain_buffer(&mut tc_buf, &mut |_| {}).done);
+        assert!(
+            tc_acc.premature_eof_error().is_some(),
+            "truncated tool_calls without finish_reason must error"
+        );
     }
 
     #[test]
@@ -344,6 +359,16 @@ mod tests {
         let mut buf = String::from("data: [DONE]\n");
         assert!(acc.drain_buffer(&mut buf, &mut |_| {}).done);
         assert!(acc.premature_eof_error().is_none());
+
+        let mut fin_acc = ToolStreamAccumulator::default();
+        let mut fin_buf = String::from(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n",
+        );
+        assert!(!fin_acc.drain_buffer(&mut fin_buf, &mut |_| {}).done);
+        assert!(
+            fin_acc.premature_eof_error().is_none(),
+            "completed stream with finish_reason should not require trailing [DONE]"
+        );
     }
 
     #[test]

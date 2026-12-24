@@ -39,10 +39,14 @@ pub async fn search_codebase_semantic(
 
     let owned_roots = roots.to_vec();
     let q_clone = query.clone();
-    let mut hits = tokio::task::spawn_blocking(move || -> Result<Vec<_>> {
+    let (mut hits, indexed_any) = tokio::task::spawn_blocking(move || -> Result<(Vec<_>, bool)> {
         let multi = owned_roots.len() > 1;
         let mut all_hits = Vec::new();
+        let mut any_indexed = false;
         for root in &owned_roots {
+            if CodebaseIndex::status(root).is_some() {
+                any_indexed = true;
+            }
             if let Ok(mut part) = CodebaseIndex::search(root, &q_clone, fetch_k) {
                 if multi {
                     let prefix = root_folder_name(root);
@@ -55,7 +59,7 @@ pub async fn search_codebase_semantic(
         }
         all_hits.sort_by(|a, b| b.score.total_cmp(&a.score));
         all_hits.truncate(fetch_k);
-        Ok(all_hits)
+        Ok((all_hits, any_indexed))
     })
     .await??;
 
@@ -77,7 +81,12 @@ pub async fn search_codebase_semantic(
     hits.truncate(top_k);
 
     if hits.is_empty() {
-        return Ok("No matching code chunks found.".to_string());
+        return Ok(if indexed_any {
+            "No matching code chunks found.".to_string()
+        } else {
+            "Codebase index is not built yet for this workspace; use grep_search or glob_file_search instead."
+                .to_string()
+        });
     }
     Ok(CodebaseIndex::format_context_prompt(&hits))
 }
@@ -100,7 +109,8 @@ where
     let timeout = args
         .get("timeout_secs")
         .and_then(|v| v.as_u64())
-        .unwrap_or(60);
+        .unwrap_or(120)
+        .clamp(1, 600);
     let call_id = tool_call_id.to_string();
     let res = run_workspace_command_streaming(
         workspace_root,

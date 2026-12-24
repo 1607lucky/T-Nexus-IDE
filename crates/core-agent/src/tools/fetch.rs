@@ -7,7 +7,7 @@ use reqwest::{redirect, Client, Response, Url};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-const MAX_FETCH_CHARS: usize = 12_000;
+const MAX_FETCH_CHARS: usize = 24_000;
 const MAX_FETCH_BYTES: usize = 2 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 
@@ -22,21 +22,20 @@ pub async fn web_fetch(args: &Value, cancel: CancellationToken) -> Result<String
         .build()?;
     let resp = fetch_with_safe_redirects(&client, parsed, &cancel).await?;
     let status = resp.status();
-    if let Some(ct) = resp
+    let content_type = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if content_type.starts_with("image/")
+        || content_type.starts_with("audio/")
+        || content_type.starts_with("video/")
+        || content_type.starts_with("application/octet-stream")
+        || content_type.starts_with("application/zip")
+        || content_type.starts_with("application/pdf")
     {
-        let lower = ct.to_ascii_lowercase();
-        if lower.starts_with("image/")
-            || lower.starts_with("audio/")
-            || lower.starts_with("video/")
-            || lower.starts_with("application/octet-stream")
-            || lower.starts_with("application/zip")
-            || lower.starts_with("application/pdf")
-        {
-            bail!("web_fetch skipped non-text content-type: {ct}");
-        }
+        bail!("web_fetch skipped non-text content-type: {content_type}");
     }
     let mut stream = resp.bytes_stream();
     let mut buf = Vec::new();
@@ -52,7 +51,14 @@ pub async fn web_fetch(args: &Value, cancel: CancellationToken) -> Result<String
         }
     }
     let body = String::from_utf8_lossy(&buf);
-    let text = html_to_markdown(&body);
+    let is_html = content_type.contains("text/html")
+        || content_type.contains("application/xhtml")
+        || (content_type.is_empty() && body.trim_start().starts_with('<'));
+    let text = if is_html {
+        html_to_markdown(&body)
+    } else {
+        body.into_owned()
+    };
     Ok(format!("HTTP {status}\n{}", clip(&text)))
 }
 
@@ -171,10 +177,14 @@ fn html_to_markdown(raw: &str) -> String {
 }
 
 fn clip(text: &str) -> String {
-    if text.chars().count() <= MAX_FETCH_CHARS {
+    let total = text.chars().count();
+    if total <= MAX_FETCH_CHARS {
         return text.to_string();
     }
-    text.chars().take(MAX_FETCH_CHARS).collect::<String>() + "\n... [truncated]"
+    format!(
+        "{}\n... [truncated at {MAX_FETCH_CHARS} of {total} chars]",
+        text.chars().take(MAX_FETCH_CHARS).collect::<String>()
+    )
 }
 
 #[cfg(test)]

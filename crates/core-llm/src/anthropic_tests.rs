@@ -36,6 +36,10 @@ fn converts_messages_and_tools_to_anthropic_format() {
         body["messages"][0]["content"][0]["source"]["media_type"],
         "image/png"
     );
+    assert_eq!(
+        body["messages"][0]["content"][1]["cache_control"]["type"],
+        "ephemeral"
+    );
 }
 
 #[test]

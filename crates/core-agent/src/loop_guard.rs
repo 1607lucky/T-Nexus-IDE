@@ -32,6 +32,7 @@ pub struct ToolLoopGuard {
     read_counts: HashMap<String, usize>,
     last_step_signature: Option<String>,
     identical_steps: usize,
+    consecutive_edit_failures: usize,
 }
 
 impl ToolLoopGuard {
@@ -70,15 +71,32 @@ impl ToolLoopGuard {
         *count
     }
 
-    /// Appends actionable hints for empty results, shell misuse, and repeated identical calls.
+    /// Appends actionable hints for empty results, shell misuse, edit failures, and repeated identical calls.
     pub fn annotate(
-        &self,
+        &mut self,
         tool_name: &str,
         arguments: &str,
         success: bool,
         repeats: usize,
         output: &mut String,
     ) {
+        if matches!(tool_name, "edit_file" | "multi_edit") {
+            if success {
+                self.consecutive_edit_failures = 0;
+            } else {
+                self.consecutive_edit_failures += 1;
+                if self.consecutive_edit_failures == 1 {
+                    output.push_str(
+                        "\n\n[Hint] Edit failed to match. Call `read_file` around the reported line hint to inspect exact verbatim lines and indentation before retrying.",
+                    );
+                } else {
+                    output.push_str(&format!(
+                        "\n\n[Hint] Edit failed {} times consecutively (stop-loss). Stop guessing patches: re-read the target region with `read_file` (or use `write_file` if the file is small) and verify your assumptions.",
+                        self.consecutive_edit_failures
+                    ));
+                }
+            }
+        }
         if success && output.trim().is_empty() && Self::is_exploration_call(tool_name, arguments) {
             output.push_str(&format!(
                 "\n\n[Hint] `{tool_name}` returned an empty result. Do not repeat the same call; verify the path/query or use a different tool."
@@ -164,10 +182,30 @@ mod tests {
 
     #[test]
     fn empty_exploration_result_gets_retry_hint() {
-        let guard = ToolLoopGuard::new();
+        let mut guard = ToolLoopGuard::new();
         let mut out = String::new();
         guard.annotate("read_file", "{}", true, 1, &mut out);
         assert!(out.contains("empty result"));
+    }
+
+    #[test]
+    fn consecutive_edit_failures_escalate_to_stop_loss_and_reset_on_success() {
+        let mut guard = ToolLoopGuard::new();
+        let mut out1 = "Tool error: no match".to_string();
+        guard.annotate("edit_file", "{}", false, 0, &mut out1);
+        assert!(out1.contains("Call `read_file`"));
+
+        let mut out2 = "Tool error: no match".to_string();
+        guard.annotate("multi_edit", "{}", false, 0, &mut out2);
+        assert!(out2.contains("2 times consecutively (stop-loss)"));
+
+        let mut ok_out = "Edited a.rs".to_string();
+        guard.annotate("edit_file", "{}", true, 0, &mut ok_out);
+        assert!(!ok_out.contains("Hint"));
+
+        let mut out3 = "Tool error: no match".to_string();
+        guard.annotate("edit_file", "{}", false, 0, &mut out3);
+        assert!(out3.contains("Call `read_file`"));
     }
 
     #[test]

@@ -76,8 +76,8 @@ where
     let timeout_secs = args
         .get("timeout_secs")
         .and_then(Value::as_u64)
-        .unwrap_or(60)
-        .clamp(1, 300);
+        .unwrap_or(120)
+        .clamp(1, 600);
     let command_id = ctx.hosts.next_id("cmd");
     let rx = ctx.hosts.register(&command_id);
     emit(AgentEventKind::CommandExecuteRequested {
@@ -141,4 +141,43 @@ where
         return fetch::web_fetch(args, ctx.cancel.clone()).await;
     }
     Ok("Browser host did not respond in time.".to_string())
+}
+
+pub async fn read_lints<F>(ctx: &ToolContext<'_>, parsed_args: &Value, emit: &mut F) -> String
+where
+    F: FnMut(AgentEventKind),
+{
+    let path = parsed_args
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or(".");
+    ctx.diagnostics
+        .request_file_diagnostics(path, ctx.cancel, emit)
+        .await
+        .unwrap_or_else(|| "No diagnostics returned.".to_string())
+}
+
+pub async fn append_edit_diagnostics<F>(
+    ctx: &ToolContext<'_>,
+    parsed_args: &Value,
+    output: &mut String,
+    emit: &mut F,
+) where
+    F: FnMut(AgentEventKind),
+{
+    if !host_ui_enabled() {
+        return;
+    }
+    let Some(file_path) = parsed_args.get("path").and_then(Value::as_str) else {
+        return;
+    };
+    if let Some(diag) = ctx
+        .diagnostics
+        .request_file_diagnostics(file_path, ctx.cancel, emit)
+        .await
+    {
+        output.push_str("\n\n[LSP Diagnostics after edit]\n");
+        output.push_str(&diag);
+        output.push_str("\nPlease fix these diagnostics before finishing.");
+    }
 }

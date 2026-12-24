@@ -72,7 +72,7 @@ pub async fn auto_compact_history(
     let prompt = vec![
         ChatMessage {
             role: ChatRole::System,
-            content: "Summarize the earlier coding session concisely as bullet points. Preserve: user intent, key findings, file paths and line numbers, decisions made, edits already applied, errors observed, and open tasks. Do not invent facts.".to_string(),
+            content: "Summarize the earlier coding session concisely as bullet points. Preserve: the original user goal and constraints, key findings, file paths and line numbers, decisions made, edits already applied, errors observed, and remaining open tasks. Do not invent facts.".to_string(),
             tool_call_id: None,
             tool_calls: None,
             images: None,
@@ -88,6 +88,8 @@ pub async fn auto_compact_history(
         },
     ];
     let mut summary_config = config.clone();
+    summary_config.reasoning_effort = None;
+    summary_config.max_mode = None;
     summary_config.max_tokens = Some(
         summary_config
             .max_tokens

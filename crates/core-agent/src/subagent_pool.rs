@@ -6,16 +6,18 @@ use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, ToolCall};
 
 use crate::loop_guard::ToolLoopGuard;
 use crate::tool_loop::{ToolContext, ToolRunOutcome};
-use crate::tool_support::parse_tool_args;
+use crate::tool_support::{parse_tool_args, truncate_streamed_output};
 use crate::tools::subagent::{run_research_subagent, SubagentPolicy, SubagentRun};
 
 const MAX_PARALLEL_SUBAGENTS: usize = 4;
 
+pub fn is_delegate_call(tc: &ToolCall) -> bool {
+    tc.function.name == "delegate_subagent"
+}
+
+#[cfg(test)]
 pub fn can_run_parallel_delegates(tool_calls: &[ToolCall]) -> bool {
-    tool_calls.len() > 1
-        && tool_calls
-            .iter()
-            .all(|tc| tc.function.name == "delegate_subagent")
+    tool_calls.len() > 1 && tool_calls.iter().all(is_delegate_call)
 }
 
 pub async fn run_parallel_delegates<F>(
@@ -63,7 +65,7 @@ where
             tool_call_id: result.tool_call_id.clone(),
             tool_name: result.tool_name.clone(),
             success: result.success,
-            output: result.output.clone(),
+            output: truncate_streamed_output(&result.output),
         });
         history.push(ChatMessage {
             role: ChatRole::Tool,

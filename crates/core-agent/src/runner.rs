@@ -294,19 +294,30 @@ async fn prepare_tools(
     let has_skills = !crate::skills::load_skills(workspace_root, None)
         .1
         .is_empty();
+    let has_host_ui = crate::host_bridge::host_ui_enabled();
     if read_only {
-        let tools = filter_inactive_tools(read_only_tool_definitions(), false, has_skills);
+        let tools =
+            filter_inactive_tools(read_only_tool_definitions(), false, has_skills, has_host_ui);
         return (McpToolManager::default(), tools);
     }
     let mcp = McpToolManager::connect_workspace(workspace_root, cancel).await;
-    let mut tools =
-        filter_inactive_tools(tool_definitions(), mcp.has_connected_servers(), has_skills);
+    let mut tools = filter_inactive_tools(
+        tool_definitions(),
+        mcp.has_connected_servers(),
+        has_skills,
+        has_host_ui,
+    );
     tools.extend(mcp.tool_definitions());
     (mcp, tools)
 }
 
-fn filter_inactive_tools(tools: Vec<Value>, has_mcp: bool, has_skills: bool) -> Vec<Value> {
-    if has_mcp && has_skills {
+fn filter_inactive_tools(
+    tools: Vec<Value>,
+    has_mcp: bool,
+    has_skills: bool,
+    has_host_ui: bool,
+) -> Vec<Value> {
+    if has_mcp && has_skills && has_host_ui {
         return tools;
     }
     tools
@@ -323,7 +334,16 @@ fn filter_inactive_tools(tools: Vec<Value>, has_mcp: bool, has_skills: bool) -> 
                     "mcp_list_resources" | "mcp_read_resource" | "mcp_list_prompts"
                 );
             let drop_skill = !has_skills && name == "read_skill";
-            !drop_mcp && !drop_skill
+            let drop_host = !has_host_ui
+                && matches!(
+                    name,
+                    "browser_navigate"
+                        | "browser_snapshot"
+                        | "browser_click"
+                        | "browser_type"
+                        | "read_lints"
+                );
+            !drop_mcp && !drop_skill && !drop_host
         })
         .collect()
 }

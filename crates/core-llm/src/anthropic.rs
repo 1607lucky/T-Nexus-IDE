@@ -78,6 +78,7 @@ pub fn build_anthropic_payload_with_sigs(
         }
     }
 
+    mark_last_user_cache_breakpoint(&mut anth_msgs);
     let mut body = json!({
         "model": model,
         "max_tokens": DEFAULT_MAX_TOKENS,
@@ -99,6 +100,30 @@ pub fn build_anthropic_payload_with_sigs(
         body["tools"] = Value::Array(converted);
     }
     body
+}
+
+fn mark_last_user_cache_breakpoint(anth_msgs: &mut [Value]) {
+    let Some(last_user) = anth_msgs
+        .iter_mut()
+        .rev()
+        .find(|m| m.get("role").and_then(Value::as_str) == Some("user"))
+    else {
+        return;
+    };
+    let Some(blocks) = last_user.get_mut("content").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let target = blocks.iter_mut().rev().find(|b| {
+        b.get("type").and_then(Value::as_str) != Some("text")
+            || !b
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .is_empty()
+    });
+    if let Some(obj) = target.and_then(Value::as_object_mut) {
+        obj.insert("cache_control".into(), json!({ "type": "ephemeral" }));
+    }
 }
 
 fn user_message_blocks(msg: &ChatMessage) -> Vec<Value> {

@@ -1,3 +1,4 @@
+use futures_util::future::join_all;
 use serde_json::Value;
 use tnexus_protocol::{AgentEventKind, ChatMessage, ChatRole, ToolCall};
 
@@ -5,6 +6,7 @@ use crate::loop_guard::ToolLoopGuard;
 use crate::tool_loop::{is_read_only_tool, ToolContext};
 use crate::tool_support::{parse_tool_args, truncate_streamed_output};
 use crate::tools::execute_tool;
+use crate::tools::system::search_codebase_semantic;
 
 const PARALLEL_TOOLS: &[&str] = &[
     "search_codebase",
@@ -16,13 +18,24 @@ const PARALLEL_TOOLS: &[&str] = &[
     "glob_file_search",
     "fetch_rules",
     "read_skill",
+    "todo_read",
 ];
 
-pub fn can_parallelize(tool_calls: &[ToolCall]) -> bool {
-    tool_calls.len() > 1
-        && tool_calls
-            .iter()
-            .all(|tc| PARALLEL_TOOLS.contains(&tc.function.name.as_str()))
+pub fn is_parallel_call(tc: &ToolCall) -> bool {
+    PARALLEL_TOOLS.contains(&tc.function.name.as_str())
+}
+
+pub fn take_matching<I: Iterator<Item = ToolCall>>(
+    iter: &mut std::iter::Peekable<I>,
+    pred: impl Fn(&ToolCall) -> bool,
+) -> Vec<ToolCall> {
+    let mut batch = Vec::new();
+    while iter.peek().is_some_and(&pred) {
+        if let Some(tc) = iter.next() {
+            batch.push(tc);
+        }
+    }
+    batch
 }
 
 pub async fn run_readonly_parallel<F>(
@@ -42,55 +55,55 @@ where
             arguments: tc.function.arguments.clone(),
         });
     }
-    let mut handles = Vec::new();
-    for tc in tool_calls {
-        if ctx.cancel.is_cancelled() {
-            return false;
-        }
-        let roots = ctx.workspace_roots.to_vec();
-        let session_id = ctx.session_id.to_string();
-        let cancel = ctx.cancel.clone();
-        let privacy_mode = ctx.privacy_mode;
-        handles.push(tokio::spawn(async move {
-            let parsed: Value = match parse_tool_args(&tc.function.arguments) {
-                Ok(v) => v,
-                Err(err) => return (tc, Err(err)),
-            };
-            let mut sink = |_ev: AgentEventKind| {};
-            if privacy_mode
-                && matches!(
-                    tc.function.name.as_str(),
-                    "web_search" | "web_fetch" | "browser_navigate"
-                )
-            {
-                return (
-                    tc,
-                    Err(anyhow::anyhow!("Tool is blocked while Privacy Mode is on")),
-                );
-            }
-            let result = execute_tool(
-                crate::tools::ToolExec {
-                    roots: &roots,
-                    session_id: &session_id,
-                    tool_call_id: &tc.id,
-                    tool_name: &tc.function.name,
-                    args: &parsed,
-                },
-                cancel,
-                &mut sink,
-            )
-            .await;
-            (tc, result)
-        }));
-    }
-    let mut iter = handles.into_iter();
-    while let Some(handle) = iter.next() {
-        let Ok((tc, exec_result)) = handle.await else {
-            abort_all(iter);
-            return false;
+    let futs = tool_calls.into_iter().map(|tc| async move {
+        let parsed: Value = match parse_tool_args(&tc.function.arguments) {
+            Ok(v) => v,
+            Err(err) => return (tc, Err(err)),
         };
+        if ctx.privacy_mode
+            && matches!(
+                tc.function.name.as_str(),
+                "web_search" | "web_fetch" | "browser_navigate"
+            )
+        {
+            return (
+                tc,
+                Err(anyhow::anyhow!("Tool is blocked while Privacy Mode is on")),
+            );
+        }
+        let result = match tc.function.name.as_str() {
+            "search_codebase" => {
+                search_codebase_semantic(
+                    ctx.workspace_roots,
+                    &parsed,
+                    Some(ctx.llm),
+                    Some(ctx.config),
+                )
+                .await
+            }
+            "todo_read" => {
+                Ok(serde_json::to_string(&ctx.todos.list(ctx.session_id)).unwrap_or_default())
+            }
+            _ => {
+                let mut sink = |_ev: AgentEventKind| {};
+                execute_tool(
+                    crate::tools::ToolExec {
+                        roots: ctx.workspace_roots,
+                        session_id: ctx.session_id,
+                        tool_call_id: &tc.id,
+                        tool_name: &tc.function.name,
+                        args: &parsed,
+                    },
+                    ctx.cancel.clone(),
+                    &mut sink,
+                )
+                .await
+            }
+        };
+        (tc, result)
+    });
+    for (tc, exec_result) in join_all(futs).await {
         if ctx.cancel.is_cancelled() {
-            abort_all(iter);
             return false;
         }
         let (success, output) = finalize_parallel_output(loop_guard, &tc, exec_result);
@@ -110,12 +123,6 @@ where
         });
     }
     true
-}
-
-fn abort_all<T>(handles: impl IntoIterator<Item = tokio::task::JoinHandle<T>>) {
-    for h in handles {
-        h.abort();
-    }
 }
 
 fn finalize_parallel_output(
