@@ -24,6 +24,38 @@ pub struct ExtractAttachmentResult {
     pub chars: usize,
 }
 
+pub async fn read_workspace_image(
+    state: &crate::host::HostState,
+    payload: &Value,
+) -> Result<Vec<Value>> {
+    let file_path = payload
+        .get("filePath")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if file_path.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut workspace = crate::context::resolve_payload_workspace(state, payload).await;
+    if workspace.primary.is_none() {
+        let unbound = crate::paths::tnexus_home()
+            .join("unbound")
+            .display()
+            .to_string();
+        workspace = crate::workspace::WorkspaceState {
+            roots: vec![unbound.clone()],
+            primary: Some(unbound),
+            ..Default::default()
+        };
+    }
+    match crate::files::read_image_data_url(&workspace, file_path) {
+        Some(data_url) => Ok(vec![json!({
+            "type": "ui/generatedImage",
+            "payload": { "filePath": file_path, "dataUrl": data_url }
+        })]),
+        None => Ok(vec![]),
+    }
+}
+
 pub async fn post_extract(
     Json(body): Json<ExtractAttachmentBody>,
 ) -> std::result::Result<Json<Value>, crate::http::AppError> {

@@ -147,27 +147,6 @@ pub async fn compact_chat(
     })])
 }
 
-pub async fn read_workspace_image(
-    state: &crate::host::HostState,
-    payload: &Value,
-) -> anyhow::Result<Vec<Value>> {
-    let file_path = payload
-        .get("filePath")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    if file_path.is_empty() {
-        return Ok(vec![]);
-    }
-    let workspace = resolve_payload_workspace(state, payload).await;
-    match files::read_image_data_url(&workspace, file_path) {
-        Some(data_url) => Ok(vec![json!({
-            "type": "ui/generatedImage",
-            "payload": { "filePath": file_path, "dataUrl": data_url }
-        })]),
-        None => Ok(vec![]),
-    }
-}
-
 const SKIP_DIRS: &[&str] = &[
     ".git",
     "node_modules",
@@ -259,7 +238,7 @@ pub fn prepare_unbound_messages(raw: Value) -> Value {
             let has_tools = item
                 .get("tool_calls")
                 .and_then(Value::as_array)
-                .is_some_and(|calls| !calls.is_empty());
+                .is_some_and(|c| !c.is_empty());
             if role == "assistant" && content.trim().is_empty() && !has_tools {
                 continue;
             }

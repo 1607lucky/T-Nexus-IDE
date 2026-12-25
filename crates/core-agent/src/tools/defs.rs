@@ -249,12 +249,13 @@ fn browser_write_tools() -> Vec<Value> {
         ),
         tool(
             "generate_image",
-            "Generate an image file from a prompt when the provider supports images.",
+            "Generate a real AI image using the configured image model (or the active session model) and save it to `path`.",
             json!({
                 "type": "object",
                 "properties": {
-                    "prompt": { "type": "string" },
-                    "path": { "type": "string" }
+                    "prompt": { "type": "string", "description": "Detailed visual prompt describing the image to generate" },
+                    "path": { "type": "string", "description": "Relative output filename (e.g. 'christmas_tree.png')" },
+                    "size": { "type": "string", "description": "Optional size such as '1024x1024', '1536x1024', or '1024x1536'" }
                 },
                 "required": ["prompt", "path"]
             }),

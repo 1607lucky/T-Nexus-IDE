@@ -36,6 +36,9 @@ function transformMarkdownUrl(url: string): string {
   if (url.startsWith('fileline:')) {
     return url;
   }
+  if (/^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(url)) {
+    return url;
+  }
   return defaultUrlTransform(url);
 }
 

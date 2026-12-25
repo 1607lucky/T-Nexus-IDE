@@ -99,6 +99,24 @@ impl StreamGuard {
     }
 }
 
+pub(crate) fn extract_delta_image_markdown(images: &[serde_json::Value]) -> Option<String> {
+    let mut out = String::new();
+    for item in images {
+        let url = item
+            .pointer("/image_url/url")
+            .or_else(|| item.get("url"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(url) = url {
+            out.push_str("\n\n![generated](");
+            out.push_str(url);
+            out.push_str(")\n");
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 fn total_timeout_limit() -> Duration {
     let secs = std::env::var("TNEXUS_LLM_STREAM_TIMEOUT_SECS")
         .ok()
@@ -150,5 +168,27 @@ mod tests {
         std::thread::sleep(Duration::from_millis(25));
         let err = guard.next_timeout().expect_err("idle limit must expire");
         assert!(err.to_string().contains("without progress"), "{err}");
+    }
+
+    #[test]
+    fn extracts_delta_image_markdown_and_captures_finish_reason() {
+        let md = extract_delta_image_markdown(&[serde_json::json!({
+            "image_url": { "url": "data:image/png;base64,iVBORw0KGgo=" }
+        })])
+        .expect("markdown");
+        assert!(md.contains("![generated](data:image/png;base64,iVBORw0KGgo=)"));
+
+        let mut acc = crate::stream_tools::ToolStreamAccumulator::default();
+        let mut keepalive = String::from(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\"}}]}}]}\n",
+        );
+        assert!(!acc.drain_buffer(&mut keepalive, &mut |_| {}).progressed);
+        let mut truncated = String::from(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"half\"},\"finish_reason\":\"length\"}]}\n\
+             data: [DONE]\n",
+        );
+        let status = acc.drain_buffer(&mut truncated, &mut |_| {});
+        assert!(status.done && status.progressed);
+        assert_eq!(acc.finish().finish_reason.as_deref(), Some("length"));
     }
 }

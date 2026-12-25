@@ -108,6 +108,7 @@ const UNBOUND_READ_TOOLS: &[&str] = &[
 const UNBOUND_EXEC_TOOLS: &[&str] = &[
     "browser_click",
     "browser_type",
+    "generate_image",
     "run_command",
     "run_background",
     "await_job",

@@ -46,6 +46,8 @@ struct ToolStreamDelta {
     reasoning: Option<String>,
     #[serde(default)]
     tool_calls: Option<Vec<ToolCallDelta>>,
+    #[serde(default)]
+    images: Option<Vec<serde_json::Value>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -169,6 +171,16 @@ impl ToolStreamAccumulator {
             }
         }
 
+        if let Some(md) = choice
+            .delta
+            .images
+            .as_deref()
+            .and_then(crate::stream_guard::extract_delta_image_markdown)
+        {
+            self.content.push_str(&md);
+            on_delta(StreamDelta::Text(md));
+            progressed = true;
+        }
         if let Some(reason) = choice.finish_reason.filter(|r| !r.is_empty()) {
             self.finish_reason = Some(reason);
         }
@@ -369,28 +381,5 @@ mod tests {
             fin_acc.premature_eof_error().is_none(),
             "completed stream with finish_reason should not require trailing [DONE]"
         );
-    }
-
-    #[test]
-    fn captures_finish_reason_and_ignores_empty_tool_call_keepalives() {
-        let mut acc = ToolStreamAccumulator::default();
-        let mut keepalive = String::from(
-            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\"}}]}}]}\n",
-        );
-        let status = acc.drain_buffer(&mut keepalive, &mut |_| {});
-        assert!(
-            !status.progressed,
-            "empty tool_calls delta must not count as progress"
-        );
-
-        let mut truncated = String::from(
-            "data: {\"choices\":[{\"delta\":{\"content\":\"half\"},\"finish_reason\":\"length\"}]}\n\
-             data: [DONE]\n",
-        );
-        let status = acc.drain_buffer(&mut truncated, &mut |_| {});
-        assert!(status.done);
-        assert!(status.progressed);
-        let result = acc.finish();
-        assert_eq!(result.finish_reason.as_deref(), Some("length"));
     }
 }

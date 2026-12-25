@@ -122,7 +122,7 @@ pub async fn handle_host_message(state: &HostState, msg: Value) -> Result<Vec<Va
         "checkpoint/diff" => context::diff_checkpoint(state, &payload).await,
         "checkpoint/stats" => crate::checkpoint_stats::compute_stats(state, &payload).await,
         "editor/openFile" => open_editor_file(state, &payload).await,
-        "editor/readImage" => context::read_workspace_image(state, &payload).await,
+        "editor/readImage" => crate::attachments::read_workspace_image(state, &payload).await,
         "editor/openExternal" => Ok(vec![json!({
             "type": "ui/openExternal",
             "payload": { "url": payload.get("url").or_else(|| payload.get("filePath")) }
