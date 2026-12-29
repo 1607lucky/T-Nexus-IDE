@@ -130,10 +130,11 @@ pub async fn gate_shell_tool<F: FnMut(tnexus_protocol::AgentEventKind)>(
     crate::hooks::run_hooks(&ctx.workspace_roots[0], "pre_shell", cmd, ctx.cancel).await;
     let sensitive_reason = crate::safe_cmd::sensitive_shell_reason(cmd);
     let unbound = crate::sandbox::is_unbound_workspace(&ctx.workspace_roots[0]);
-    let must_prompt = force_reason.is_some() || sensitive_reason.is_some() || unbound;
-    let always = ctx.permission_mode == "always" && !ctx.manual_mode && !must_prompt;
+    let hard_prompt = force_reason.is_some() || sensitive_reason.is_some();
+    let always = ctx.permission_mode == "always" && !ctx.manual_mode && !hard_prompt;
     let auto = (ctx.auto_run || ctx.permission_mode == "auto") && !ctx.manual_mode;
-    let ok = !must_prompt
+    let ok = !hard_prompt
+        && !unbound
         && (auto
             || matches_rule(cmd, ctx.allow_commands)
             || (!ctx.manual_mode && is_readonly_shell_command(cmd)));
