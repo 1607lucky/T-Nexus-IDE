@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { UiLanguage } from '../i18n';
 import { createMessageId, createSessionId } from '../ids';
 import { postToHost } from '../services/host';
@@ -8,7 +8,6 @@ import {
   OpenChatTab,
   PermissionMode,
   SavedSessionSummary,
-  QueuedPrompt,
   SessionMode,
   SessionTarget,
   SlashCommandItem,
@@ -19,6 +18,7 @@ import { RouterSetters } from './sessionEvents';
 import { useBestOfN } from './useBestOfN';
 import { useChatTabs } from './useChatTabs';
 import { useHostSync } from './useHostRouter';
+import { usePromptQueue } from './usePromptQueue';
 import {
   useAutoCompact,
   useActiveReconcile,
@@ -208,6 +208,7 @@ export function useNexusSession() {
   const pendingSide = useRef<{ body: string; preview: string } | null>(null);
   const sideRef = useRef<(text: string) => void>(() => undefined);
   const queue = usePromptQueue({
+    sessionId: state.sessionId,
     busy: state.busy,
     attachments: state.attachments,
     mode: state.mode,
@@ -326,70 +327,4 @@ function useChatUiCommands(
     window.addEventListener('tnexus-ui', onUi);
     return () => window.removeEventListener('tnexus-ui', onUi);
   }, []);
-}
-
-function usePromptQueue(opts: {
-  busy: boolean;
-  attachments: ContextAttachment[];
-  mode: SessionMode;
-  sendPrompt: (text: string, attachments?: ContextAttachment[]) => void;
-  steerPrompt: (text: string) => void;
-  startSideChat?: (text: string) => void;
-  setAttachments: React.Dispatch<React.SetStateAction<ContextAttachment[]>>;
-}) {
-  const [queuedPrompts, setQueuedPrompts] = useState<QueuedPrompt[]>([]);
-  const sendRef = useRef(opts.sendPrompt);
-  sendRef.current = opts.sendPrompt;
-
-  useEffect(() => {
-    if (!opts.busy && queuedPrompts.length > 0) {
-      const [next, ...rest] = queuedPrompts;
-      setQueuedPrompts(rest);
-      sendRef.current(next.text, next.attachments);
-    }
-  }, [opts.busy, queuedPrompts]);
-
-  return {
-    queuedPrompts,
-    sendOrQueue: (text: string, extra?: { steer?: boolean }) => {
-      const trimmed = text.trim();
-      const side = /^\/(side|btw)\b/i.test(trimmed);
-      if (side) {
-        opts.startSideChat?.(trimmed);
-        return;
-      }
-      if (opts.busy && extra?.steer) {
-        opts.steerPrompt(trimmed);
-        return;
-      }
-      if (opts.busy) {
-        if (trimmed) {
-          setQueuedPrompts((prev) => [
-            ...prev,
-            { text: trimmed, attachments: [...opts.attachments], mode: opts.mode },
-          ]);
-          opts.setAttachments([]);
-        }
-        return;
-      }
-      sendRef.current(text);
-    },
-    removeQueuedPrompt: (index: number) =>
-      setQueuedPrompts((prev) => prev.filter((_, idx) => idx !== index)),
-    editQueuedPrompt: (index: number, text: string) =>
-      setQueuedPrompts((prev) =>
-        prev.map((item, idx) => (idx === index ? { ...item, text } : item))
-      ),
-    moveQueuedPrompt: (from: number, to: number) =>
-      setQueuedPrompts((prev) => {
-        if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) {
-          return prev;
-        }
-        const next = [...prev];
-        const [item] = next.splice(from, 1);
-        next.splice(to, 0, item);
-        return next;
-      }),
-    clearQueue: () => setQueuedPrompts([]),
-  };
 }

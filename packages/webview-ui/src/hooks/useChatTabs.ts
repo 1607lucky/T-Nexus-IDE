@@ -47,11 +47,10 @@ interface TabSyncDeps {
   setSessionPermission: React.Dispatch<React.SetStateAction<PermissionMode | undefined>>;
   setBusy: React.Dispatch<React.SetStateAction<boolean>>;
   setHistoryOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  clearQueue: () => void;
+  clearQueue: (sessionId?: string) => void;
 }
 
 function applyTabState(d: TabSyncDeps, target: OpenChatTab): void {
-  d.clearQueue();
   d.activeReqIdRef.current = target.activeRequestId ?? null;
   d.setBusy(Boolean(target.busy));
   d.setSessionId(target.id);
@@ -133,6 +132,7 @@ export function useChatTabs(d: TabSyncDeps) {
   };
 
   const closeTab = (tabId: string) => {
+    d.clearQueue(tabId);
     const closing = d.tabs.find((t) => t.id === tabId);
     if (closing?.activeRequestId) {
       postToHost('request/cancel', { requestId: closing.activeRequestId });
