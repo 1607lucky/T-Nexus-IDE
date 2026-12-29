@@ -44,18 +44,51 @@ async fn serve_tcp(state: Arc<AppState>) -> Result<()> {
     write_port_file(port)?;
     info!("Daemon TCP RPC listening on 127.0.0.1:{port}");
     loop {
-        let (stream, addr) = listener.accept().await.context("accept RPC client")?;
-        if !addr.ip().is_loopback() {
-            warn!("Rejected non-loopback RPC client {addr}");
-            continue;
-        }
-        info!("RPC client connected from {addr}");
-        let client_state = Arc::clone(&state);
-        tokio::spawn(async move {
-            if let Err(err) = serve_stream(stream, client_state).await {
-                warn!("RPC client session ended: {err:#}");
+        tokio::select! {
+            _ = shutdown_signal() => {
+                info!("Daemon TCP RPC received shutdown signal");
+                return Ok(());
             }
-        });
+            accepted = listener.accept() => {
+                let (stream, addr) = accepted.context("accept RPC client")?;
+                spawn_tcp_client(stream, addr, Arc::clone(&state));
+            }
+        }
+    }
+}
+
+fn spawn_tcp_client(stream: TcpStream, addr: std::net::SocketAddr, state: Arc<AppState>) {
+    if !addr.ip().is_loopback() {
+        warn!("Rejected non-loopback RPC client {addr}");
+        return;
+    }
+    info!("RPC client connected from {addr}");
+    tokio::spawn(async move {
+        if let Err(err) = serve_stream(stream, state).await {
+            warn!("RPC client session ended: {err:#}");
+        }
+    });
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }
 

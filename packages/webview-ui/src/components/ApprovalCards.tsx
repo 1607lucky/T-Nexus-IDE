@@ -2,6 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import { postToHost } from '../services/host';
 import { PendingApproval } from '../types';
+import {
+  approvalKind,
+  cardTitle,
+  displayCommand,
+  fallbackSummary,
+  kindBadge,
+  MANAGED_RETRY_REASON,
+} from './approvalHelpers';
 import { parseCommandOutput } from './ToolCards';
 
 type ApproveHandler = (
@@ -10,9 +18,6 @@ type ApproveHandler = (
   reason?: string,
   managedRetry?: boolean
 ) => void;
-
-const MANAGED_RETRY_REASON =
-  '用户要求改用托管方式执行：请调用 run_background（或移除 &、nohup、setsid、disown、subprocess.Popen、start_new_session，改为可托管的前台常驻命令）重新发起，不要重复原脱离命令。';
 
 export const ApprovalCards: React.FC<{
   approvals: PendingApproval[];
@@ -50,8 +55,12 @@ export const ApprovalDock: React.FC<{
       return;
     }
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) {
         return;
       }
       if (e.key === 'Enter' || e.key.toLowerCase() === 'y') {
@@ -87,7 +96,7 @@ export const ApprovalDock: React.FC<{
 
   return (
     <div
-      className={`tnexus-approval-dock${current.dangerous ? ' dangerous' : ''}`}
+      className={`tnexus-approval-dock${current.dangerous ? ' dangerous' : current.suggestManaged ? ' managed' : ''}`}
       role="region"
       aria-label="待审核操作"
     >
@@ -102,7 +111,7 @@ export const ApprovalDock: React.FC<{
           {current.dangerous && (
             <span className="tnexus-dock-risk">{current.riskReason || t('highRiskCmd')}</span>
           )}
-          {current.suggestManaged && <span className="tnexus-dock-risk">无法纳入任务面板</span>}
+          {current.suggestManaged && <span className="tnexus-dock-badge warn">建议托管</span>}
           {approvals.length > 1 && (
             <span className="tnexus-dock-count">1 / {approvals.length}</span>
           )}
@@ -117,7 +126,12 @@ export const ApprovalDock: React.FC<{
           {displayCommand(current.command)}
         </pre>
 
-        {current.preview && <DiffPreview text={current.preview} />}
+        {current.preview &&
+          (current.suggestManaged ? (
+            <ManagedNotice text={current.preview} />
+          ) : (
+            <DiffPreview text={current.preview} />
+          ))}
       </div>
 
       {rejectOpen ? (
@@ -152,30 +166,41 @@ export const ApprovalDock: React.FC<{
         </div>
       ) : current.suggestManaged ? (
         <div className="tnexus-dock-actions">
-          <button
-            type="button"
-            className="tnexus-dock-btn primary"
-            onClick={() => onApprove(current.approvalId, false, MANAGED_RETRY_REASON, true)}
-          >
-            改用托管执行
-          </button>
-          <button
-            type="button"
-            className="tnexus-dock-btn"
-            onClick={() => onApprove(current.approvalId, true)}
-          >
-            仍要脱离执行
-          </button>
-          <button
-            type="button"
-            className="tnexus-dock-btn danger"
-            onClick={() => onApprove(current.approvalId, false)}
-          >
-            {t('reject')}
-          </button>
-          <button type="button" className="tnexus-dock-btn" onClick={() => setRejectOpen(true)}>
-            附带原因拒绝
-          </button>
+          <div className="tnexus-dock-actions-group">
+            <button
+              type="button"
+              className="tnexus-dock-btn primary"
+              title="回车快速确认：让 Agent 改用托管进程执行"
+              onClick={() => onApprove(current.approvalId, false, MANAGED_RETRY_REASON, true)}
+            >
+              <span>改用托管执行</span>
+              <kbd className="tnexus-dock-kbd">↵</kbd>
+            </button>
+            <button
+              type="button"
+              className="tnexus-dock-btn"
+              title="按原命令执行（不会纳入顶部任务面板）"
+              onClick={() => onApprove(current.approvalId, true)}
+            >
+              仍要脱离执行
+            </button>
+          </div>
+          <div className="tnexus-dock-actions-group">
+            <button
+              type="button"
+              className="tnexus-dock-btn ghost"
+              onClick={() => setRejectOpen(true)}
+            >
+              附带原因
+            </button>
+            <button
+              type="button"
+              className="tnexus-dock-btn danger"
+              onClick={() => onApprove(current.approvalId, false)}
+            >
+              {t('reject')}
+            </button>
+          </div>
         </div>
       ) : (
         <div className="tnexus-dock-actions">
@@ -219,6 +244,15 @@ export const ApprovalDock: React.FC<{
     </div>
   );
 };
+
+const ManagedNotice: React.FC<{ text: string }> = ({ text }) => (
+  <div className="tnexus-dock-notice">
+    <div className="tnexus-dock-notice-title">{text.split('\n')[0]?.trim() || text.trim()}</div>
+    <div className="tnexus-dock-notice-desc">
+      改用托管执行后可在顶部任务面板查看实时日志并一键停止；脱离执行则无法从页面管理。
+    </div>
+  </div>
+);
 
 const DiffPreview: React.FC<{ text: string }> = ({ text }) => (
   <pre className="tnexus-dock-preview">
@@ -318,61 +352,3 @@ const ReviewCard: React.FC<{
     </div>
   );
 };
-
-function approvalKind(command: string): 'command' | 'write' | 'mcp' {
-  if (command.startsWith('write:')) {
-    return 'write';
-  }
-  if (command.startsWith('mcp:')) {
-    return 'mcp';
-  }
-  return 'command';
-}
-
-function kindBadge(kind: 'command' | 'write' | 'mcp'): string {
-  if (kind === 'write') {
-    return '文件修改';
-  }
-  if (kind === 'mcp') {
-    return 'MCP 工具';
-  }
-  return '终端命令';
-}
-
-function displayCommand(command: string): string {
-  if (command.startsWith('write:')) {
-    const parts = command.split(':');
-    return `${parts[1] || 'write'} ${parts.slice(2).join(':')}`;
-  }
-  if (command.startsWith('mcp:')) {
-    const raw = command.slice(4);
-    const match = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(raw);
-    return match ? `${match[1]} / ${match[2]}` : raw;
-  }
-  return command;
-}
-
-function fallbackSummary(kind: 'command' | 'write' | 'mcp', command: string): string {
-  if (kind === 'write') {
-    return `修改本地文件：${displayCommand(command)}`;
-  }
-  if (kind === 'mcp') {
-    return `调用外部 MCP 工具：${displayCommand(command)}`;
-  }
-  return '在终端中执行以下 Shell 命令';
-}
-
-function cardTitle(
-  kind: 'command' | 'write' | 'mcp',
-  decided: boolean,
-  ran: boolean,
-  t: (key: 'cmdReview' | 'cmdRan' | 'cmdSkipped' | 'writeReview' | 'mcpReview') => string
-): string {
-  if (kind === 'write') {
-    return decided ? (ran ? '已允许修改' : '已拒绝修改') : t('writeReview');
-  }
-  if (kind === 'mcp') {
-    return decided ? (ran ? '已运行 MCP' : '已拒绝 MCP') : t('mcpReview');
-  }
-  return decided ? (ran ? t('cmdRan') : t('cmdSkipped')) : t('cmdReview');
-}

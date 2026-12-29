@@ -63,8 +63,9 @@ where
         "rename_file" => ops::rename_file(roots, session_id, args, emit),
         "run_command" => system::run_command(&roots[0], tool_call_id, args, cancel, emit).await,
         "run_background" => crate::jobs::start_job(&roots[0], args).await,
-        "await_job" => crate::jobs::await_job(args).await,
+        "await_job" => crate::jobs::await_job(args, &cancel).await,
         "write_job_stdin" => crate::jobs::write_job_stdin(args).await,
+        "stop_job" => crate::jobs::stop_job(args).await,
         "generate_image" => fs::generate_image_placeholder(roots, session_id, args, emit),
         other => bail!("Unknown tool: {other}"),
     }
@@ -113,6 +114,7 @@ const UNBOUND_EXEC_TOOLS: &[&str] = &[
     "run_background",
     "await_job",
     "write_job_stdin",
+    "stop_job",
 ];
 
 /// Returns true when a tool is permitted in unbound sessions (no project attached).

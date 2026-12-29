@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackgroundJob,
+  clearFinishedJobs,
   killBackgroundJob,
   listBackgroundJobs,
   sendBackgroundJobStdin,
 } from './apiExtra';
+import { BackgroundJobCard } from './BackgroundJobCard';
+import { ChevronDownIcon } from './Icons';
+
+type JobFilter = 'all' | 'running' | 'ended';
 
 export const RunningTasksPill: React.FC<{
   runningSessions?: { id: string; title: string }[];
@@ -13,20 +18,52 @@ export const RunningTasksPill: React.FC<{
   const [open, setOpen] = useState(false);
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
-  const [stdinDraft, setStdinDraft] = useState('');
+  const [killingIds, setKillingIds] = useState<Record<string, boolean>>({});
+  const [clearing, setClearing] = useState(false);
+  const [filter, setFilter] = useState<JobFilter>('all');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const rootRef = useRef<HTMLDivElement>(null);
+  const fetchSeqRef = useRef(0);
 
   const fetchJobs = useCallback(() => {
     if (document.hidden) {
       return;
     }
+    const seq = ++fetchSeqRef.current;
     void listBackgroundJobs()
-      .then((res) => setJobs(res.jobs ?? []))
+      .then((res) => {
+        if (seq === fetchSeqRef.current) {
+          setJobs(res.jobs ?? []);
+        }
+      })
       .catch(() => undefined);
   }, []);
 
-  const runningJobs = useMemo(() => jobs.filter((j) => j.running), [jobs]);
+  const sortedJobs = useMemo(
+    () =>
+      [...jobs].sort((a, b) => {
+        if (a.running !== b.running) {
+          return a.running ? -1 : 1;
+        }
+        return b.started_at_ms - a.started_at_ms;
+      }),
+    [jobs]
+  );
+
+  const runningJobs = useMemo(() => sortedJobs.filter((j) => j.running), [sortedJobs]);
+  const endedCount = sortedJobs.length - runningJobs.length;
+  const showFilter = runningJobs.length > 0 && endedCount > 0;
+  const activeFilter: JobFilter = showFilter ? filter : 'all';
+  const visibleJobs = useMemo(() => {
+    if (activeFilter === 'running') {
+      return runningJobs;
+    }
+    if (activeFilter === 'ended') {
+      return sortedJobs.filter((j) => !j.running);
+    }
+    return sortedJobs;
+  }, [activeFilter, runningJobs, sortedJobs]);
+
   const totalRunning = runningJobs.length + runningSessions.length;
   const pollMs = open || totalRunning > 0 ? 2500 : 10000;
 
@@ -36,7 +73,17 @@ export const RunningTasksPill: React.FC<{
       setNowMs(Date.now());
       fetchJobs();
     }, pollMs);
-    return () => window.clearInterval(timer);
+    const onVisible = () => {
+      if (!document.hidden) {
+        setNowMs(Date.now());
+        fetchJobs();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [fetchJobs, pollMs]);
 
   useEffect(() => {
@@ -67,24 +114,50 @@ export const RunningTasksPill: React.FC<{
   }
 
   const handleKill = async (jobId: string) => {
+    const seq = ++fetchSeqRef.current;
+    setKillingIds((prev) => ({ ...prev, [jobId]: true }));
     try {
       const res = await killBackgroundJob(jobId);
-      setJobs(res.jobs ?? []);
+      if (seq === fetchSeqRef.current) {
+        setJobs(res.jobs ?? []);
+      }
     } catch {
       fetchJobs();
+    } finally {
+      setKillingIds((prev) => {
+        const next = { ...prev };
+        delete next[jobId];
+        return next;
+      });
     }
   };
 
-  const handleSendStdin = async (jobId: string) => {
-    if (!stdinDraft) {
+  const handleSendStdin = async (jobId: string, input: string) => {
+    await sendBackgroundJobStdin(jobId, `${input}\n`);
+    fetchJobs();
+  };
+
+  const handleClearEnded = async () => {
+    if (clearing || endedCount === 0) {
       return;
     }
+    const seq = ++fetchSeqRef.current;
+    setClearing(true);
     try {
-      await sendBackgroundJobStdin(jobId, `${stdinDraft}\n`);
-      setStdinDraft('');
-      fetchJobs();
+      const res = await clearFinishedJobs();
+      const nextJobs = res.jobs ?? [];
+      if (seq === fetchSeqRef.current) {
+        setJobs(nextJobs);
+        setExpandedJobId((cur) => (nextJobs.some((j) => j.id === cur) ? cur : null));
+        setFilter('all');
+        if (nextJobs.length === 0 && runningSessions.length === 0) {
+          setOpen(false);
+        }
+      }
     } catch {
       fetchJobs();
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -93,137 +166,121 @@ export const RunningTasksPill: React.FC<{
       <button
         type="button"
         className={`tn-tasks-pill${totalRunning === 0 ? ' idle' : ''}${open ? ' open' : ''}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         onClick={() => setOpen((v) => !v)}
-        title="查看运行中的任务与后台进程"
+        title="查看运行中的会话与托管后台进程"
       >
-        {totalRunning > 0 && <span className="tn-tasks-dot" />}
-        <span>
-          {totalRunning > 0 ? `${totalRunning} 个任务运行中` : `后台任务 (${jobs.length})`}
+        <span className={`tn-tasks-dot${totalRunning === 0 ? ' stopped' : ''}`} />
+        <span className="tn-tasks-pill-text">
+          {totalRunning > 0 ? `${totalRunning} 个运行中` : `托管任务 · ${jobs.length}`}
         </span>
+        <ChevronDownIcon size={12} className={`tn-tasks-chevron${open ? ' open' : ''}`} />
       </button>
 
       {open && (
-        <div className="tn-tasks-popover tn-tasks-popover-wide" role="dialog" aria-label="后台任务">
+        <div
+          className="tn-tasks-popover tn-tasks-popover-wide"
+          role="dialog"
+          aria-label="托管任务面板"
+        >
           <div className="tn-tasks-pop-head">
-            <span>
-              运行中任务（{totalRunning} 个）· 后台进程（{runningJobs.length} 个）
-            </span>
+            <div className="tn-tasks-head-left">
+              <span className="tn-tasks-head-title">托管任务</span>
+              <span className={`tn-tasks-head-badge${totalRunning > 0 ? ' live' : ''}`}>
+                {totalRunning > 0 ? `${totalRunning} 运行中` : '全部已结束'}
+              </span>
+            </div>
+            <div className="tn-tasks-head-right">
+              {showFilter && (
+                <div className="tn-tasks-filter" role="tablist" aria-label="任务筛选">
+                  {(
+                    [
+                      ['all', `全部 ${sortedJobs.length}`],
+                      ['running', `运行中 ${runningJobs.length}`],
+                      ['ended', `已结束 ${endedCount}`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeFilter === key}
+                      className={`tn-tasks-filter-btn${activeFilter === key ? ' active' : ''}`}
+                      onClick={() => setFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {endedCount > 0 && (
+                <button
+                  type="button"
+                  className="tn-job-copy-btn"
+                  disabled={clearing}
+                  title="清除所有已结束的后台进程记录"
+                  onClick={() => void handleClearEnded()}
+                >
+                  {clearing ? '清除中…' : '清除已结束'}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="tn-tasks-list">
-            {runningSessions.map((session) => (
-              <button
-                key={session.id}
-                type="button"
-                className="tn-task-row tn-task-session"
-                onClick={() => {
-                  onSelectSession?.(session.id);
-                  setOpen(false);
-                }}
-              >
-                <div className="tn-task-main">
-                  <div className="tn-task-top">
-                    <span className="tn-tasks-dot" />
-                    <strong className="tn-truncate">{session.title || '新对话'}</strong>
-                    <span className="tn-task-time">AI 运行中</span>
-                  </div>
-                  <div className="tn-task-meta">
-                    <span>{session.id}</span>
-                  </div>
-                </div>
-              </button>
-            ))}
-            {jobs.map((job) => {
-              const expanded = expandedJobId === job.id;
-              const secs = Math.max(0, Math.floor((nowMs - job.started_at_ms) / 1000));
-              const folder = job.cwd.split('/').filter(Boolean).pop() || job.cwd;
-              return (
-                <div key={job.id} className="tn-job-card">
-                  <div className="tn-task-row">
+            {runningSessions.length > 0 && activeFilter !== 'ended' && (
+              <div className="tn-tasks-group">
+                <div className="tn-tasks-group-label">AI 会话</div>
+                {runningSessions.map((session) => (
+                  <button
+                    key={session.id}
+                    type="button"
+                    className="tn-task-row tn-task-session"
+                    onClick={() => {
+                      onSelectSession?.(session.id);
+                      setOpen(false);
+                    }}
+                  >
                     <div className="tn-task-main">
                       <div className="tn-task-top">
-                        <span className={`tn-tasks-dot${job.running ? '' : ' stopped'}`} />
-                        <strong className="tn-truncate" title={job.command}>
-                          {job.command}
-                        </strong>
-                        <span className="tn-task-time">
-                          {job.running
-                            ? formatDuration(secs)
-                            : job.exit_code === -1
-                              ? '已停止'
-                              : `exit ${job.exit_code ?? 0}`}
-                        </span>
+                        <span className="tn-tasks-dot" />
+                        <strong className="tn-truncate">{session.title || '新对话'}</strong>
+                        <span className="tn-job-badge running">AI 运行中</span>
                       </div>
                       <div className="tn-task-meta">
-                        <span className="tn-task-target">{folder}</span>
-                        <span>{job.id}</span>
-                        {job.pid ? <span>PID {job.pid}</span> : null}
+                        <span>点击切换到该会话</span>
                       </div>
                     </div>
-                    <div className="tn-ext-actions">
-                      <button
-                        type="button"
-                        className="tn-mini-btn"
-                        onClick={() => setExpandedJobId(expanded ? null : job.id)}
-                      >
-                        {expanded ? '收起日志' : '日志'}
-                      </button>
-                      {job.running && (
-                        <button
-                          type="button"
-                          className="tn-mini-btn"
-                          onClick={() => void handleKill(job.id)}
-                        >
-                          停止
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {expanded && (
-                    <div className="tn-job-log-wrap">
-                      <pre className="tn-runner-out">{job.output.trim() || '(暂无日志输出)'}</pre>
-                      {job.running && (
-                        <div className="tn-git-inline-row">
-                          <input
-                            value={stdinDraft}
-                            placeholder="向后台进程发送标准输入（回车发送）"
-                            onChange={(e) => setStdinDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.nativeEvent.isComposing || e.keyCode === 229) {
-                                return;
-                              }
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                void handleSendStdin(job.id);
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            className="tn-mini-btn"
-                            onClick={() => void handleSendStdin(job.id)}
-                          >
-                            发送
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {visibleJobs.length > 0 && (
+              <div className="tn-tasks-group">
+                {runningSessions.length > 0 && activeFilter !== 'ended' && (
+                  <div className="tn-tasks-group-label">托管进程</div>
+                )}
+                {visibleJobs.map((job) => (
+                  <BackgroundJobCard
+                    key={job.id}
+                    job={job}
+                    nowMs={nowMs}
+                    expanded={expandedJobId === job.id}
+                    killing={Boolean(killingIds[job.id])}
+                    onToggleExpand={() =>
+                      setExpandedJobId(expandedJobId === job.id ? null : job.id)
+                    }
+                    onKill={() => void handleKill(job.id)}
+                    onSendStdin={(input) => handleSendStdin(job.id, input)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
     </div>
   );
 };
-
-function formatDuration(secs: number): string {
-  if (secs < 60) {
-    return `${secs}s`;
-  }
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return `${m}m ${s}s`;
-}

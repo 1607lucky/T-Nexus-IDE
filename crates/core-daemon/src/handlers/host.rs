@@ -72,3 +72,8 @@ pub async fn handle_jobs_stdin(req: RpcRequest, tx: Outbox) {
         Err(err) => send_err(&tx, req.id, -32000, format!("{err:#}")),
     }
 }
+
+pub async fn handle_jobs_clear(req: RpcRequest, tx: Outbox) {
+    let jobs = tnexus_agent::jobs::clear_finished_jobs().await;
+    send_ok(&tx, req.id, &serde_json::json!({ "jobs": jobs }));
+}

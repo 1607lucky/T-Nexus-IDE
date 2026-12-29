@@ -55,7 +55,8 @@ async fn main() -> anyhow::Result<()> {
         sequencer: sequencer::EventSequencer::new(),
     });
 
-    transport::serve(state).await?;
+    let res = transport::serve(state).await;
+    tnexus_agent::jobs::kill_all_jobs().await;
     info!("Shutting down {DAEMON_NAME}");
-    Ok(())
+    res
 }

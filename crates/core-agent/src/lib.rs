@@ -6,6 +6,7 @@ pub mod approval_desc;
 pub mod buffers;
 mod context_budget;
 pub mod context_report;
+mod detached;
 pub mod diagnostics;
 mod history;
 mod history_budget;

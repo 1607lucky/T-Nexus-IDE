@@ -40,6 +40,7 @@ Canonical Rust definitions: `crates/core-protocol/src/lib.rs`.
 | `jobs/list`           | `{}`                               | `{ jobs: JobSummary[] }`            | Lists background shell processes started via `run_background` with live output and exit status                                                                                                                                                      |
 | `jobs/kill`           | `{ job_id }`                       | `{ jobs: JobSummary[] }`            | Terminates a running background process                                                                                                                                                                                                             |
 | `jobs/stdin`          | `{ job_id, input }`                | `{ ok, message }`                   | Sends stdin input to a running background process                                                                                                                                                                                                   |
+| `jobs/clear`          | `{}`                               | `{ jobs: JobSummary[] }`            | Removes exited/stopped background jobs from the task panel list and returns remaining active jobs                                                                                                                                                   |
 
 ### `LlmConfig` extra fields
 

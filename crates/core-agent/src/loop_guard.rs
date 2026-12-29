@@ -119,7 +119,7 @@ impl ToolLoopGuard {
                 "\n\n[Hint] Prefer dedicated read_file / grep_search / glob_file_search / list_dir tools over shell cat/sed/grep for inspecting files.",
             );
         }
-        if repeats >= 2 {
+        if repeats >= 2 && tool_name != "await_job" {
             output.push_str(&format!(
                 "\n\n[Hint] Identical `{tool_name}` call repeated {repeats} times with the same arguments. Reuse the previous result instead of calling it again; change your approach if the result was not useful."
             ));

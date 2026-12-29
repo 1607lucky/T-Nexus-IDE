@@ -227,3 +227,9 @@ pub async fn send_job_stdin(
         .await?;
     Ok(Json(res))
 }
+
+pub async fn clear_jobs(State(app): State<App>) -> Result<Json<Value>, AppError> {
+    let daemon = app.host.daemon().await?;
+    let res = daemon.request("jobs/clear", json!({})).await?;
+    Ok(Json(res))
+}

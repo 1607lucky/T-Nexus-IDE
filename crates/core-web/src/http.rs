@@ -112,6 +112,7 @@ fn build_router(app: App, dist: PathBuf) -> Router {
         .route("/api/jobs", get(http_git::list_jobs))
         .route("/api/jobs/kill", post(http_git::kill_job))
         .route("/api/jobs/stdin", post(http_git::send_job_stdin))
+        .route("/api/jobs/clear", post(http_git::clear_jobs))
         .route(
             "/api/diagnostics/export",
             post(crate::diagnostics::post_export),

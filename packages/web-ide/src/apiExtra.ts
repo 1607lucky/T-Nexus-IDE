@@ -122,6 +122,9 @@ export const listBackgroundJobs = (): Promise<{ jobs: BackgroundJob[] }> =>
 export const killBackgroundJob = (job_id: string): Promise<{ jobs: BackgroundJob[] }> =>
   req<{ jobs: BackgroundJob[] }>('/api/jobs/kill', jsonInit({ job_id }));
 
+export const clearFinishedJobs = (): Promise<{ jobs: BackgroundJob[] }> =>
+  req<{ jobs: BackgroundJob[] }>('/api/jobs/clear', jsonInit({}));
+
 export interface ExportDiagnosticsPayload {
   reportId: string;
   category: string;

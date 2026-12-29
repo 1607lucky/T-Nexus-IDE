@@ -139,6 +139,7 @@ fn inspect_read_tools() -> Vec<Value> {
 
 pub fn extra_write_tools() -> Vec<Value> {
     let mut defs = file_write_tools();
+    defs.extend(background_job_tools());
     defs.extend(browser_write_tools());
     defs
 }
@@ -188,6 +189,11 @@ fn file_write_tools() -> Vec<Value> {
                 "required": ["from", "to"]
             }),
         ),
+    ]
+}
+
+fn background_job_tools() -> Vec<Value> {
+    vec![
         tool(
             "run_background",
             "Start a long-running command (dev server, watcher, daemon) and return a job id. Use this for long-running processes so they appear in the UI background task panel with logs and stop controls.",
@@ -202,10 +208,13 @@ fn file_write_tools() -> Vec<Value> {
         ),
         tool(
             "await_job",
-            "Read output or exit status of a background job.",
+            "Read output or exit status of a background job. Waits until new output arrives, the job exits, or `wait_secs` elapses.",
             json!({
                 "type": "object",
-                "properties": { "job_id": { "type": "string" } },
+                "properties": {
+                    "job_id": { "type": "string" },
+                    "wait_secs": { "type": "integer", "description": "Optional seconds to wait (1-30, default 3)" }
+                },
                 "required": ["job_id"]
             }),
         ),
@@ -219,6 +228,17 @@ fn file_write_tools() -> Vec<Value> {
                     "input": { "type": "string" }
                 },
                 "required": ["job_id", "input"]
+            }),
+        ),
+        tool(
+            "stop_job",
+            "Stop a running background job started via `run_background`.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "job_id": { "type": "string" }
+                },
+                "required": ["job_id"]
             }),
         ),
     ]

@@ -68,6 +68,7 @@ pub async fn dispatch(req: RpcRequest, tx: Outbox, state: Arc<AppState>) {
         "jobs/list" => host::handle_jobs_list(req, tx).await,
         "jobs/kill" => host::handle_jobs_kill(req, tx).await,
         "jobs/stdin" => host::handle_jobs_stdin(req, tx).await,
+        "jobs/clear" => host::handle_jobs_clear(req, tx).await,
         "agent/run" => {
             agent::handle_run(
                 req,

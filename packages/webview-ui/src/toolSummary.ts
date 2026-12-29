@@ -13,6 +13,8 @@ const VERBS: Record<string, [string, string, string]> = {
   run_command: ['Running command', 'Ran command', 'Run command attempted'],
   run_background: ['Running command', 'Ran command', 'Run command attempted'],
   await_job: ['Waiting', 'Waited', 'Wait skipped'],
+  write_job_stdin: ['Sending input', 'Sent input', 'Send input attempted'],
+  stop_job: ['Stopping job', 'Stopped job', 'Stop job attempted'],
   web_search: ['Searching web', 'Searched web', 'Search web attempted'],
   web_fetch: ['Fetching', 'Fetched', 'Fetch attempted'],
   browser_navigate: ['Opening', 'Opened', 'Open attempted'],
@@ -44,6 +46,7 @@ export function toolTarget(args?: string): string {
     str(parsed.query) ||
     str(parsed.pattern) ||
     str(parsed.command) ||
+    str(parsed.job_id) ||
     str(parsed.url) ||
     str(parsed.task)
   );

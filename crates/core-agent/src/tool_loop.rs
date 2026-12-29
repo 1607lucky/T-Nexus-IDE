@@ -96,16 +96,9 @@ where
             return Ok(out);
         }
     }
-    if tool_name == "write_job_stdin" {
-        let input = parsed_args
-            .get("input")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let stdin_args = json!({
-            "command": input,
-            "_summary": "向运行中的后台任务发送标准输入"
-        });
-        crate::approval::gate_shell_tool(ctx, tool_call_id, &stdin_args, emit, None).await?;
+    if tool_name == "write_job_stdin" || tool_name == "stop_job" {
+        crate::tool_support::gate_job_control(ctx, tool_call_id, tool_name, parsed_args, emit)
+            .await?;
     }
     if let Some(out) =
         dispatch_builtin_tool(ctx, tool_call_id, tool_name, parsed_args, emit).await?
@@ -346,12 +339,12 @@ where
     crate::hooks::run_hooks(&ctx.workspace_roots[0], "post_tool", &tool_name, ctx.cancel).await;
     if matches!(tool_name.as_str(), "run_background" | "await_job") {
         let streamed = truncate_streamed_output(&output);
-        for chunk in streamed.as_bytes().chunks(800) {
+        crate::tool_support::emit_utf8_chunks(&streamed, 800, |chunk| {
             emit(AgentEventKind::ToolOutputDelta {
                 tool_call_id: tc.id.clone(),
-                delta: String::from_utf8_lossy(chunk).to_string(),
+                delta: chunk.to_string(),
             });
-        }
+        });
     }
     emit(AgentEventKind::ToolResult {
         tool_call_id: tc.id.clone(),
