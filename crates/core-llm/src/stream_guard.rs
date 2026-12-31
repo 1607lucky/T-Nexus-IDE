@@ -2,8 +2,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
 
-const DEFAULT_STREAM_TOTAL_TIMEOUT_SECS: u64 = 300;
-const DEFAULT_MAX_REASONING_CHARS: usize = 80_000;
+const DEFAULT_STREAM_TOTAL_TIMEOUT_SECS: u64 = 600;
+const DEFAULT_MAX_REASONING_CHARS: usize = 160_000;
 
 /// Guards an SSE stream against three stall modes that bypass per-chunk timeouts:
 /// 1. Proxy keep-alive / empty SSE frames with zero semantic progress.
@@ -99,6 +99,37 @@ impl StreamGuard {
     }
 }
 
+/// Appends raw network bytes to `pending` and flushes every complete leading
+/// UTF-8 prefix into `out`, leaving 1-3 trailing incomplete bytes for the next chunk.
+pub(crate) fn push_utf8_chunk(pending: &mut Vec<u8>, chunk: &[u8], out: &mut String) {
+    pending.extend_from_slice(chunk);
+    loop {
+        match std::str::from_utf8(pending) {
+            Ok(valid) => {
+                out.push_str(valid);
+                pending.clear();
+                return;
+            }
+            Err(err) => {
+                let valid_len = err.valid_up_to();
+                if valid_len > 0 {
+                    if let Ok(prefix) = std::str::from_utf8(&pending[..valid_len]) {
+                        out.push_str(prefix);
+                    }
+                    pending.drain(..valid_len);
+                }
+                match err.error_len() {
+                    Some(invalid_len) => {
+                        out.push('\u{FFFD}');
+                        pending.drain(..invalid_len);
+                    }
+                    None => return,
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn extract_delta_image_markdown(images: &[serde_json::Value]) -> Option<String> {
     let mut out = String::new();
     for item in images {
@@ -190,5 +221,18 @@ mod tests {
         let status = acc.drain_buffer(&mut truncated, &mut |_| {});
         assert!(status.done && status.progressed);
         assert_eq!(acc.finish().finish_reason.as_deref(), Some("length"));
+    }
+
+    #[test]
+    fn push_utf8_chunk_preserves_multibyte_chars_across_split_chunks() {
+        let text = "中文架构分析🚀完成";
+        let bytes = text.as_bytes();
+        let mut pending = Vec::new();
+        let mut out = String::new();
+        for b in bytes {
+            push_utf8_chunk(&mut pending, &[*b], &mut out);
+        }
+        assert!(pending.is_empty());
+        assert_eq!(out, text);
     }
 }

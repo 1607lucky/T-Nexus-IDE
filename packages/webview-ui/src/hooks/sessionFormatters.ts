@@ -32,11 +32,24 @@ export function buildCompactedMessages(
   messages: ChatMessage[],
   modelSummary?: string
 ): ChatMessage[] {
-  if (messages.length < 4) {
+  if (messages.length < 2) {
     return messages;
   }
-  const older = messages.slice(0, -2);
-  const recent = messages.slice(-2);
+  const firstUser = messages.find((m) => m.role === 'user');
+  const older = messages.length >= 4 ? messages.slice(0, -2) : messages;
+  const recent =
+    messages.length >= 4
+      ? messages.slice(-2).map((m) =>
+          m.role === 'assistant'
+            ? {
+                ...m,
+                tools: undefined,
+                reasoning: undefined,
+                blocks: m.blocks?.filter((b) => b.kind === 'text'),
+              }
+            : m
+        )
+      : [];
   const summary: ChatMessage = {
     id: createMessageId(),
     role: 'assistant',
@@ -47,7 +60,18 @@ export function buildCompactedMessages(
         .map((m) => `- **${m.role}**: ${m.content.replace(/\s+/g, ' ').trim().slice(0, 180)}`)
         .join('\n')}`,
   };
-  return [summary, ...recent];
+  const leadUser: ChatMessage = firstUser
+    ? {
+        id: firstUser.id,
+        role: 'user',
+        content: firstUser.content.slice(0, 2_000),
+      }
+    : {
+        id: createMessageId(),
+        role: 'user',
+        content: 'Continue from the compacted conversation summary below.',
+      };
+  return [leadUser, summary, ...recent];
 }
 
 export function markApprovalDecision(

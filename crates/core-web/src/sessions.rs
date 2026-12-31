@@ -65,13 +65,7 @@ pub struct SessionSummary {
     pub target: Option<SessionTarget>,
 }
 
-pub fn list_summaries() -> Vec<SessionSummary> {
-    let _guard = io_lock().lock();
-    list_summaries_unlocked()
-}
-
-fn list_summaries_unlocked() -> Vec<SessionSummary> {
-    let mut sessions = read_sessions();
+fn summarize_sessions(mut sessions: Vec<SavedSession>) -> Vec<SessionSummary> {
     sessions.sort_by(|a, b| {
         b.pinned
             .cmp(&a.pinned)
@@ -80,13 +74,18 @@ fn list_summaries_unlocked() -> Vec<SessionSummary> {
     sessions.into_iter().map(summary_of).collect()
 }
 
-pub fn save_session(session: SavedSession) -> Result<Vec<SessionSummary>> {
+pub fn list_summaries() -> Vec<SessionSummary> {
     let _guard = io_lock().lock();
-    save_session_in(&tnexus_home(), session)?;
-    Ok(list_summaries_unlocked())
+    summarize_sessions(read_sessions())
 }
 
-fn save_session_in(dir: &Path, mut session: SavedSession) -> Result<()> {
+pub fn save_session(session: SavedSession) -> Result<Vec<SessionSummary>> {
+    let _guard = io_lock().lock();
+    let sessions = save_session_in(&tnexus_home(), session)?;
+    Ok(summarize_sessions(sessions))
+}
+
+fn save_session_in(dir: &Path, mut session: SavedSession) -> Result<Vec<SavedSession>> {
     let mut sessions: Vec<SavedSession> =
         read_json_in(dir, "web-sessions.json").unwrap_or_default();
     if let Some(existing) = sessions.iter().find(|item| item.id == session.id) {
@@ -103,7 +102,8 @@ fn save_session_in(dir: &Path, mut session: SavedSession) -> Result<()> {
     sessions.retain(|item| item.id != session.id);
     sessions.insert(0, session);
     sessions.truncate(MAX_SESSIONS);
-    write_json_in(dir, "web-sessions.json", &sessions)
+    write_json_in(dir, "web-sessions.json", &sessions)?;
+    Ok(sessions)
 }
 
 pub fn rename_session(id: &str, title: String) -> Result<Option<Vec<SessionSummary>>> {
@@ -114,7 +114,7 @@ pub fn rename_session(id: &str, title: String) -> Result<Option<Vec<SessionSumma
     };
     item.title = title;
     write_json("web-sessions.json", &sessions)?;
-    Ok(Some(list_summaries_unlocked()))
+    Ok(Some(summarize_sessions(sessions)))
 }
 
 pub fn toggle_pin_session(id: &str) -> Result<Option<Vec<SessionSummary>>> {
@@ -125,7 +125,7 @@ pub fn toggle_pin_session(id: &str) -> Result<Option<Vec<SessionSummary>>> {
     };
     item.pinned = !item.pinned;
     write_json("web-sessions.json", &sessions)?;
-    Ok(Some(list_summaries_unlocked()))
+    Ok(Some(summarize_sessions(sessions)))
 }
 
 pub fn load_session(id: &str, active_ids: &HashSet<String>) -> Option<SavedSession> {
@@ -144,7 +144,7 @@ pub fn delete_session(id: &str) -> Result<Vec<SessionSummary>> {
     let mut sessions = read_sessions();
     sessions.retain(|item| item.id != id);
     write_json("web-sessions.json", &sessions)?;
-    Ok(list_summaries_unlocked())
+    Ok(summarize_sessions(sessions))
 }
 
 pub fn save_tabs(tabs: Value, active_id: Option<String>) -> Result<()> {
@@ -251,7 +251,7 @@ fn write_json_in<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<()> 
         std::process::id(),
         next_tmp_seq()
     ));
-    fs::write(&tmp, format!("{}\n", serde_json::to_string_pretty(value)?))
+    fs::write(&tmp, format!("{}\n", serde_json::to_string(value)?))
         .with_context(|| format!("write {name}"))?;
     fs::rename(&tmp, dir.join(name)).with_context(|| format!("replace {name}"))
 }

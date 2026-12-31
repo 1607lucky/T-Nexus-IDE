@@ -19,8 +19,9 @@ use crate::loop_guard::ToolLoopGuard;
 use crate::runner::{emit_cancelled, emit_llm_failure, finish_text_turn, AgentRunner};
 use crate::tool_loop::{run_tool_calls, ToolContext, ToolRunOutcome};
 
-const MAX_LENGTH_CONTINUATIONS: usize = 2;
+const MAX_LENGTH_CONTINUATIONS: usize = 4;
 const MAX_EMPTY_RETRIES: usize = 1;
+const MAX_OVERFLOW_RETRIES: usize = 2;
 
 /// Mutable state carried across agent-loop steps.
 pub struct RunLoopState {
@@ -272,54 +273,43 @@ impl RunLoopState {
         F: FnMut(AgentEventKind) + Send,
     {
         let mut step_config = self.config_for_step(base_config);
-        let budgeted = budget_history(
-            runner.llm(),
-            &step_config,
-            &mut self.history,
-            self.last_prompt_tokens,
-            cancel,
-            emit,
-        )
-        .await;
-        match runner
-            .stream_step(&step_config, &budgeted, tools, cancel, emit)
-            .await
-        {
-            Ok(resp) => Some(resp),
-            Err(err) => {
-                let Some(learned) = self.next_overflow_window(&err, cancel) else {
-                    emit_llm_failure(cancel, emit, err);
-                    return None;
-                };
-                self.effective_window_tokens = Some(learned);
-                step_config.context_window_tokens = Some(learned);
-                emit(AgentEventKind::Status {
-                    phase: format!(
-                        "检测到上下文超限，已按 {}k 窗口自动压缩并重试…",
-                        learned / 1000
-                    ),
-                });
-                let compacted = budget_history(
-                    runner.llm(),
-                    &step_config,
-                    &mut self.history,
-                    Some(learned),
-                    cancel,
-                    emit,
-                )
-                .await;
-                match runner
-                    .stream_step(&step_config, &compacted, tools, cancel, emit)
-                    .await
-                {
-                    Ok(resp) => Some(resp),
-                    Err(retry_err) => {
-                        emit_llm_failure(cancel, emit, retry_err);
-                        None
-                    }
+        let mut prompt_hint = self.last_prompt_tokens;
+        for attempt in 0..=MAX_OVERFLOW_RETRIES {
+            let budgeted = budget_history(
+                runner.llm(),
+                &step_config,
+                &mut self.history,
+                prompt_hint,
+                cancel,
+                emit,
+            )
+            .await;
+            match runner
+                .stream_step(&step_config, &budgeted, tools, cancel, emit)
+                .await
+            {
+                Ok(resp) => return Some(resp),
+                Err(err) => {
+                    let learned = (attempt < MAX_OVERFLOW_RETRIES)
+                        .then(|| self.next_overflow_window(&err, cancel))
+                        .flatten();
+                    let Some(learned) = learned else {
+                        emit_llm_failure(cancel, emit, err);
+                        return None;
+                    };
+                    self.effective_window_tokens = Some(learned);
+                    step_config.context_window_tokens = Some(learned);
+                    prompt_hint = Some(learned);
+                    emit(AgentEventKind::Status {
+                        phase: format!(
+                            "检测到上下文超限，已按 {}k 窗口自动压缩并重试…",
+                            learned / 1000
+                        ),
+                    });
                 }
             }
         }
+        None
     }
 
     fn config_for_step(&self, base: &LlmConfig) -> LlmConfig {

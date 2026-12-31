@@ -40,6 +40,7 @@ where
     F: FnMut(StreamDelta) + Send,
 {
     let mut stream = resp.bytes_stream();
+    let mut raw_buf = Vec::new();
     let mut buffer = String::new();
     let mut state = AnthropicStreamState::default();
     let mut guard = crate::stream_guard::StreamGuard::new();
@@ -57,13 +58,17 @@ where
             // Premature EOF without `message_stop`: partial output would be
             // silently accepted otherwise, leaving the agent mid-thought with
             // no terminal event. Fail so `error` + `done` reach the UI.
-            if !state.saw_stop && (!state.content.is_empty() || !state.tools.is_empty()) {
+            if !state.saw_stop
+                && (!state.content.is_empty()
+                    || !state.reasoning_content.is_empty()
+                    || !state.tools.is_empty())
+            {
                 anyhow::bail!("Anthropic stream ended unexpectedly before message_stop");
             }
             break;
         };
         let chunk = chunk_res.context("Error reading Anthropic SSE stream")?;
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        crate::stream_guard::push_utf8_chunk(&mut raw_buf, &chunk, &mut buffer);
 
         while let Some(pos) = buffer.find('\n') {
             let line = buffer[..pos].trim().to_string();

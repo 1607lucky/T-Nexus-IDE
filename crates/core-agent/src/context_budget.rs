@@ -5,17 +5,21 @@ use tnexus_protocol::{ChatMessage, ChatRole, LlmConfig};
 use tokio_util::sync::CancellationToken;
 
 use crate::history_budget::HistoryBudget;
-use crate::history_compact::{compact_message, truncate_chars};
+use crate::history_compact::{
+    compact_message, format_older_for_summary, history_chars, recent_cutoff, truncate_chars,
+};
 
 const KEEP_RECENT_TURNS: usize = 6;
+const FALLBACK_RECENT_TURNS: &[usize] = &[KEEP_RECENT_TURNS, 4, 2, 1];
 const MIN_COMPACT_CHARS: usize = 2_000;
-const SUMMARY_MESSAGE_MAX_CHARS: usize = 2_500;
-const SUMMARY_TOTAL_MAX_CHARS: usize = 48_000;
 const SUMMARY_MAX_TOKENS: u32 = 2_500;
+const PRESERVED_USER_GOAL_MAX_CHARS: usize = 4_000;
 const OLD_TOOL_MAX_CHARS: usize = 6_000;
 const OLD_TEXT_MAX_CHARS: usize = 5_000;
 const HARD_OLD_MAX_CHARS: usize = 1_600;
 const RECENT_TOOL_MAX_CHARS: usize = 24_000;
+const EMERGENCY_TOOL_LIMITS: &[usize] = &[8_000, 3_000, 1_200];
+const SUMMARY_TAG_PREFIX: &str = "<conversation_summary>";
 /// Hard bound on the summarization LLM call so a hung/slow endpoint cannot
 /// silently block the whole turn before any event is emitted.
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(45);
@@ -49,7 +53,8 @@ where
 }
 
 /// Automatically summarizes older turns using the configured LLM when history grows past
-/// the auto-compact budget, preserving the system prompt and the most recent complete turns.
+/// the auto-compact budget, preserving the system prompt, the original user goal, and the
+/// most recent complete turns (dynamically shrinking the recent window if needed).
 pub async fn auto_compact_history(
     llm: &LlmClient,
     config: &LlmConfig,
@@ -61,11 +66,10 @@ pub async fn auto_compact_history(
     if total <= budget.auto_compact_chars || history.len() <= 2 {
         return;
     }
-    let cutoff = recent_cutoff(history, KEEP_RECENT_TURNS);
-    if cutoff <= 1 {
+    let Some((preserve_user, start_idx, cutoff)) = select_compact_range(history) else {
         return;
-    }
-    let older = format_older_for_summary(&history[1..cutoff]);
+    };
+    let older = format_older_for_summary(&history[start_idx..cutoff]);
     if older.chars().count() < MIN_COMPACT_CHARS {
         return;
     }
@@ -108,12 +112,20 @@ pub async fn auto_compact_history(
     if summary.content.trim().is_empty() {
         return;
     }
-    let mut next = Vec::with_capacity(history.len() - cutoff + 2);
+    let mut next = Vec::with_capacity(history.len() - cutoff + 3);
     next.push(history[0].clone());
+    if preserve_user {
+        let mut goal = history[1].clone();
+        if goal.content.chars().count() > PRESERVED_USER_GOAL_MAX_CHARS {
+            goal.content = truncate_chars(&goal.content, PRESERVED_USER_GOAL_MAX_CHARS);
+        }
+        goal.images = None;
+        next.push(goal);
+    }
     next.push(ChatMessage {
         role: ChatRole::User,
         content: format!(
-            "<conversation_summary>\n{}\n</conversation_summary>",
+            "{SUMMARY_TAG_PREFIX}\n{}\n</conversation_summary>",
             summary.content.trim()
         ),
         tool_call_id: None,
@@ -125,8 +137,25 @@ pub async fn auto_compact_history(
     *history = next;
 }
 
+/// Picks `(preserve_initial_user_goal, summary_start_idx, cutoff)`, stepping down the
+/// recent-turn window if needed so heavy parallel tool bursts can still be summarized.
+fn select_compact_range(history: &[ChatMessage]) -> Option<(bool, usize, usize)> {
+    let preserve_user = history.get(1).is_some_and(|m| {
+        matches!(&m.role, ChatRole::User) && !m.content.trim_start().starts_with(SUMMARY_TAG_PREFIX)
+    });
+    let start_idx = if preserve_user { 2 } else { 1 };
+    for &keep_turns in FALLBACK_RECENT_TURNS {
+        let cutoff = recent_cutoff(history, keep_turns);
+        if cutoff > start_idx {
+            return Some((preserve_user, start_idx, cutoff));
+        }
+    }
+    None
+}
+
 /// Compacts older tool outputs and verbose messages when history exceeds the local char budget,
-/// preserving the system prompt, the latest user request, and recent complete tool turns verbatim.
+/// preserving the system prompt and recent complete tool turns, and falling back to progressive
+/// recent-turn tool compaction when parallel tool bursts alone exceed the budget.
 pub fn prune_history_for_budget(
     history: &[ChatMessage],
     budget: HistoryBudget,
@@ -171,90 +200,24 @@ pub fn prune_history_for_budget(
             }
         }
     }
-    out
-}
-
-fn history_chars(history: &[ChatMessage]) -> usize {
-    history
-        .iter()
-        .map(|m| {
-            let calls_len: usize = m
-                .tool_calls
-                .iter()
-                .flatten()
-                .map(|tc| tc.function.name.len() + tc.function.arguments.len())
-                .sum();
-            let reasoning_len = m.reasoning_content.as_deref().map_or(0, str::len);
-            let images_len: usize = m.images.iter().flatten().map(String::len).sum();
-            m.content.len() + calls_len + reasoning_len + images_len
-        })
-        .sum()
-}
-
-/// Index of the first message in the "recent" window: keeps the latest user request,
-/// the last `keep_turns` assistant tool turns, and never splits tool_calls from tool results.
-fn recent_cutoff(history: &[ChatMessage], keep_turns: usize) -> usize {
-    if history.len() <= 2 {
-        return 1;
-    }
-    let mut cutoff = history.len();
-    let mut turns = 0usize;
-    for idx in (1..history.len()).rev() {
-        let msg = &history[idx];
-        if matches!(&msg.role, ChatRole::Assistant) && msg.tool_calls.is_some() {
-            turns += 1;
-            cutoff = idx;
-            if turns >= keep_turns {
-                break;
-            }
-        }
-    }
-    if cutoff >= history.len() {
-        cutoff = history
-            .iter()
-            .rposition(|m| matches!(&m.role, ChatRole::User))
-            .unwrap_or(1)
-            .max(1);
-    }
-    while cutoff > 1 && matches!(&history[cutoff].role, ChatRole::Tool) {
-        cutoff -= 1;
-    }
-    cutoff
-}
-
-fn format_older_for_summary(messages: &[ChatMessage]) -> String {
-    let mut out = String::new();
-    for msg in messages {
-        let mut body = msg.content.clone();
-        if let Some(calls) = &msg.tool_calls {
-            let names = calls
-                .iter()
-                .map(|c| {
-                    format!(
-                        "{}({})",
-                        c.function.name,
-                        truncate_chars(&c.function.arguments, 200)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("; ");
-            if !names.is_empty() {
-                body.push_str(&format!("\n[tool calls: {names}]"));
-            }
-        }
-        let body = truncate_chars(&body, SUMMARY_MESSAGE_MAX_CHARS);
-        let role = match &msg.role {
-            ChatRole::System => "system",
-            ChatRole::User => "user",
-            ChatRole::Assistant => "assistant",
-            ChatRole::Tool => "tool",
-        };
-        out.push_str(&format!("[{role}] {body}\n---\n"));
-        if out.len() >= SUMMARY_TOTAL_MAX_CHARS {
+    // Emergency pass: if recent parallel tool calls still blow past the budget,
+    // progressively shrink recent tool outputs and drop stale reasoning/images.
+    for &limit in EMERGENCY_TOOL_LIMITS {
+        if history_chars(&out) <= budget.max_chars {
             break;
         }
+        let last_idx = out.len().saturating_sub(1);
+        for (idx, msg) in out.iter_mut().enumerate().skip(cutoff) {
+            if matches!(&msg.role, ChatRole::Tool) && msg.content.chars().count() > limit {
+                *msg = compact_message(msg, limit);
+            }
+            if idx < last_idx {
+                msg.reasoning_content = None;
+                msg.images = None;
+            }
+        }
     }
-    truncate_chars(&out, SUMMARY_TOTAL_MAX_CHARS)
+    out
 }
 
 #[cfg(test)]
@@ -376,5 +339,56 @@ mod tests {
         assert!(pruned[3].content.starts_with('o'));
         assert!(pruned[3].content.ends_with('o'));
         assert_eq!(pruned[5].content, recent_big);
+    }
+
+    #[test]
+    fn emergency_prune_shrinks_recent_tool_burst_to_fit_budget() {
+        let mut history = vec![
+            msg(ChatRole::System, "sys".to_string()),
+            msg(ChatRole::User, "analyze entire repo".to_string()),
+        ];
+        // 5 recent turns with 30k chars each = 150k chars, well over a 16k-token (48k char) budget
+        for i in 0..5 {
+            history.extend(tool_turn(&format!("r{i}"), "a".repeat(30_000)));
+        }
+        let budget = HistoryBudget::from_window(Some(16_000));
+        let pruned = prune_history_for_budget(&history, budget);
+        assert!(
+            history_chars(&pruned) <= budget.max_chars,
+            "expected <= {}, got {}",
+            budget.max_chars,
+            history_chars(&pruned)
+        );
+    }
+
+    #[test]
+    fn select_compact_range_preserves_user_goal_and_steps_down_recent_turns() {
+        let mut history = vec![
+            msg(ChatRole::System, "sys".to_string()),
+            msg(ChatRole::User, "original goal".to_string()),
+        ];
+        for i in 0..3 {
+            history.extend(tool_turn(&format!("c{i}"), "x".repeat(5_000)));
+        }
+        let (preserve, start, cutoff) =
+            select_compact_range(&history).expect("should step down keep_turns to 2 or 1");
+        assert!(preserve);
+        assert_eq!(start, 2);
+        assert!(cutoff > start);
+    }
+
+    #[test]
+    fn format_older_for_summary_keeps_head_and_tail_when_oversized() {
+        let mut msgs = Vec::new();
+        for i in 0..40 {
+            msgs.push(msg(
+                ChatRole::Tool,
+                format!("TURN_{i:02}_START {} TURN_{i:02}_END", "x".repeat(2_000)),
+            ));
+        }
+        let formatted = format_older_for_summary(&msgs);
+        assert!(formatted.contains("TURN_00_START"));
+        assert!(formatted.contains("TURN_39_START"));
+        assert!(formatted.contains("middle turns omitted"));
     }
 }

@@ -138,7 +138,7 @@ fn read_notebook(rel: &str, target: &std::path::Path, args: &Value) -> Result<St
         };
         out.push(format!("--- cell {idx} ({kind}) ---\n{source}"));
     }
-    Ok(out.join("\n"))
+    Ok(number_lines(rel, &out.join("\n"), args))
 }
 
 fn json_null() -> Value {

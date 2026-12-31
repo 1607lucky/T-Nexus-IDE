@@ -131,3 +131,65 @@ fn roundtrips_thinking_signature_and_guards_missing_signatures() {
     assert_eq!(assistant_blocks[0]["signature"], "sig_abc123");
     assert_eq!(assistant_blocks[1]["type"], "tool_use");
 }
+
+#[test]
+fn merges_consecutive_assistant_messages_into_single_turn() {
+    let msgs = vec![
+        ChatMessage {
+            role: ChatRole::User,
+            content: "analyze".into(),
+            tool_call_id: None,
+            tool_calls: None,
+            images: None,
+            reasoning_content: None,
+        },
+        ChatMessage {
+            role: ChatRole::Assistant,
+            content: "Step 1 note.".into(),
+            tool_call_id: None,
+            tool_calls: None,
+            images: None,
+            reasoning_content: None,
+        },
+        ChatMessage {
+            role: ChatRole::Assistant,
+            content: String::new(),
+            tool_call_id: None,
+            tool_calls: Some(vec![ToolCall {
+                id: "toolu_2".into(),
+                call_type: "function".into(),
+                function: ToolCallFunction {
+                    name: "list_dir".into(),
+                    arguments: r#"{"path":"."}"#.into(),
+                },
+            }]),
+            images: None,
+            reasoning_content: None,
+        },
+    ];
+    let body = build_anthropic_payload("claude-sonnet-4-20250514", &msgs, None, true);
+    let list = body["messages"].as_array().expect("messages array");
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[1]["role"], "assistant");
+    let blocks = list[1]["content"].as_array().expect("assistant blocks");
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0]["type"], "text");
+    assert_eq!(blocks[1]["type"], "tool_use");
+}
+
+#[test]
+fn prepends_user_message_when_history_starts_with_assistant() {
+    let msgs = vec![ChatMessage {
+        role: ChatRole::Assistant,
+        content: "Compacted summary.".into(),
+        tool_call_id: None,
+        tool_calls: None,
+        images: None,
+        reasoning_content: None,
+    }];
+    let body = build_anthropic_payload("claude-sonnet-4-20250514", &msgs, None, true);
+    let list = body["messages"].as_array().expect("messages array");
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0]["role"], "user");
+    assert_eq!(list[1]["role"], "assistant");
+}

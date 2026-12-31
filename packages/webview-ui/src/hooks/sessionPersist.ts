@@ -10,8 +10,26 @@ import {
 } from '../types';
 
 const BUSY_SESSION_SAVE_INTERVAL_MS = 4000;
+const HEAVY_BUSY_SESSION_SAVE_INTERVAL_MS = 12000;
+const HEAVY_SESSION_CHAR_THRESHOLD = 100_000;
 const IDLE_SAVE_INTERVAL_MS = 300;
 const TABS_SAVE_INTERVAL_MS = 250;
+
+function totalSessionChars(messages: ChatMessage[]): number {
+  let chars = 0;
+  for (const m of messages) {
+    chars += m.content.length;
+    if (m.reasoning) {
+      chars += m.reasoning.length;
+    }
+    if (m.tools) {
+      for (const t of m.tools) {
+        chars += (t.output?.length ?? 0) + (t.arguments?.length ?? 0);
+      }
+    }
+  }
+  return chars;
+}
 
 export function useAutoSaveSession(
   sessionId: string,
@@ -70,7 +88,11 @@ export function useAutoSaveSession(
       fire();
       return;
     }
-    const interval = busy ? BUSY_SESSION_SAVE_INTERVAL_MS : IDLE_SAVE_INTERVAL_MS;
+    const interval = busy
+      ? totalSessionChars(messages) >= HEAVY_SESSION_CHAR_THRESHOLD
+        ? HEAVY_BUSY_SESSION_SAVE_INTERVAL_MS
+        : BUSY_SESSION_SAVE_INTERVAL_MS
+      : IDLE_SAVE_INTERVAL_MS;
     const wait = Math.max(0, interval - (Date.now() - lastRef.current));
     if (wait === 0) {
       fire();
@@ -184,10 +206,10 @@ export function useAutoCompact(busy: boolean, messages: ChatMessage[], compact: 
   const lastSigRef = useRef('');
 
   useEffect(() => {
-    if (busy || messages.length < 6) {
+    if (busy || messages.length < 2) {
       return;
     }
-    const chars = messages.reduce((sum, m) => sum + m.content.length, 0);
+    const chars = totalSessionChars(messages);
     if (chars / 4 > 100_000) {
       const sig = `${messages.length}:${chars}`;
       if (lastSigRef.current === sig) {
@@ -199,7 +221,7 @@ export function useAutoCompact(busy: boolean, messages: ChatMessage[], compact: 
   }, [busy, messages]);
 }
 
-const STREAM_STALL_LIMIT_MS = 120_000;
+const STREAM_STALL_LIMIT_MS = 300_000;
 const STREAM_STALL_CHECK_MS = 5_000;
 
 const ACTIVE_RECONCILE_MS = 15_000;
@@ -275,7 +297,7 @@ export function useStreamWatchdog(
       const now = Date.now();
       const last = Math.max(...streaming.map((m) => m.lastActivityAt ?? m.startedAt ?? 0));
       if (last > 0 && now - last >= STREAM_STALL_LIMIT_MS) {
-        cancelRef.current('响应超时（超过 120s 无新输出），已自动中断，可点击重试。');
+        cancelRef.current('响应超时（超过 300s 无新输出），已自动中断，可点击重试。');
       }
     }, STREAM_STALL_CHECK_MS);
     return () => window.clearInterval(id);

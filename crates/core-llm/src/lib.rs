@@ -9,7 +9,7 @@ mod retry;
 mod stream_guard;
 mod stream_tools;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -52,7 +52,7 @@ pub(crate) fn estimate_usage(content: &str, messages: &[ChatMessage]) -> (u32, u
 /// OpenAI-compatible LLM client (works with OpenAI, DeepSeek, Ollama, vLLM, etc.)
 pub struct LlmClient {
     pub(crate) http: Client,
-    pub(crate) thinking_sigs: Mutex<HashMap<String, String>>,
+    pub(crate) thinking_sigs: Mutex<VecDeque<(String, String)>>,
 }
 
 impl Default for LlmClient {
@@ -71,7 +71,7 @@ impl LlmClient {
             .unwrap_or_default();
         Self {
             http,
-            thinking_sigs: Mutex::new(HashMap::new()),
+            thinking_sigs: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -79,18 +79,19 @@ impl LlmClient {
         if tool_call_id.is_empty() || signature.is_empty() {
             return;
         }
-        if let Ok(mut map) = self.thinking_sigs.lock() {
-            if map.len() >= 256 {
-                map.clear();
+        if let Ok(mut queue) = self.thinking_sigs.lock() {
+            queue.retain(|(k, _)| k != tool_call_id);
+            while queue.len() >= 1024 {
+                queue.pop_front();
             }
-            map.insert(tool_call_id.to_string(), signature.to_string());
+            queue.push_back((tool_call_id.to_string(), signature.to_string()));
         }
     }
 
     pub(crate) fn snapshot_thinking_sigs(&self) -> HashMap<String, String> {
         self.thinking_sigs
             .lock()
-            .map(|m| m.clone())
+            .map(|q| q.iter().cloned().collect())
             .unwrap_or_default()
     }
 

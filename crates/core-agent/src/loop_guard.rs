@@ -24,6 +24,7 @@ const EXPLORATION_TOOLS: &[&str] = &[
 ];
 
 const MAX_IDENTICAL_READ_STEPS: usize = 6;
+const EXPLORATION_SYNTHESIS_HINT_STEPS: &[usize] = &[25, 40];
 
 /// Detects repeated identical read-only exploration calls so the agent does not loop
 /// re-reading the same file/query, while allowing write/shell verification loops.
@@ -32,6 +33,8 @@ pub struct ToolLoopGuard {
     read_counts: HashMap<String, usize>,
     last_step_signature: Option<String>,
     identical_steps: usize,
+    consecutive_read_steps: usize,
+    exploration_hint_pending: Option<usize>,
     consecutive_edit_failures: usize,
     unbound: bool,
 }
@@ -124,6 +127,11 @@ impl ToolLoopGuard {
                 "\n\n[Hint] Identical `{tool_name}` call repeated {repeats} times with the same arguments. Reuse the previous result instead of calling it again; change your approach if the result was not useful."
             ));
         }
+        if let Some(steps) = self.exploration_hint_pending.take() {
+            output.push_str(&format!(
+                "\n\n[Hint] You have spent {steps} consecutive read-only exploration steps. Avoid reading every file linearly — synthesize your findings so far, use `delegate_subagent` for isolated modules if needed, or deliver your structured analysis."
+            ));
+        }
     }
 
     /// Returns a stop reason when the model repeats the exact same all-read-only step too many times.
@@ -135,7 +143,13 @@ impl ToolLoopGuard {
         if !all_read_only {
             self.last_step_signature = None;
             self.identical_steps = 0;
+            self.consecutive_read_steps = 0;
+            self.exploration_hint_pending = None;
             return None;
+        }
+        self.consecutive_read_steps += 1;
+        if EXPLORATION_SYNTHESIS_HINT_STEPS.contains(&self.consecutive_read_steps) {
+            self.exploration_hint_pending = Some(self.consecutive_read_steps);
         }
         let mut parts: Vec<String> = calls
             .iter()

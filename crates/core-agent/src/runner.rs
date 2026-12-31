@@ -226,9 +226,19 @@ impl AgentRunner {
             },
         );
         tokio::pin!(fut);
+        let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(45));
+        heartbeat.tick().await;
         loop {
             tokio::select! {
-                Some(ev) = rx.recv() => emit(ev),
+                Some(ev) = rx.recv() => {
+                    heartbeat.reset();
+                    emit(ev);
+                }
+                _ = heartbeat.tick() => {
+                    emit(AgentEventKind::Status {
+                        phase: "等待模型响应…".to_string(),
+                    });
+                }
                 res = &mut fut => {
                     while let Ok(ev) = rx.try_recv() {
                         emit(ev);

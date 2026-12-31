@@ -1,21 +1,14 @@
 use std::collections::HashMap;
 
-use anyhow::{Context, Result};
-use reqwest::Client;
+use anyhow::Result;
 use serde_json::{json, Value};
 use tnexus_protocol::{ChatMessage, ChatRole, LlmConfig};
 use tokio_util::sync::CancellationToken;
-use tracing::warn;
 
 use crate::anthropic_sse::{consume_anthropic_sse, AnthropicStreamResult};
 use crate::redact::redact_messages;
-use crate::retry::{
-    compute_retry_delay, is_retryable_status, parse_retry_after, MAX_TRANSIENT_RETRIES,
-};
 use crate::stream_tools::StreamDelta;
-use crate::{BODY_TIMEOUT, RESPONSE_TIMEOUT};
 
-const ANTHROPIC_VERSION: &str = "2023-06-01";
 const DEFAULT_MAX_TOKENS: u32 = 16_384;
 const MAX_MODE_TOKENS: u32 = 32_768;
 
@@ -65,7 +58,7 @@ pub fn build_anthropic_payload_with_sigs(
                 push_user_blocks(&mut anth_msgs, user_message_blocks(msg));
             }
             ChatRole::Assistant => {
-                anth_msgs.push(convert_assistant_message(msg, sigs));
+                push_assistant_blocks(&mut anth_msgs, convert_assistant_blocks(msg, sigs));
             }
             ChatRole::Tool => {
                 let id = msg.tool_call_id.clone().unwrap_or_default();
@@ -78,6 +71,20 @@ pub fn build_anthropic_payload_with_sigs(
         }
     }
 
+    if anth_msgs
+        .first()
+        .and_then(|m| m.get("role"))
+        .and_then(Value::as_str)
+        == Some("assistant")
+    {
+        anth_msgs.insert(
+            0,
+            json!({
+                "role": "user",
+                "content": [{ "type": "text", "text": "Continue from the conversation context below." }]
+            }),
+        );
+    }
     mark_last_user_cache_breakpoint(&mut anth_msgs);
     let mut body = json!({
         "model": model,
@@ -181,7 +188,19 @@ fn convert_tool_result_content(raw: &str) -> Value {
     json!(raw)
 }
 
-fn convert_assistant_message(msg: &ChatMessage, sigs: &HashMap<String, String>) -> Value {
+fn push_assistant_blocks(anth_msgs: &mut Vec<Value>, mut blocks: Vec<Value>) {
+    if let Some(last) = anth_msgs.last_mut() {
+        if last.get("role").and_then(Value::as_str) == Some("assistant") {
+            if let Some(arr) = last.get_mut("content").and_then(Value::as_array_mut) {
+                arr.append(&mut blocks);
+                return;
+            }
+        }
+    }
+    anth_msgs.push(json!({ "role": "assistant", "content": blocks }));
+}
+
+fn convert_assistant_blocks(msg: &ChatMessage, sigs: &HashMap<String, String>) -> Vec<Value> {
     let mut blocks = Vec::new();
     if let (Some(thinking), Some(sig)) = (
         msg.reasoning_content.as_deref().filter(|s| !s.is_empty()),
@@ -209,7 +228,7 @@ fn convert_assistant_message(msg: &ChatMessage, sigs: &HashMap<String, String>) 
     if blocks.is_empty() {
         blocks.push(json!({ "type": "text", "text": "" }));
     }
-    json!({ "role": "assistant", "content": blocks })
+    blocks
 }
 
 fn convert_tools(openai_tools: &[Value]) -> Vec<Value> {
@@ -299,70 +318,12 @@ where
     }
 
     let client = crate::openai_payload::client_for_config(&llm.http, config)?;
-    let Some(resp) = send_with_retry(&client, &endpoint, config, &payload, cancel).await? else {
+    let Some(resp) =
+        crate::anthropic_run::send_with_retry(&client, &endpoint, config, &payload, cancel).await?
+    else {
         anyhow::bail!("Cancelled");
     };
     consume_anthropic_sse(resp, cancel, &mut on_delta).await
-}
-
-async fn send_with_retry(
-    http: &Client,
-    endpoint: &str,
-    config: &LlmConfig,
-    payload: &Value,
-    cancel: &CancellationToken,
-) -> Result<Option<reqwest::Response>> {
-    for attempt in 0..=MAX_TRANSIENT_RETRIES {
-        let mut req = http
-            .post(endpoint)
-            .header("x-api-key", config.api_key.trim())
-            .header("anthropic-version", ANTHROPIC_VERSION)
-            .json(payload);
-        if let Some(extra) = &config.extra_headers {
-            for (k, v) in extra {
-                req = req.header(k, v);
-            }
-        }
-        let resp = tokio::select! {
-            _ = cancel.cancelled() => return Ok(None),
-            res = tokio::time::timeout(RESPONSE_TIMEOUT, req.send()) => match res {
-                Ok(sent) => sent.with_context(|| format!("Failed to reach Anthropic endpoint: {endpoint}"))?,
-                Err(_) => anyhow::bail!(
-                    "Anthropic request timed out after {}s waiting for response: {endpoint}",
-                    RESPONSE_TIMEOUT.as_secs()
-                ),
-            },
-        };
-        let status = resp.status();
-        if status.is_success() {
-            return Ok(Some(resp));
-        }
-        let retry_after = parse_retry_after(&resp);
-        let body = tokio::select! {
-            _ = cancel.cancelled() => return Ok(None),
-            res = tokio::time::timeout(BODY_TIMEOUT, resp.text()) => res
-                .ok()
-                .and_then(Result::ok)
-                .unwrap_or_default(),
-        };
-        if (is_retryable_status(status) || status.as_u16() == 529)
-            && attempt < MAX_TRANSIENT_RETRIES
-        {
-            let delay = compute_retry_delay(attempt, retry_after);
-            warn!(
-                "Anthropic returned {status} (attempt {}/{}), retrying in {}ms",
-                attempt + 1,
-                MAX_TRANSIENT_RETRIES,
-                delay.as_millis()
-            );
-            tokio::select! {
-                _ = cancel.cancelled() => return Ok(None),
-                _ = tokio::time::sleep(delay) => continue,
-            }
-        }
-        anyhow::bail!("Anthropic request failed ({status}): {body}");
-    }
-    anyhow::bail!("Anthropic request exhausted retries")
 }
 
 #[cfg(test)]

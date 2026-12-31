@@ -267,6 +267,7 @@ where
     F: FnMut(StreamDelta) + Send,
 {
     let mut stream = resp.bytes_stream();
+    let mut raw_buf = Vec::new();
     let mut buffer = String::new();
     let mut acc = ToolStreamAccumulator::default();
     let mut guard = crate::stream_guard::StreamGuard::new();
@@ -287,7 +288,7 @@ where
             break;
         };
         let bytes = chunk.context("Error reading LLM tool stream chunk")?;
-        buffer.push_str(&String::from_utf8_lossy(&bytes));
+        crate::stream_guard::push_utf8_chunk(&mut raw_buf, &bytes, &mut buffer);
         let status = acc.drain_buffer(&mut buffer, &mut on_delta);
         if status.reasoning_chars > 0 {
             guard.note_reasoning_chars(status.reasoning_chars)?;

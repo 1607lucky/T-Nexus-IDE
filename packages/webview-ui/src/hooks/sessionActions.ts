@@ -115,7 +115,7 @@ export function createSessionActions(d: ActionDeps) {
     loadSession: (id: string) => postToHost('sessions/load', { sessionId: id }),
     deleteSession: (id: string) => postToHost('sessions/delete', { sessionId: id }),
     compactSession: () => {
-      if (!d.busy && d.messages.length >= 4) {
+      if (!d.busy && d.messages.length >= 2) {
         postToHost('chat/compact', {
           messages: serializeHistory(d.messages),
         });

@@ -7,7 +7,8 @@ use serde_json::Value;
 
 use crate::sandbox::{resolve_multi_root, resolve_safe_path, root_folder_name};
 
-const MAX_GLOB_HITS: usize = 200;
+const MAX_GLOB_HITS: usize = 500;
+const MAX_GLOB_SCAN: usize = 5_000;
 const SKIP_DIRS: &[&str] = &[
     ".git",
     ".t-nexus",
@@ -64,13 +65,24 @@ pub fn glob_file_search(roots: &[PathBuf], args: &Value) -> Result<String> {
     if hits.is_empty() {
         return Ok(format!("No files matched `{pattern}`."));
     }
-    let truncated = hits.len() >= MAX_GLOB_HITS;
-    hits.sort();
+    let total_matched = hits.len();
+    let capped_scan = total_matched >= MAX_GLOB_SCAN;
+    hits.sort_by(|a, b| {
+        let da = a.matches('/').count();
+        let db = b.matches('/').count();
+        da.cmp(&db).then_with(|| a.cmp(b))
+    });
+    let truncated = hits.len() > MAX_GLOB_HITS;
     hits.truncate(MAX_GLOB_HITS);
     let mut out = hits.join("\n");
     if truncated {
+        let total_label = if capped_scan {
+            format!("{total_matched}+")
+        } else {
+            total_matched.to_string()
+        };
         out.push_str(&format!(
-            "\n... [truncated at {MAX_GLOB_HITS} files; narrow with `path` or a more specific `pattern`]"
+            "\n... [showing {MAX_GLOB_HITS} of {total_label} matched files (shallowest first); narrow with `path` or a more specific `pattern`]"
         ));
     }
     Ok(out)
@@ -94,7 +106,7 @@ fn collect_glob(
         })
         .build();
     for entry in walker.flatten() {
-        if hits.len() >= MAX_GLOB_HITS {
+        if hits.len() >= MAX_GLOB_SCAN {
             return;
         }
         if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {

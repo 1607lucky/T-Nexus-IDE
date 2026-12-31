@@ -122,30 +122,65 @@ async fn compact_with_model(llm: &LlmClient, params: ChatCompactParams) -> anyho
 }
 
 fn bounded_transcript(messages: &[ChatMessage], total_limit: usize) -> String {
-    let mut parts = Vec::with_capacity(messages.len());
-    let mut used = 0usize;
-    for msg in messages {
-        let mut body: String = msg.content.chars().take(COMPACT_MSG_MAX_CHARS).collect();
-        if let Some(calls) = &msg.tool_calls {
-            let names: Vec<&str> = calls.iter().map(|c| c.function.name.as_str()).collect();
-            if !names.is_empty() {
-                body.push_str(&format!(" [tools: {}]", names.join(", ")));
+    let entries: Vec<String> = messages
+        .iter()
+        .map(|msg| {
+            let mut body: String = msg.content.chars().take(COMPACT_MSG_MAX_CHARS).collect();
+            if let Some(calls) = &msg.tool_calls {
+                let names: Vec<&str> = calls.iter().map(|c| c.function.name.as_str()).collect();
+                if !names.is_empty() {
+                    body.push_str(&format!(" [tools: {}]", names.join(", ")));
+                }
             }
-        }
-        let entry = format!("{:?}: {}", msg.role, body);
-        let len = entry.chars().count();
-        if used + len > total_limit {
-            let remain = total_limit.saturating_sub(used);
-            if remain > 32 {
-                parts.push(entry.chars().take(remain).collect::<String>());
-            }
-            parts.push("... [earlier/remaining transcript truncated for compaction]".to_string());
+            format!("{:?}: {}", msg.role, body)
+        })
+        .collect();
+    let total_chars: usize = entries.iter().map(|e| e.chars().count() + 2).sum();
+    if total_chars <= total_limit {
+        return entries.join("\n\n");
+    }
+
+    let head_budget = total_limit / 4;
+    let mut head_parts: Vec<&str> = Vec::new();
+    let mut head_used = 0usize;
+    let mut head_end = 0usize;
+    for (idx, entry) in entries.iter().enumerate() {
+        let len = entry.chars().count() + 2;
+        if head_used + len > head_budget {
             break;
         }
-        used += len + 2;
-        parts.push(entry);
+        head_parts.push(entry.as_str());
+        head_used += len;
+        head_end = idx + 1;
     }
-    parts.join("\n\n")
+
+    let marker = "... [middle transcript omitted for compaction] ...";
+    let tail_budget = total_limit
+        .saturating_sub(head_used)
+        .saturating_sub(marker.len() + 4);
+    let mut tail_parts: Vec<&str> = Vec::new();
+    let mut tail_used = 0usize;
+    for entry in entries[head_end..].iter().rev() {
+        let len = entry.chars().count() + 2;
+        if tail_used + len > tail_budget {
+            break;
+        }
+        tail_parts.push(entry.as_str());
+        tail_used += len;
+    }
+    tail_parts.reverse();
+
+    if tail_parts.is_empty() {
+        return entries
+            .join("\n\n")
+            .chars()
+            .take(total_limit)
+            .collect::<String>();
+    }
+    let mut out = head_parts;
+    out.push(marker);
+    out.extend(tail_parts);
+    out.join("\n\n")
 }
 
 pub async fn handle_memory_extract(req: RpcRequest, tx: Outbox, llm: Arc<LlmClient>) {

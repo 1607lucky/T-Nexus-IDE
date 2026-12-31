@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useT } from '../i18n';
@@ -10,18 +10,25 @@ interface MarkdownBodyProps {
   content: string;
 }
 
-const MarkdownBodyInner: React.FC<MarkdownBodyProps> = ({ content }) => (
-  <div className="tnexus-markdown">
-    <ReactMarkdown
-      skipHtml
-      remarkPlugins={[remarkGfm, remarkFileLinks]}
-      urlTransform={transformMarkdownUrl}
-      components={MARKDOWN_COMPONENTS}
-    >
-      {typeof content === 'string' ? stripLeakedToolMarkup(content) : ''}
-    </ReactMarkdown>
-  </div>
-);
+const MarkdownBodyInner: React.FC<MarkdownBodyProps> = ({ content }) => {
+  const deferredContent = useDeferredValue(content);
+  const cleaned = useMemo(
+    () => (typeof deferredContent === 'string' ? stripLeakedToolMarkup(deferredContent) : ''),
+    [deferredContent]
+  );
+  return (
+    <div className="tnexus-markdown">
+      <ReactMarkdown
+        skipHtml
+        remarkPlugins={[remarkGfm, remarkFileLinks]}
+        urlTransform={transformMarkdownUrl}
+        components={MARKDOWN_COMPONENTS}
+      >
+        {cleaned}
+      </ReactMarkdown>
+    </div>
+  );
+};
 
 export const MarkdownBody = React.memo(MarkdownBodyInner);
 

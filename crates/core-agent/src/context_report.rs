@@ -6,7 +6,6 @@ use crate::mcp::config::load_mcp_config;
 use crate::prompts::AGENT_SYSTEM_PROMPT;
 use crate::rules::load_workspace_rules;
 use crate::skills::load_skills;
-use crate::tools::subagent::{subagent_prompt, subagent_tool_definitions};
 use crate::tools::{read_only_tool_definitions, tool_definitions};
 
 /// One line in the context usage report.
@@ -63,12 +62,6 @@ pub fn build_context_report(
 
     let mcp_tokens = estimate_mcp_tokens(workspace_root);
 
-    let subagent_tokens = estimate_tokens(subagent_prompt())
-        + subagent_tool_definitions()
-            .iter()
-            .map(estimate_json_tokens)
-            .sum::<u64>();
-
     let categories = vec![
         ContextCategory {
             label: "System prompt".into(),
@@ -89,10 +82,6 @@ pub fn build_context_report(
         ContextCategory {
             label: "MCP & dynamic tools".into(),
             tokens: mcp_tokens,
-        },
-        ContextCategory {
-            label: "Subagent definitions".into(),
-            tokens: subagent_tokens,
         },
         ContextCategory {
             label: "Conversation".into(),
